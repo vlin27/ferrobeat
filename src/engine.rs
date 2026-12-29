@@ -2,6 +2,7 @@
 //! allocate, free, lock or do I/O. The UI sends it whole immutable songs over a
 //! lock-free ring, and the engine sends old ones back to be freed elsewhere.
 
+use crate::auto::{self, Curve, Target};
 use crate::dsp::*;
 use crate::model::*;
 use crate::plugins::{Moment, Node, Nodes};
@@ -30,6 +31,17 @@ pub struct Song {
     /// The loaded plugin of each channel, and of each insert's slots that are switched on.
     nodes: Vec<Option<Arc<Node>>>,
     fx_nodes: Vec<Vec<Arc<Node>>>,
+    autos: Vec<Auto>,
+}
+
+/// All the curves of one setting.
+struct Auto {
+    target: Target,
+    curves: Vec<Curve>,
+    /// Where the knob stands when no curve holds it.
+    knob: f32,
+    node: Option<Arc<Node>>,
+    last: f32,
 }
 
 fn push_pattern(out: &mut Vec<Event>, p: &Project, pattern: usize, at: u32, span: u32) {
@@ -69,8 +81,23 @@ impl Song {
         }
         pe.sort_by(|a, b| a.tick.total_cmp(&b.tick));
         se.sort_by(|a, b| a.tick.total_cmp(&b.tick));
+        let mut autos: Vec<Auto> = vec![];
+        let mut copy = project.clone();
+        for c in &project.curves {
+            match autos.iter_mut().find(|a| a.target == c.target) {
+                Some(a) => a.curves.push(c.clone()),
+                None => autos.push(Auto {
+                    target: c.target.clone(),
+                    curves: vec![c.clone()],
+                    knob: auto::setting(&mut copy, &c.target).map_or(0.0, |s| *s.value),
+                    node: None,
+                    last: -1.0,
+                }),
+            }
+        }
         Song {
             samples,
+            autos,
             nodes: vec![None; project.channels.len()],
             fx_nodes: vec![vec![]; project.inserts.len()],
             pattern: (pe, plen as f64),
@@ -88,6 +115,11 @@ impl Song {
         }
         for (v, i) in self.fx_nodes.iter_mut().zip(&self.project.inserts) {
             *v = i.plugins.iter().filter(|s| s.on).filter_map(|s| nodes.get(&s.plugin.id).cloned()).collect();
+        }
+        for a in &mut self.autos {
+            if let Target::Plugin { id, .. } = &a.target {
+                a.node = nodes.get(id).cloned();
+            }
         }
         self
     }
@@ -379,8 +411,35 @@ impl Engine {
         }
     }
 
+    /// Moves every automated setting to where its curve is now.
+    fn automate(&mut self) {
+        let on = self.playing && self.song_mode;
+        if !on && self.offline {
+            return; // the song has ended and only its echoes are left, so keep the final settings
+        }
+        let song = &mut *self.song;
+        for a in &mut song.autos {
+            let h = if on { auto::height(a.curves.iter(), self.pos) } else { None };
+            match (&a.node, &a.target) {
+                (Some(node), Target::Plugin { param, .. }) => {
+                    if let Some(h) = h.filter(|h| *h != a.last)
+                        && node.turn(*param, h as f64, self.offline)
+                    {
+                        a.last = h;
+                    }
+                }
+                _ => {
+                    if let Some(s) = auto::setting(&mut song.project, &a.target) {
+                        *s.value = h.map_or(a.knob, |h| s.real(h));
+                    }
+                }
+            }
+        }
+    }
+
     fn chunk(&mut self, out: &mut [[f32; 2]]) {
         let n = out.len();
+        self.automate();
         let rate = self.rate;
         let bpm = self.song.project.bpm;
         let tps = bpm as f64 / 60.0 * PPQ as f64 / rate as f64;
@@ -520,6 +579,23 @@ mod tests {
         let out = render(song(&one_kick(4)), false, 48000);
         let at = onset(&out).unwrap();
         assert!((24000..24040).contains(&at), "{at}");
+    }
+
+    #[test]
+    fn automation_turns_a_knob_in_the_song_only() {
+        let mut p = Project::empty();
+        let i = p.add_channel("S", Instrument::Synth(Synth { sustain: 1.0, ..Synth::default() }));
+        p.patterns[0].notes[i].push(Note { start: 0, len: BAR, key: 60, vel: 1.0 });
+        p.clips.push(Clip { pattern: 0, lane: 0, start: 0, len: BAR });
+        let c = p.add_curve(auto::Owner::Channel(i).target("volume"), 0.6);
+        p.curves[c].points[0].value = 0.0;
+        let level = |song_mode, from: usize| {
+            let out = render(song(&p), song_mode, 48000);
+            out[from..from + 4800].iter().fold(0.0f32, |m, f| m.max(f[0].abs()))
+        };
+        assert!(level(true, 0) < 0.01, "starts silent");
+        assert!(level(true, 85000) > 0.03, "fades in");
+        assert!(level(false, 0) > 0.03, "patterns ignore the playlist");
     }
 
     #[test]

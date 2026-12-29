@@ -2,6 +2,7 @@
 
 use super::widgets::*;
 use super::*;
+use crate::auto::Target;
 use crate::plugins::{self, Found, Live, Nodes};
 
 #[derive(Clone, Copy, PartialEq)]
@@ -263,6 +264,16 @@ impl App {
         }
     }
 
+    pub fn param_text(&self, t: &Target, v: f32) -> String {
+        match t {
+            Target::Plugin { id, param, .. } => match self.plug.live.get(id) {
+                Some(Ok(l)) => tidy(&l.param_text(*param, v as f64)),
+                _ => pct(v),
+            },
+            _ => pct(v),
+        }
+    }
+
     pub fn toggle_plugin_window(&mut self, id: u64) {
         let r = match self.plug.live.get_mut(&id) {
             Some(Ok(l)) if l.has_window => {
@@ -311,11 +322,27 @@ impl App {
                     ui.horizontal(|ui| {
                         ui.add_sized([150.0, 20.0], Label::new(&p.name).truncate());
                         let mut v = live.param(p.id);
-                        let mut s = Slider::new(&mut v, 0.0..=1.0).show_value(false);
-                        if p.step_count > 0 {
-                            s = s.step_by(1.0 / p.step_count as f64);
+                        let steps = p.step_count.max(0) as f64;
+                        // A few choices read better as a list than as a slider with stops.
+                        if (1.0..=64.0).contains(&steps) {
+                            let now = (v * steps).round();
+                            let text = |k: f64| tidy(&live.param_text(p.id, k / steps));
+                            ComboBox::from_id_salt(p.id).width(150.0).selected_text(text(now)).show_ui(ui, |ui| {
+                                for k in 0..=steps as u32 {
+                                    if ui.selectable_label(k as f64 == now, text(k as f64)).clicked() {
+                                        live.set_param(p.id, k as f64 / steps);
+                                        moved = true;
+                                    }
+                                }
+                            });
+                            return;
                         }
-                        if ui.add(s).changed() {
+                        let s = Slider::new(&mut v, 0.0..=1.0).show_value(false);
+                        let r = ui.add(s);
+                        automate_menu(&r.interact(Sense::click_and_drag()), || {
+                            (Target::Plugin { id, param: p.id, name: p.name.clone() }, Some(live.param(p.id) as f32))
+                        });
+                        if r.changed() {
                             live.set_param(p.id, v);
                             moved = true;
                         }

@@ -1,5 +1,6 @@
 //! The song document. Plain data: no audio state, no UI state.
 
+use crate::auto::Target;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::sync::Arc;
 
@@ -10,8 +11,8 @@ pub const INSERTS: usize = 9; // 0 is the master
 pub const LANES: usize = 12;
 pub const STEP_KEY: u8 = 60;
 pub const MAX_CHANNELS: usize = 128;
-pub const FORMAT_VERSION: u32 = 2;
-const MAX_TICK: u32 = BAR * 2000;
+pub const FORMAT_VERSION: u32 = 3;
+pub const MAX_TICK: u32 = BAR * 2000;
 
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
 pub enum Wave {
@@ -273,6 +274,8 @@ pub struct Project {
     pub channels: Vec<Channel>,
     pub patterns: Vec<Pattern>,
     pub clips: Vec<Clip>,
+    #[serde(default)]
+    pub curves: Vec<crate::auto::Curve>,
     pub inserts: Vec<Insert>,
 }
 
@@ -307,6 +310,7 @@ impl Project {
             channels: vec![],
             patterns: vec![Pattern::new("Pattern 1".into(), 0)],
             clips: vec![],
+            curves: vec![],
             inserts,
         };
         for k in DrumKind::ALL {
@@ -338,6 +342,14 @@ impl Project {
         for p in &mut self.patterns {
             p.notes.remove(i);
         }
+        self.curves.retain_mut(|c| match &mut c.target {
+            Target::Channel { channel, .. } if *channel == i => false,
+            Target::Channel { channel, .. } => {
+                *channel -= (*channel > i) as usize;
+                true
+            }
+            _ => true,
+        });
     }
 
     pub fn add_pattern(&mut self) -> usize {
@@ -464,6 +476,15 @@ impl Project {
         for c in &mut self.clips {
             c.len = c.len.clamp(STEP, MAX_TICK);
         }
+        let mut curves = std::mem::take(&mut self.curves);
+        curves.retain_mut(|c| {
+            let real = match &c.target {
+                Target::Plugin { id, .. } => self.plugins().any(|p| p.id == *id),
+                t => crate::auto::setting(self, t).is_some(),
+            };
+            real && c.sanitize()
+        });
+        self.curves = curves;
     }
 
     pub fn demo() -> Self {

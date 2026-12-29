@@ -42,7 +42,9 @@ impl App {
                 r.context_menu(|ui| {
                     ui.text_edit_singleline(&mut ins.name);
                 });
-                ui.add(Knob::new(&mut ins.pan, -1.0..=1.0, 0.0, "Pan").size(24.0).fmt(pan));
+                ui.add(
+                    Knob::new(&mut ins.pan, -1.0..=1.0, 0.0, "Pan").auto(Owner::Insert(i), "pan").size(24.0).fmt(pan),
+                );
                 let (rect, mut f) = ui.allocate_exact_size(vec2(52.0, FADER), Sense::click_and_drag());
                 let p = ui.painter();
                 for s in 0..2 {
@@ -69,7 +71,8 @@ impl App {
                 let cap = Rect::from_center_size(pos2(x, y), vec2(22.0, 13.0));
                 p.rect_filled(cap, 2.0, Color32::from_rgb(120, 129, 143));
                 p.hline(cap.x_range(), y, Stroke::new(1.5, if f.dragged() { ACCENT } else { Color32::WHITE }));
-                f.on_hover_text(format!("{}\nDouble-click to reset", fader_db(ins.volume)));
+                automate_menu(&f, || (Owner::Insert(i).target("volume"), None));
+                f.on_hover_text(format!("{}\nDouble-click to reset, right-click to automate", fader_db(ins.volume)));
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 3.0;
                     toggle(ui, &mut ins.mute, "M", RED, "Mute");
@@ -86,6 +89,7 @@ impl App {
 
     fn effects(&mut self, ui: &mut Ui) {
         let insert = self.insert;
+        let owner = Owner::Insert(insert);
         ui.vertical(|ui| {
             let ins = &mut self.project.inserts[insert];
             let f = &mut ins.fx;
@@ -107,18 +111,32 @@ impl App {
             };
             ui.horizontal_top(|ui| {
                 row(ui, &mut f.drive_on, "Drive", &mut |ui| {
-                    ui.add(Knob::new(&mut f.drive, 0.0..=36.0, d.drive, "Amount").fmt(dbs));
+                    ui.add(Knob::new(&mut f.drive, 0.0..=36.0, d.drive, "Amount").auto(owner, "drive").fmt(dbs));
                 });
                 row(ui, &mut f.eq_on, "EQ", &mut |ui| {
-                    ui.add(Knob::new(&mut f.low, -18.0..=18.0, 0.0, "Low").fmt(dbs));
-                    ui.add(Knob::new(&mut f.mid, -18.0..=18.0, 0.0, "Mid").fmt(dbs));
-                    ui.add(Knob::new(&mut f.mid_freq, 100.0..=10000.0, d.mid_freq, "Mid freq").log().fmt(hz));
-                    ui.add(Knob::new(&mut f.high, -18.0..=18.0, 0.0, "High").fmt(dbs));
+                    ui.add(Knob::new(&mut f.low, -18.0..=18.0, 0.0, "Low").auto(owner, "low").fmt(dbs));
+                    ui.add(Knob::new(&mut f.mid, -18.0..=18.0, 0.0, "Mid").auto(owner, "mid").fmt(dbs));
+                    ui.add(
+                        Knob::new(&mut f.mid_freq, 100.0..=10000.0, d.mid_freq, "Mid freq")
+                            .auto(owner, "mid_freq")
+                            .log()
+                            .fmt(hz),
+                    );
+                    ui.add(Knob::new(&mut f.high, -18.0..=18.0, 0.0, "High").auto(owner, "high").fmt(dbs));
                 });
                 row(ui, &mut f.comp_on, "Compressor", &mut |ui| {
-                    ui.add(Knob::new(&mut f.threshold, -60.0..=0.0, d.threshold, "Threshold").fmt(dbs));
-                    ui.add(Knob::new(&mut f.ratio, 1.0..=20.0, d.ratio, "Ratio").log().fmt(|v| format!("{v:.1}:1")));
-                    ui.add(Knob::new(&mut f.makeup, 0.0..=24.0, 0.0, "Makeup").fmt(dbs));
+                    ui.add(
+                        Knob::new(&mut f.threshold, -60.0..=0.0, d.threshold, "Threshold")
+                            .auto(owner, "threshold")
+                            .fmt(dbs),
+                    );
+                    ui.add(
+                        Knob::new(&mut f.ratio, 1.0..=20.0, d.ratio, "Ratio")
+                            .auto(owner, "ratio")
+                            .log()
+                            .fmt(|v| format!("{v:.1}:1")),
+                    );
+                    ui.add(Knob::new(&mut f.makeup, 0.0..=24.0, 0.0, "Makeup").auto(owner, "makeup").fmt(dbs));
                 });
             });
             ui.horizontal_top(|ui| {
@@ -126,19 +144,26 @@ impl App {
                     if ui
                         .add(
                             Knob::new(&mut f.delay_steps, 1.0..=16.0, d.delay_steps, "Time")
+                                .auto(owner, "delay_steps")
                                 .fmt(|v| format!("{v:.0} steps")),
                         )
                         .drag_stopped()
                     {
                         f.delay_steps = f.delay_steps.round();
                     }
-                    ui.add(Knob::new(&mut f.feedback, 0.0..=0.95, d.feedback, "Feedback").fmt(pct));
-                    ui.add(Knob::new(&mut f.delay_mix, 0.0..=1.0, d.delay_mix, "Mix").fmt(pct));
+                    ui.add(
+                        Knob::new(&mut f.feedback, 0.0..=0.95, d.feedback, "Feedback").auto(owner, "feedback").fmt(pct),
+                    );
+                    ui.add(
+                        Knob::new(&mut f.delay_mix, 0.0..=1.0, d.delay_mix, "Mix").auto(owner, "delay_mix").fmt(pct),
+                    );
                 });
                 row(ui, &mut f.reverb_on, "Reverb", &mut |ui| {
-                    ui.add(Knob::new(&mut f.size, 0.0..=1.0, d.size, "Size").fmt(pct));
-                    ui.add(Knob::new(&mut f.damp, 0.0..=1.0, d.damp, "Damping").fmt(pct));
-                    ui.add(Knob::new(&mut f.reverb_mix, 0.0..=1.0, d.reverb_mix, "Mix").fmt(pct));
+                    ui.add(Knob::new(&mut f.size, 0.0..=1.0, d.size, "Size").auto(owner, "size").fmt(pct));
+                    ui.add(Knob::new(&mut f.damp, 0.0..=1.0, d.damp, "Damping").auto(owner, "damp").fmt(pct));
+                    ui.add(
+                        Knob::new(&mut f.reverb_mix, 0.0..=1.0, d.reverb_mix, "Mix").auto(owner, "reverb_mix").fmt(pct),
+                    );
                 });
             });
             self.plugin_row(ui, insert);

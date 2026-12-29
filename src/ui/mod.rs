@@ -1,3 +1,4 @@
+mod curve;
 mod mixer;
 mod piano;
 mod playlist;
@@ -6,6 +7,7 @@ mod rack;
 mod widgets;
 
 use crate::audio::{self, Audio};
+use crate::auto::Owner;
 use crate::dsp::Sample;
 use crate::engine::{self, Cmd, Shared, Song};
 use crate::files;
@@ -24,6 +26,7 @@ use widgets::*;
 enum Editor {
     Playlist,
     Piano,
+    Curve,
 }
 
 /// Something that would discard unsaved work.
@@ -84,6 +87,7 @@ pub struct App {
     snap: u32,
     piano: piano::State,
     playlist: playlist::State,
+    curve: curve::State,
     plug: plugins::State,
     /// The effect plugin whose settings list is showing.
     fx_panel: Option<u64>,
@@ -140,6 +144,7 @@ impl App {
             snap: STEP,
             piano: Default::default(),
             playlist: Default::default(),
+            curve: Default::default(),
             plug: Default::default(),
             fx_panel: None,
             recovered: plugins::recovery_file().and_then(|p| files::load(&p).ok()),
@@ -640,6 +645,9 @@ impl App {
         if key(Key::F7) {
             self.editor = Editor::Piano;
         }
+        if key(Key::F8) {
+            self.editor = Editor::Curve;
+        }
         if key(Key::F9) {
             self.show_mixer = !self.show_mixer;
         }
@@ -971,7 +979,7 @@ impl App {
             Grid::new("help").num_columns(2).striped(true).show(ui, |ui| {
                 for (k, d) in [
                     ("Space", "Play or stop"),
-                    ("F5 / F7 / F9", "Playlist / piano roll / mixer"),
+                    ("F5 / F7 / F8 / F9", "Playlist / piano roll / automation / mixer"),
                     ("Z to M, Q to I", "Play the selected channel"),
                     ("Left click", "Add a step, note or clip; drag to move it"),
                     ("Drag right edge", "Change length"),
@@ -981,6 +989,7 @@ impl App {
                     ("Alt while dragging", "Ignore the grid"),
                     ("Wheel, Shift + wheel", "Scroll"),
                     ("Ctrl + wheel", "Zoom"),
+                    ("Right click a knob", "Automate it on the playlist"),
                     ("Drop WAV files", "Add sampler channels"),
                 ] {
                     ui.label(RichText::new(k).strong());
@@ -1052,6 +1061,7 @@ impl eframe::App for App {
                 ui.horizontal(|ui| {
                     ui.selectable_value(&mut self.editor, Editor::Playlist, "Playlist");
                     ui.selectable_value(&mut self.editor, Editor::Piano, "Piano roll");
+                    ui.selectable_value(&mut self.editor, Editor::Curve, "Automation");
                     ui.separator();
                     ui.label(RichText::new("Grid").color(DIM));
                     let names = [
@@ -1070,9 +1080,13 @@ impl eframe::App for App {
                         }
                     });
                     ui.separator();
+                    if self.editor == Editor::Curve {
+                        self.curve_header(ui);
+                        return;
+                    }
                     let t = match self.editor {
                         Editor::Playlist => format!("Click to place: {}", self.project.patterns[self.pattern].name),
-                        Editor::Piano => self.project.channels.get(self.channel).map_or("No channel".into(), |c| {
+                        _ => self.project.channels.get(self.channel).map_or("No channel".into(), |c| {
                             format!("{} in {}", c.name, self.project.patterns[self.pattern].name)
                         }),
                     };
@@ -1082,9 +1096,11 @@ impl eframe::App for App {
             match self.editor {
                 Editor::Playlist => self.playlist(ui),
                 Editor::Piano => self.piano(ui),
+                Editor::Curve => self.curve(ui),
             }
         });
         self.windows(&ctx);
+        self.knob_news(&ctx);
         self.track_undo(&ctx);
 
         let file = self.path.as_ref().and_then(|p| p.file_stem()).map_or("Untitled".into(), |s| s.to_string_lossy());
