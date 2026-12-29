@@ -483,6 +483,15 @@ impl App {
             self.release_held();
             return;
         }
+        // Undo in the middle of a drag would pull the dragged item out from under the mouse.
+        if ctx.input(|i| i.pointer.any_down()) {
+            ctx.input_mut(|i| {
+                for k in [Key::Z, Key::Y] {
+                    i.consume_key(Modifiers::COMMAND, k);
+                }
+                i.consume_key(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z);
+            });
+        }
         if hit(KeyboardShortcut::new(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z)) || hit(cmd(Key::Y)) {
             self.undo(false);
         }

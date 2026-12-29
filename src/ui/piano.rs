@@ -221,7 +221,7 @@ impl App {
                 _ => {}
             }
         }
-        if !ui.ctx().egui_wants_keyboard_input() {
+        if drag.is_none() && !ui.ctx().egui_wants_keyboard_input() {
             if delete && !sel.is_empty() {
                 let mut i = 0;
                 notes.retain(|_| {
