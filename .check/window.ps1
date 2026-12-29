@@ -21,7 +21,18 @@ Click 24 183; Shot 2-muted
 $a = Get-FileHash song.fbeat; Copy-Item song.fbeat shots\saved.fbeat
 "closing: $($p.CloseMainWindow())"; Start-Sleep 4; "closed: $($p.HasExited) code $($p.ExitCode)"
 $p = Open 'song.fbeat'; Click 24 183; Click 24 183; [Windows.Forms.SendKeys]::SendWait('^s'); Start-Sleep 3; Shot 4-reopened
-Copy-Item song.fbeat shots\again.fbeat
 "same after reopening: $((Get-FileHash song.fbeat).Hash -eq $a.Hash)"
 $p.CloseMainWindow() | Out-Null; Start-Sleep 3; "closed: $($p.HasExited)"
 Get-Content shots\err.txt | Where-Object { $_ -notmatch 'assertion' } | Select-Object -First 20
+
+$b = (Get-Content -Raw shots\saved.fbeat | ConvertFrom-Json)
+"muted tracks in the saved song: $(($b.channels | Where-Object mute).name -join ',')"
+$p = Open '.check\plugin.fbeat'; Click 83 294; Start-Sleep 3; Shot 5-plugin
+"running with the plugin window: $(!$p.HasExited)"
+Stop-Process $p
+$c = [Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object MimeType -eq 'image/jpeg'
+$q = New-Object Drawing.Imaging.EncoderParameters 1; $q.Param[0] = New-Object Drawing.Imaging.EncoderParameter ([Drawing.Imaging.Encoder]::Quality), 55L
+foreach ($n in '1-open','3-saved','4-reopened','5-plugin') {
+  $i = [Drawing.Image]::FromFile("$pwd\shots\$n.png"); $m = New-Object IO.MemoryStream; $i.Save($m, $c, $q)
+  $t = [Convert]::ToBase64String($m.ToArray()); "SHOT $n"; for ($k = 0; $k -lt $t.Length; $k += 4000) { "B64 " + $t.Substring($k, [Math]::Min(4000, $t.Length - $k)) }
+}
