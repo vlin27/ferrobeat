@@ -1,0 +1,200 @@
+use eframe::egui::{self, *};
+
+pub const BG: Color32 = Color32::from_rgb(28, 31, 36);
+pub const PANEL: Color32 = Color32::from_rgb(38, 42, 49);
+pub const RAISED: Color32 = Color32::from_rgb(54, 60, 69);
+pub const LINE: Color32 = Color32::from_rgb(47, 52, 60);
+pub const LINE_BAR: Color32 = Color32::from_rgb(78, 86, 98);
+pub const TEXT: Color32 = Color32::from_rgb(214, 219, 226);
+pub const DIM: Color32 = Color32::from_rgb(148, 157, 170);
+pub const ACCENT: Color32 = Color32::from_rgb(246, 166, 74);
+pub const RED: Color32 = Color32::from_rgb(232, 92, 84);
+pub const GREEN: Color32 = Color32::from_rgb(112, 200, 122);
+
+pub fn col(c: [u8; 3]) -> Color32 {
+    Color32::from_rgb(c[0], c[1], c[2])
+}
+
+pub fn theme(ctx: &Context) {
+    ctx.set_theme(egui::Theme::Dark);
+    ctx.all_styles_mut(|s| {
+        let v = &mut s.visuals;
+        *v = Visuals::dark();
+        v.panel_fill = PANEL;
+        v.window_fill = PANEL;
+        v.extreme_bg_color = BG;
+        v.override_text_color = Some(TEXT);
+        v.selection.bg_fill = Color32::from_rgb(150, 92, 30);
+        v.selection.stroke = Stroke::new(1.0, ACCENT);
+        v.widgets.inactive.weak_bg_fill = RAISED;
+        v.widgets.inactive.bg_fill = RAISED;
+        v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, Color32::from_rgb(22, 24, 28));
+        s.spacing.item_spacing = vec2(6.0, 5.0);
+        s.interaction.selectable_labels = false;
+    });
+}
+
+/// A rotary control. Drag up or down to turn, hold Shift for fine moves, double-click to reset.
+pub struct Knob<'a> {
+    pub value: &'a mut f32,
+    pub range: std::ops::RangeInclusive<f32>,
+    pub default: f32,
+    pub label: &'a str,
+    pub size: f32,
+    pub log: bool,
+    pub fmt: fn(f32) -> String,
+}
+
+impl<'a> Knob<'a> {
+    pub fn new(value: &'a mut f32, range: std::ops::RangeInclusive<f32>, default: f32, label: &'a str) -> Self {
+        Self { value, range, default, label, size: 30.0, log: false, fmt: |v| format!("{v:.2}") }
+    }
+    pub fn size(mut self, s: f32) -> Self {
+        self.size = s;
+        self
+    }
+    pub fn log(mut self) -> Self {
+        self.log = true;
+        self
+    }
+    pub fn fmt(mut self, f: fn(f32) -> String) -> Self {
+        self.fmt = f;
+        self
+    }
+}
+
+impl Widget for Knob<'_> {
+    fn ui(self, ui: &mut Ui) -> Response {
+        let named = self.size >= 28.0;
+        let size = vec2(if named { self.size + 28.0 } else { self.size }, self.size + if named { 14.0 } else { 0.0 });
+        let (rect, mut r) = ui.allocate_exact_size(size, Sense::click_and_drag());
+        let (lo, hi) = (*self.range.start(), *self.range.end());
+        let to_t = |v: f32| if self.log { (v / lo).ln() / (hi / lo).ln() } else { (v - lo) / (hi - lo) };
+        let mut t = to_t(*self.value).clamp(0.0, 1.0);
+        if r.dragged() {
+            let d = r.drag_delta();
+            let k = if ui.input(|i| i.modifiers.shift) { 0.001 } else { 0.006 };
+            t = (t + (d.x - d.y) * k).clamp(0.0, 1.0);
+            *self.value = if self.log { lo * (hi / lo).powf(t) } else { lo + (hi - lo) * t };
+            r.mark_changed();
+        }
+        if r.double_clicked() {
+            *self.value = self.default;
+            r.mark_changed();
+        }
+        let p = ui.painter();
+        let c = pos2(rect.center().x, rect.top() + self.size / 2.0);
+        let rad = self.size / 2.0 - 2.0;
+        let arc = |a: f32, b: f32| -> Vec<Pos2> {
+            (0..=20)
+                .map(|i| {
+                    let an = (0.75 + 1.5 * (a + (b - a) * i as f32 / 20.0)) * std::f32::consts::PI;
+                    c + Vec2::angled(an) * rad
+                })
+                .collect()
+        };
+        let w = (self.size / 11.0).max(2.0);
+        p.circle_filled(c, rad - w, if r.hovered() || r.dragged() { Color32::from_rgb(72, 79, 91) } else { RAISED });
+        p.add(Shape::line(arc(0.0, 1.0), Stroke::new(w, BG)));
+        let origin = if lo < 0.0 { to_t(0.0) } else { 0.0 };
+        p.add(Shape::line(arc(origin, t), Stroke::new(w, ACCENT)));
+        let an = (0.75 + 1.5 * t) * std::f32::consts::PI;
+        p.line_segment([c + Vec2::angled(an) * rad * 0.25, c + Vec2::angled(an) * (rad - w)], Stroke::new(1.5, TEXT));
+        let text = (self.fmt)(*self.value);
+        if named {
+            let s = if r.hovered() || r.dragged() { &text } else { self.label };
+            p.text(rect.center_bottom(), Align2::CENTER_BOTTOM, s, FontId::proportional(11.0), DIM);
+        }
+        r.on_hover_text(format!("{}: {text}\nDrag to change, Shift for fine, double-click to reset", self.label))
+    }
+}
+
+pub fn pct(v: f32) -> String {
+    format!("{:.0}%", v * 100.0)
+}
+pub fn pan(v: f32) -> String {
+    match (v * 100.0).round() as i32 {
+        0 => "Centre".into(),
+        p if p < 0 => format!("{}% L", -p),
+        p => format!("{p}% R"),
+    }
+}
+pub fn secs(v: f32) -> String {
+    if v < 1.0 { format!("{:.0} ms", v * 1000.0) } else { format!("{v:.2} s") }
+}
+pub fn hz(v: f32) -> String {
+    if v < 1000.0 { format!("{v:.0} Hz") } else { format!("{:.1} kHz", v / 1000.0) }
+}
+pub fn dbs(v: f32) -> String {
+    format!("{v:+.1} dB")
+}
+/// Faders use a squared taper, so 1.0 is unity gain.
+pub fn fader_db(v: f32) -> String {
+    if v < 0.01 { "-inf dB".into() } else { format!("{:+.1} dB", 40.0 * v.log10()) }
+}
+
+pub fn led(ui: &mut Ui, on: bool, color: Color32, tip: &str) -> Response {
+    let (r, resp) = ui.allocate_exact_size(vec2(16.0, 20.0), Sense::click());
+    ui.painter().circle_filled(r.center(), 5.0, if on { color } else { BG });
+    ui.painter().circle_stroke(r.center(), 5.0, Stroke::new(1.0, if resp.hovered() { TEXT } else { LINE_BAR }));
+    resp.on_hover_text(tip)
+}
+
+pub fn toggle(ui: &mut Ui, on: &mut bool, text: &str, color: Color32, tip: &str) -> Response {
+    let label = RichText::new(text).color(if *on { Color32::BLACK } else { TEXT });
+    let mut b = Button::new(label).min_size(vec2(22.0, 22.0));
+    if *on {
+        b = b.fill(color);
+    }
+    let r = ui.add(b).on_hover_text(tip);
+    if r.clicked() {
+        *on = !*on;
+    }
+    r
+}
+
+pub fn meter(p: &Painter, r: Rect, level: f32) {
+    p.rect_filled(r, 1.0, BG);
+    let t = ((20.0 * level.max(1e-6).log10() + 54.0) / 54.0).clamp(0.0, 1.0);
+    let c = if level > 0.97 {
+        RED
+    } else if level > 0.6 {
+        ACCENT
+    } else {
+        GREEN
+    };
+    p.rect_filled(Rect::from_min_max(pos2(r.left(), r.bottom() - r.height() * t), r.max), 1.0, c);
+}
+
+pub fn key_name(k: u8) -> String {
+    const N: [&str; 12] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+    format!("{}{}", N[k as usize % 12], k / 12)
+}
+
+/// Shared pan and zoom for the two timeline editors.
+pub struct View {
+    pub x: f32,  // ticks at the left edge
+    pub y: f32,  // pixels scrolled down
+    pub zx: f32, // pixels per tick
+}
+impl View {
+    pub fn scroll(&mut self, ui: &Ui, r: &Response, left: f32, max_ticks: f32, max_y: f32, zoom: (f32, f32)) {
+        if r.contains_pointer() {
+            let (d, z, p, mid) = ui.input(|i| {
+                let mid = i.pointer.middle_down().then(|| i.pointer.delta()).unwrap_or_default();
+                (i.smooth_scroll_delta(), i.zoom_delta(), i.pointer.hover_pos(), mid)
+            });
+            if z != 1.0
+                && let Some(p) = p
+            {
+                let t = self.x + (p.x - left) / self.zx;
+                self.zx = (self.zx * z).clamp(zoom.0, zoom.1);
+                self.x = t - (p.x - left) / self.zx;
+            }
+            self.x -= (d.x + mid.x) / self.zx;
+            self.y -= d.y + mid.y;
+        }
+        self.x = self.x.clamp(0.0, max_ticks.max(0.0));
+        self.y = self.y.clamp(0.0, max_y.max(0.0));
+    }
+}

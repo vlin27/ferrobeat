@@ -1,0 +1,49 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod audio;
+mod dsp;
+mod engine;
+mod files;
+mod model;
+mod ui;
+
+use eframe::egui;
+use std::path::{Path, PathBuf};
+
+/// `ferrobeat --render song.fbeat out.wav` exports without opening a window.
+fn render(project: &Path, out: &Path) -> Result<(), String> {
+    let p = files::load(project)?;
+    let mut samples = vec![];
+    for c in &p.channels {
+        samples.push(match &c.instrument {
+            model::Instrument::Sampler(s) if !s.path.is_empty() => Some(files::load_wav(Path::new(&s.path))?.into()),
+            _ => None,
+        });
+    }
+    let song = engine::Song::compile(&p, samples, 0);
+    files::write_wav(out, &engine::render(song, true, 48000), 48000)
+}
+
+fn main() -> eframe::Result {
+    let args: Vec<PathBuf> = std::env::args_os().skip(1).map(Into::into).collect();
+    if args.first().is_some_and(|a| a.as_os_str() == "--render") {
+        let r = match &args[1..] {
+            [p, o] => render(p, o),
+            _ => Err("Usage: ferrobeat --render song.fbeat out.wav".into()),
+        };
+        if let Err(e) = r {
+            eprintln!("{e}");
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_inner_size([1440.0, 900.0])
+            .with_min_inner_size([1000.0, 640.0])
+            .with_app_id("ferrobeat"),
+        renderer: eframe::Renderer::Glow,
+        ..Default::default()
+    };
+    eframe::run_native("Ferrobeat", options, Box::new(|cc| Ok(Box::new(ui::App::new(cc, args.into_iter().next())))))
+}

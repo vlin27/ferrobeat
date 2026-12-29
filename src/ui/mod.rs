@@ -1,0 +1,878 @@
+mod mixer;
+mod piano;
+mod playlist;
+mod rack;
+mod widgets;
+
+use crate::audio::{self, Audio};
+use crate::dsp::Sample;
+use crate::engine::{self, Cmd, Shared, Song};
+use crate::files;
+use crate::model::*;
+use eframe::egui::*;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::Ordering::Relaxed;
+use std::sync::mpsc::{Receiver, Sender, channel};
+use widgets::*;
+
+#[derive(PartialEq, Clone, Copy)]
+enum Editor {
+    Playlist,
+    Piano,
+}
+
+/// Something that would discard unsaved work.
+#[derive(Clone)]
+enum Leave {
+    New,
+    Demo,
+    OpenDialog,
+    Open(PathBuf),
+    Exit,
+}
+
+/// Results from dialog and export threads.
+enum Job {
+    Open(PathBuf),
+    Save(PathBuf),
+    SaveCancelled,
+    Samples(Vec<PathBuf>),
+    Relink(usize, PathBuf),
+    Export(PathBuf, bool),
+    Exported(Result<PathBuf, String>),
+}
+
+pub struct App {
+    project: Project,
+    /// The state the next undo step returns to.
+    base: Project,
+    undo: Vec<Project>,
+    redo: Vec<Project>,
+    saved: Project,
+    path: Option<PathBuf>,
+    /// What the engine last received.
+    sent: Option<(Project, usize)>,
+    samples: HashMap<String, Result<Arc<Sample>, String>>,
+
+    audio: Result<Audio, String>,
+    shared: Arc<Shared>,
+    device: String,
+    buffer: Option<u32>,
+    devices: Vec<String>,
+
+    channel: usize,
+    pattern: usize,
+    insert: usize,
+    editor: Editor,
+    show_mixer: bool,
+    show_audio: bool,
+    show_help: bool,
+    song_mode: bool,
+    playing: bool,
+    recording: bool,
+    metronome: bool,
+    octave: i32,
+    snap: u32,
+    piano: piano::State,
+    playlist: playlist::State,
+    rack_paint: Option<bool>,
+    held: HashMap<Key, (usize, u8)>,
+    rec_held: HashMap<(usize, u8), (f64, f32)>,
+    levels: [[f32; 2]; INSERTS],
+
+    tx: Sender<Job>,
+    rx: Receiver<Job>,
+    exporting: bool,
+    confirm: Option<Leave>,
+    after_save: Option<Leave>,
+    exit_ok: bool,
+    status: (String, bool),
+    title: String,
+}
+
+impl App {
+    pub fn new(cc: &eframe::CreationContext<'_>, open: Option<PathBuf>) -> Self {
+        theme(&cc.egui_ctx);
+        let (tx, rx) = channel();
+        let project = Project::demo();
+        let mut a = App {
+            base: project.clone(),
+            saved: project.clone(),
+            project,
+            undo: vec![],
+            redo: vec![],
+            path: None,
+            sent: None,
+            samples: HashMap::new(),
+            audio: Err(String::new()),
+            shared: Arc::default(),
+            device: String::new(),
+            buffer: None,
+            devices: vec![],
+            channel: 4,
+            pattern: 0,
+            insert: 0,
+            editor: Editor::Playlist,
+            show_mixer: true,
+            show_audio: false,
+            show_help: false,
+            song_mode: true,
+            playing: false,
+            recording: false,
+            metronome: false,
+            octave: 4,
+            snap: STEP,
+            piano: Default::default(),
+            playlist: Default::default(),
+            rack_paint: None,
+            held: HashMap::new(),
+            rec_held: HashMap::new(),
+            levels: [[0.0; 2]; INSERTS],
+            tx,
+            rx,
+            exporting: false,
+            confirm: None,
+            after_save: None,
+            exit_ok: false,
+            status: ("Press Space to play the demo song.".into(), false),
+            title: String::new(),
+        };
+        if let Some(p) = open {
+            a.open(&p);
+        }
+        a.connect();
+        a
+    }
+
+    fn say(&mut self, s: impl Into<String>) {
+        self.status = (s.into(), false);
+    }
+    fn fail(&mut self, s: impl Into<String>) {
+        self.status = (s.into(), true);
+    }
+
+    // ---- engine ----
+
+    fn connect(&mut self) {
+        self.playing = false;
+        self.audio = Err(String::new()); // closes the old device before opening the next
+        let song = self.compile();
+        self.audio = audio::open(&self.device, self.buffer, song, self.shared.clone());
+        self.sent = None;
+        self.send(Cmd::SongMode(self.song_mode));
+        self.send(Cmd::Metronome(self.metronome));
+        if let Err(e) = &self.audio {
+            self.status = (format!("No sound: {e}"), true);
+        }
+    }
+
+    fn send(&mut self, c: Cmd) -> bool {
+        match &mut self.audio {
+            Ok(a) => a.remote.cmds.push(c).is_ok(),
+            Err(_) => false,
+        }
+    }
+
+    fn compile(&mut self) -> Song {
+        let mut list = vec![];
+        let mut problem = None;
+        for c in &self.project.channels {
+            list.push(match &c.instrument {
+                Instrument::Sampler(s) if !s.path.is_empty() => {
+                    let r = self.samples.entry(s.path.clone()).or_insert_with(|| {
+                        let r = files::load_wav(Path::new(&s.path)).map(Arc::new);
+                        problem = r.as_ref().err().cloned();
+                        r
+                    });
+                    r.as_ref().ok().cloned()
+                }
+                _ => None,
+            });
+        }
+        if let Some(e) = problem {
+            self.fail(e);
+        }
+        Song::compile(&self.project, list, self.pattern)
+    }
+
+    fn sync_engine(&mut self) {
+        if let Ok(a) = &mut self.audio {
+            while a.remote.trash.pop().is_ok() {}
+            if a.failed.swap(false, Relaxed) {
+                self.audio = Err("the audio device stopped responding.".into());
+                self.playing = false;
+                self.fail("The audio device was lost. Reconnect it under Options, Audio settings.");
+            }
+        }
+        let stale = self.sent.as_ref().is_none_or(|(p, n)| *n != self.pattern || *p != self.project);
+        if stale && self.audio.is_ok() {
+            let song = self.compile();
+            if self.send(Cmd::Song(Box::new(song))) {
+                self.sent = Some((self.project.clone(), self.pattern));
+            }
+        }
+        self.shared.midi_channel.store(self.channel, Relaxed);
+        for (i, l) in self.levels.iter_mut().enumerate() {
+            for (s, v) in l.iter_mut().enumerate() {
+                *v = self.shared.take_peak(i, s).max(*v * 0.86);
+            }
+        }
+    }
+
+    fn set_playing(&mut self, on: bool) {
+        if on && self.audio.is_err() {
+            self.fail("There is no audio device to play through. Check Options, Audio settings.");
+            return;
+        }
+        self.playing = on;
+        self.send(if on { Cmd::Play } else { Cmd::Stop });
+        if !on {
+            self.rec_held.clear();
+        }
+    }
+    fn set_song_mode(&mut self, on: bool) {
+        if self.song_mode != on {
+            self.song_mode = on;
+            self.send(Cmd::SongMode(on));
+        }
+    }
+    fn note_on(&mut self, channel: usize, key: u8, vel: f32) {
+        self.send(Cmd::NoteOn { channel, key, vel });
+    }
+    fn note_off(&mut self, channel: usize, key: u8) {
+        self.send(Cmd::NoteOff { channel, key });
+    }
+
+    /// Turns notes captured by the engine into pattern notes.
+    fn take_recording(&mut self) {
+        let mut got = vec![];
+        if let Ok(a) = &mut self.audio {
+            while let Ok(r) = a.remote.recorded.pop() {
+                got.push(r);
+            }
+        }
+        for r in got {
+            if r.on {
+                self.rec_held.insert((r.channel, r.key), (r.tick, r.vel));
+            } else if let Some((from, vel)) = self.rec_held.remove(&(r.channel, r.key)) {
+                let pat = &mut self.project.patterns[self.pattern];
+                let total = pat.len();
+                let Some(notes) = pat.notes.get_mut(r.channel) else { continue };
+                let mut len = r.tick - from;
+                if len < 0.0 {
+                    len += total as f64;
+                }
+                let q = self.snap as f64;
+                let start = ((from / q).round() * q) as u32 % total;
+                let len = ((len / q).round() * q).max(q) as u32;
+                notes.retain(|n| !(n.start == start && n.key == r.key));
+                notes.push(Note { start, len, key: r.key, vel });
+            }
+        }
+    }
+
+    // ---- document ----
+
+    fn track_undo(&mut self, ctx: &Context) {
+        // One mouse gesture is one undo step.
+        if self.project != self.base && !ctx.input(|i| i.pointer.any_down()) {
+            self.undo.push(std::mem::replace(&mut self.base, self.project.clone()));
+            if self.undo.len() > 200 {
+                self.undo.remove(0);
+            }
+            self.redo.clear();
+        }
+    }
+    fn undo(&mut self, back: bool) {
+        let (from, to) = if back { (&mut self.undo, &mut self.redo) } else { (&mut self.redo, &mut self.undo) };
+        if let Some(p) = from.pop() {
+            to.push(std::mem::replace(&mut self.project, p));
+            self.base = self.project.clone();
+            self.piano.selection.clear();
+            self.clamp();
+        }
+    }
+    fn clamp(&mut self) {
+        self.channel = self.channel.min(self.project.channels.len().saturating_sub(1));
+        self.pattern = self.pattern.min(self.project.patterns.len() - 1);
+    }
+    fn replace(&mut self, p: Project, path: Option<PathBuf>) {
+        self.set_playing_quiet();
+        self.project = p;
+        self.base = self.project.clone();
+        self.saved = self.project.clone();
+        self.path = path;
+        self.undo.clear();
+        self.redo.clear();
+        self.samples.clear();
+        self.piano = Default::default();
+        self.playlist = Default::default();
+        self.pattern = 0;
+        self.channel = 0;
+        self.send(Cmd::Seek(0.0));
+        self.send(Cmd::Panic);
+    }
+    fn set_playing_quiet(&mut self) {
+        if self.playing {
+            self.set_playing(false);
+        }
+    }
+    fn open(&mut self, path: &Path) {
+        match files::load(path) {
+            Ok(p) => {
+                self.replace(p, Some(path.into()));
+                self.say(format!("Opened {}.", path.display()));
+            }
+            Err(e) => self.fail(e),
+        }
+    }
+    fn save_to(&mut self, path: PathBuf, ctx: &Context) {
+        match files::save(&self.project, &path) {
+            Ok(()) => {
+                self.saved = self.project.clone();
+                self.say(format!("Saved {}.", path.display()));
+                self.path = Some(path);
+                if let Some(l) = self.after_save.take() {
+                    self.leave_now(l, ctx);
+                }
+            }
+            Err(e) => {
+                self.after_save = None;
+                self.fail(e);
+            }
+        }
+    }
+    fn save(&mut self, ctx: &Context) {
+        match self.path.clone() {
+            Some(p) => self.save_to(p, ctx),
+            None => self.save_dialog(ctx),
+        }
+    }
+    fn save_dialog(&self, ctx: &Context) {
+        self.dialog(ctx, |d| {
+            let d = d.add_filter("Ferrobeat project", &[files::EXT]).set_file_name("song.fbeat");
+            Some(d.save_file().map_or(Job::SaveCancelled, |p| Job::Save(with_ext(p, files::EXT))))
+        });
+    }
+
+    fn leave(&mut self, l: Leave, ctx: &Context) {
+        if self.project == self.saved {
+            self.leave_now(l, ctx);
+        } else {
+            self.confirm = Some(l);
+        }
+    }
+    fn leave_now(&mut self, l: Leave, ctx: &Context) {
+        match l {
+            Leave::New => self.replace(Project::empty(), None),
+            Leave::Demo => self.replace(Project::demo(), None),
+            Leave::Open(p) => self.open(&p),
+            Leave::OpenDialog => {
+                self.dialog(ctx, |d| d.add_filter("Ferrobeat project", &[files::EXT]).pick_file().map(Job::Open))
+            }
+            Leave::Exit => {
+                self.exit_ok = true;
+                ctx.send_viewport_cmd(ViewportCommand::Close);
+            }
+        }
+    }
+
+    /// Runs a file dialog off the UI thread, so the app keeps drawing.
+    fn dialog(&self, ctx: &Context, f: impl FnOnce(rfd::FileDialog) -> Option<Job> + Send + 'static) {
+        let (tx, ctx) = (self.tx.clone(), ctx.clone());
+        std::thread::spawn(move || {
+            if let Some(j) = f(rfd::FileDialog::new()) {
+                let _ = tx.send(j);
+                ctx.request_repaint();
+            }
+        });
+    }
+    fn export_dialog(&self, ctx: &Context, song: bool) {
+        self.dialog(ctx, move |d| {
+            let p = d.add_filter("WAV audio", &["wav"]).set_file_name("song.wav").save_file()?;
+            Some(Job::Export(with_ext(p, "wav"), song))
+        });
+    }
+    fn add_samples(&mut self, paths: Vec<PathBuf>) {
+        for p in paths {
+            if self.project.channels.len() >= MAX_CHANNELS {
+                self.fail(format!("The limit is {MAX_CHANNELS} channels."));
+                return;
+            }
+            match files::load_wav(&p) {
+                Ok(s) => {
+                    let path = p.to_string_lossy().into_owned();
+                    self.samples.insert(path.clone(), Ok(Arc::new(s)));
+                    let name = p.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+                    let s = Sampler { path, root: 60, one_shot: true, attack: 0.0, release: 0.05 };
+                    self.channel = self.project.add_channel(&name, Instrument::Sampler(s));
+                    self.say(format!("Added {name}."));
+                }
+                Err(e) => self.fail(e),
+            }
+        }
+    }
+
+    fn jobs(&mut self, ctx: &Context) {
+        while let Ok(j) = self.rx.try_recv() {
+            match j {
+                Job::Open(p) => self.open(&p),
+                Job::Save(p) => self.save_to(p, ctx),
+                Job::SaveCancelled => {
+                    self.after_save = None;
+                    self.say("Not saved: no file was chosen.");
+                }
+                Job::Samples(v) => self.add_samples(v),
+                Job::Relink(ch, p) => match files::load_wav(&p) {
+                    Ok(s) => {
+                        let path = p.to_string_lossy().into_owned();
+                        self.samples.insert(path.clone(), Ok(Arc::new(s)));
+                        if let Some(Channel { instrument: Instrument::Sampler(s), .. }) =
+                            self.project.channels.get_mut(ch)
+                        {
+                            s.path = path;
+                        }
+                    }
+                    Err(e) => self.fail(e),
+                },
+                Job::Export(p, song_mode) => {
+                    let song = self.compile();
+                    self.exporting = true;
+                    self.say("Exporting...");
+                    let (tx, ctx) = (self.tx.clone(), ctx.clone());
+                    std::thread::spawn(move || {
+                        let out = engine::render(song, song_mode, 48000);
+                        let _ = tx.send(Job::Exported(files::write_wav(&p, &out, 48000).map(|_| p)));
+                        ctx.request_repaint();
+                    });
+                }
+                Job::Exported(r) => {
+                    self.exporting = false;
+                    match r {
+                        Ok(p) => self.say(format!("Exported {}.", p.display())),
+                        Err(e) => self.fail(e),
+                    }
+                }
+            }
+        }
+    }
+
+    // ---- input ----
+
+    fn shortcuts(&mut self, ctx: &Context) {
+        if self.confirm.is_some() {
+            return;
+        }
+        let cmd = |k| KeyboardShortcut::new(Modifiers::COMMAND, k);
+        let hit = |s: KeyboardShortcut| ctx.input_mut(|i| i.consume_shortcut(&s));
+        if hit(KeyboardShortcut::new(Modifiers::COMMAND | Modifiers::SHIFT, Key::S)) {
+            self.save_dialog(ctx);
+        }
+        if hit(cmd(Key::S)) {
+            self.save(ctx);
+        }
+        if hit(cmd(Key::O)) {
+            self.leave(Leave::OpenDialog, ctx);
+        }
+        if hit(cmd(Key::N)) {
+            self.leave(Leave::New, ctx);
+        }
+        if ctx.egui_wants_keyboard_input() {
+            self.release_held();
+            return;
+        }
+        if hit(KeyboardShortcut::new(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z)) || hit(cmd(Key::Y)) {
+            self.undo(false);
+        }
+        if hit(cmd(Key::Z)) {
+            self.undo(true);
+        }
+        let key = |k| ctx.input_mut(|i| i.consume_key(Modifiers::NONE, k));
+        if key(Key::Space) {
+            self.set_playing(!self.playing);
+        }
+        if key(Key::F5) {
+            self.editor = Editor::Playlist;
+        }
+        if key(Key::F7) {
+            self.editor = Editor::Piano;
+        }
+        if key(Key::F9) {
+            self.show_mixer = !self.show_mixer;
+        }
+        if key(Key::F1) {
+            self.show_help = !self.show_help;
+        }
+        // Two rows of the computer keyboard act as a two-octave piano.
+        use Key::*;
+        const PIANO: [Key; 25] =
+            [Z, S, X, D, C, V, G, B, H, N, J, M, Q, Num2, W, Num3, E, R, Num5, T, Num6, Y, Num7, U, I];
+        if !ctx.input(|i| i.focused) {
+            self.release_held();
+            return;
+        }
+        let events = ctx.input(|i| i.events.clone());
+        for e in events {
+            let Event::Key { key, physical_key, pressed, repeat, modifiers } = e else { continue };
+            let k = physical_key.unwrap_or(key);
+            if pressed && !repeat && !modifiers.any() && !self.project.channels.is_empty() {
+                if let Some(n) = PIANO.iter().position(|p| *p == k) {
+                    let note = (self.octave * 12 + n as i32).clamp(0, 127) as u8;
+                    self.held.insert(k, (self.channel, note));
+                    self.note_on(self.channel, note, 0.8);
+                }
+            } else if !pressed && let Some((c, n)) = self.held.remove(&k) {
+                self.note_off(c, n);
+            }
+        }
+    }
+    fn release_held(&mut self) {
+        for (_, (c, n)) in std::mem::take(&mut self.held) {
+            self.note_off(c, n);
+        }
+    }
+
+    // ---- top level layout ----
+
+    fn toolbar(&mut self, ui: &mut Ui) {
+        let ctx = ui.ctx().clone();
+        ui.horizontal(|ui| {
+            ui.menu_button("File", |ui| {
+                if ui.button("New  (Ctrl+N)").clicked() {
+                    self.leave(Leave::New, &ctx);
+                }
+                if ui.button("Open...  (Ctrl+O)").clicked() {
+                    self.leave(Leave::OpenDialog, &ctx);
+                }
+                if ui.button("Open demo song").clicked() {
+                    self.leave(Leave::Demo, &ctx);
+                }
+                ui.separator();
+                if ui.button("Save  (Ctrl+S)").clicked() {
+                    self.save(&ctx);
+                }
+                if ui.button("Save as...  (Ctrl+Shift+S)").clicked() {
+                    self.save_dialog(&ctx);
+                }
+                ui.separator();
+                ui.add_enabled_ui(!self.exporting, |ui| {
+                    if ui.button("Export song to WAV...").clicked() {
+                        self.export_dialog(&ctx, true);
+                    }
+                    if ui.button("Export pattern to WAV...").clicked() {
+                        self.export_dialog(&ctx, false);
+                    }
+                });
+                ui.separator();
+                if ui.button("Quit").clicked() {
+                    self.leave(Leave::Exit, &ctx);
+                }
+            });
+            ui.menu_button("Edit", |ui| {
+                if ui.add_enabled(!self.undo.is_empty(), Button::new("Undo  (Ctrl+Z)")).clicked() {
+                    self.undo(true);
+                }
+                if ui.add_enabled(!self.redo.is_empty(), Button::new("Redo  (Ctrl+Y)")).clicked() {
+                    self.undo(false);
+                }
+            });
+            ui.menu_button("Options", |ui| {
+                if ui.button("Audio settings...").clicked() {
+                    self.devices = audio::devices();
+                    self.show_audio = true;
+                }
+                if ui.button("Silence everything").clicked() {
+                    self.send(Cmd::Panic);
+                }
+                if ui.button("Shortcuts  (F1)").clicked() {
+                    self.show_help = true;
+                }
+            });
+            ui.separator();
+
+            let mut song = self.song_mode;
+            if ui.selectable_label(!song, "Pattern").on_hover_text("Loop the current pattern").clicked() {
+                song = false;
+            }
+            if ui.selectable_label(song, "Song").on_hover_text("Play the playlist").clicked() {
+                song = true;
+            }
+            self.set_song_mode(song);
+
+            let (r, resp) = ui.allocate_exact_size(vec2(34.0, 26.0), Sense::click());
+            let p = ui.painter();
+            p.rect_filled(r, 4.0, if self.playing { ACCENT } else { RAISED });
+            let c = r.center();
+            if self.playing {
+                p.rect_filled(Rect::from_center_size(c, vec2(10.0, 10.0)), 1.0, Color32::BLACK);
+            } else {
+                let tri = vec![c + vec2(-4.0, -6.0), c + vec2(7.0, 0.0), c + vec2(-4.0, 6.0)];
+                p.add(Shape::convex_polygon(tri, GREEN, Stroke::NONE));
+            }
+            if resp.on_hover_text("Play or stop (Space)").clicked() {
+                self.set_playing(!self.playing);
+            }
+            let (r, resp) = ui.allocate_exact_size(vec2(30.0, 26.0), Sense::click());
+            ui.painter().rect_filled(r, 4.0, if self.recording { RED } else { RAISED });
+            ui.painter().circle_filled(r.center(), 5.5, if self.recording { Color32::WHITE } else { RED });
+            if resp.on_hover_text("Record notes you play into the current pattern").clicked() {
+                self.recording = !self.recording;
+                self.send(Cmd::Record(self.recording));
+                if self.recording {
+                    self.set_song_mode(false);
+                    self.say("Recording is armed. Press Space, then play notes on your keyboard.");
+                }
+            }
+            if self.recording && self.song_mode {
+                self.recording = false;
+                self.send(Cmd::Record(false));
+            }
+            if toggle(ui, &mut self.metronome, "Click", ACCENT, "Metronome").clicked() {
+                self.send(Cmd::Metronome(self.metronome));
+            }
+            ui.separator();
+            ui.add(DragValue::new(&mut self.project.bpm).range(20.0..=400.0).speed(0.2).max_decimals(2).suffix(" BPM"));
+            ui.add(Knob::new(&mut self.project.swing, 0.0..=1.0, 0.0, "Swing").size(24.0).fmt(pct));
+            ui.separator();
+
+            let pos = self.shared.pos();
+            let bar = (pos / BAR as f64) as u32 + 1;
+            let step = (pos % BAR as f64 / STEP as f64) as u32 + 1;
+            ui.label(RichText::new(format!("{bar:>3}:{step:02}")).monospace().size(18.0).color(ACCENT))
+                .on_hover_text("Bar and step");
+            ui.separator();
+
+            ComboBox::from_id_salt("pattern")
+                .width(150.0)
+                .selected_text(self.project.patterns[self.pattern].name.clone())
+                .show_ui(ui, |ui| {
+                    for (i, p) in self.project.patterns.iter().enumerate() {
+                        if ui.selectable_label(i == self.pattern, &p.name).clicked() {
+                            self.pattern = i;
+                            self.piano.selection.clear();
+                        }
+                    }
+                });
+            if ui.button("+").on_hover_text("New pattern").clicked() {
+                self.pattern = self.project.add_pattern();
+                self.piano.selection.clear();
+            }
+            ui.menu_button("Pattern...", |ui| {
+                ui.label("Name");
+                ui.text_edit_singleline(&mut self.project.patterns[self.pattern].name);
+                if ui.button("Duplicate").clicked() {
+                    let mut p = self.project.patterns[self.pattern].clone();
+                    p.name += " copy";
+                    self.project.patterns.push(p);
+                    self.pattern = self.project.patterns.len() - 1;
+                }
+                if ui.add_enabled(self.project.patterns.len() > 1, Button::new("Delete, with its clips")).clicked() {
+                    self.project.remove_pattern(self.pattern);
+                    self.piano.selection.clear();
+                    self.clamp();
+                }
+            });
+
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let (r, _) = ui.allocate_exact_size(vec2(14.0, 26.0), Sense::hover());
+                for s in 0..2 {
+                    let x = r.left() + s as f32 * 7.0;
+                    meter(ui.painter(), Rect::from_min_size(pos2(x, r.top()), vec2(6.0, 26.0)), self.levels[0][s]);
+                }
+                let load = f32::from_bits(self.shared.load.load(Relaxed));
+                ui.label(RichText::new(format!("CPU {:.0}%", load * 100.0)).color(DIM))
+                    .on_hover_text(format!("{} voices sounding", self.shared.voices.load(Relaxed)));
+            });
+        });
+    }
+
+    fn windows(&mut self, ctx: &Context) {
+        if let Some(l) = self.confirm.clone() {
+            Modal::new(Id::unique("confirm")).show(ctx, |ui| {
+                ui.heading("Save your changes first?");
+                ui.label("This song has changes that are not saved.");
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    if ui.button("Save").clicked() {
+                        self.confirm = None;
+                        self.after_save = Some(l.clone());
+                        self.save(ctx);
+                    }
+                    if ui.button("Discard changes").clicked() {
+                        self.confirm = None;
+                        self.leave_now(l.clone(), ctx);
+                    }
+                    if ui.button("Cancel").clicked() {
+                        self.confirm = None;
+                    }
+                });
+            });
+        }
+        let mut open = self.show_audio;
+        Window::new("Audio settings").open(&mut open).resizable(false).collapsible(false).show(ctx, |ui| {
+            let mut change = false;
+            Grid::new("audio").num_columns(2).show(ui, |ui| {
+                ui.label("Output");
+                let shown = if self.device.is_empty() { "System default" } else { &self.device }.to_string();
+                ComboBox::from_id_salt("dev").width(280.0).selected_text(shown).show_ui(ui, |ui| {
+                    change |= ui.selectable_value(&mut self.device, String::new(), "System default").changed();
+                    for d in &self.devices {
+                        change |= ui.selectable_value(&mut self.device, d.clone(), d).changed();
+                    }
+                });
+                ui.end_row();
+                ui.label("Buffer");
+                let name = |b: Option<u32>| b.map_or("Automatic".into(), |b| format!("{b} samples"));
+                ComboBox::from_id_salt("buf").selected_text(name(self.buffer)).show_ui(ui, |ui| {
+                    for b in [None, Some(128), Some(256), Some(512), Some(1024), Some(2048)] {
+                        change |= ui.selectable_value(&mut self.buffer, b, name(b)).changed();
+                    }
+                });
+                ui.end_row();
+                ui.label("Status");
+                match &self.audio {
+                    Ok(a) => ui.label(format!("{} at {} Hz", a.device, a.rate)),
+                    Err(e) => ui.colored_label(RED, e),
+                };
+                ui.end_row();
+                ui.label("MIDI input");
+                ui.label(match &self.audio {
+                    Ok(a) if !a.midi_ports.is_empty() => a.midi_ports.join(", "),
+                    _ => "No keyboard found".into(),
+                });
+                ui.end_row();
+            });
+            ui.label(
+                RichText::new("Smaller buffers respond faster. Raise the buffer if the sound crackles.").color(DIM),
+            );
+            if ui.button("Reconnect audio and MIDI").clicked() || change {
+                self.connect();
+                if self.audio.is_ok() {
+                    self.say("Audio connected.");
+                }
+            }
+        });
+        self.show_audio = open;
+        Window::new("Shortcuts").open(&mut self.show_help).resizable(false).collapsible(false).show(ctx, |ui| {
+            Grid::new("help").num_columns(2).striped(true).show(ui, |ui| {
+                for (k, d) in [
+                    ("Space", "Play or stop"),
+                    ("F5 / F7 / F9", "Playlist / piano roll / mixer"),
+                    ("Z to M, Q to I", "Play the selected channel"),
+                    ("Left click", "Add a step, note or clip; drag to move it"),
+                    ("Drag right edge", "Change length"),
+                    ("Right click", "Delete"),
+                    ("Ctrl + drag", "Select notes"),
+                    ("Ctrl + A / C / V, Delete", "Select all, copy, paste, delete notes"),
+                    ("Alt while dragging", "Ignore the grid"),
+                    ("Wheel, Shift + wheel", "Scroll"),
+                    ("Ctrl + wheel", "Zoom"),
+                    ("Drop WAV files", "Add sampler channels"),
+                ] {
+                    ui.label(RichText::new(k).strong());
+                    ui.label(d);
+                    ui.end_row();
+                }
+            });
+        });
+    }
+}
+
+fn with_ext(p: PathBuf, ext: &str) -> PathBuf {
+    if p.extension().is_some_and(|e| e.eq_ignore_ascii_case(ext)) {
+        return p;
+    }
+    let mut s = p.into_os_string();
+    s.push(".");
+    s.push(ext);
+    s.into()
+}
+
+impl eframe::App for App {
+    fn logic(&mut self, ctx: &Context, _: &mut eframe::Frame) {
+        self.jobs(ctx);
+        self.take_recording();
+        if ctx.input(|i| i.viewport().close_requested()) && !self.exit_ok && self.project != self.saved {
+            ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+            self.confirm = Some(Leave::Exit);
+        }
+        let dropped: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect());
+        let (projects, wavs): (Vec<_>, Vec<_>) =
+            dropped.into_iter().partition(|p| p.extension().is_some_and(|e| e == files::EXT));
+        self.add_samples(wavs);
+        if let Some(p) = projects.into_iter().next() {
+            self.leave(Leave::Open(p), ctx);
+        }
+        self.sync_engine();
+    }
+
+    fn ui(&mut self, ui: &mut Ui, _: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
+        self.shortcuts(&ctx);
+        Panel::top("bar").show(ui, |ui| {
+            ui.add_space(3.0);
+            self.toolbar(ui);
+            ui.add_space(3.0);
+        });
+        Panel::bottom("status").show(ui, |ui| {
+            let c = if self.status.1 { RED } else { DIM };
+            ui.label(RichText::new(&self.status.0).color(c));
+        });
+        if self.show_mixer {
+            Panel::bottom("mixer").exact_size(226.0).resizable(false).show(ui, |ui| self.mixer(ui));
+        }
+        Panel::left("rack").default_size(600.0).size_range(420.0..=900.0).show(ui, |ui| self.rack(ui));
+        CentralPanel::default().frame(Frame::new().fill(BG)).show(ui, |ui| {
+            Frame::new().fill(PANEL).inner_margin(5.0).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    ui.selectable_value(&mut self.editor, Editor::Playlist, "Playlist");
+                    ui.selectable_value(&mut self.editor, Editor::Piano, "Piano roll");
+                    ui.separator();
+                    ui.label(RichText::new("Grid").color(DIM));
+                    let names = [
+                        (BAR, "Bar"),
+                        (PPQ, "Beat"),
+                        (STEP * 2, "1/8"),
+                        (STEP, "1/16"),
+                        (STEP / 2, "1/32"),
+                        (32, "1/8 triplet"),
+                        (16, "1/16 triplet"),
+                    ];
+                    let cur = names.iter().find(|n| n.0 == self.snap).map_or("", |n| n.1);
+                    ComboBox::from_id_salt("snap").width(90.0).selected_text(cur).show_ui(ui, |ui| {
+                        for (v, n) in names {
+                            ui.selectable_value(&mut self.snap, v, n);
+                        }
+                    });
+                    ui.separator();
+                    let t = match self.editor {
+                        Editor::Playlist => format!("Click to place: {}", self.project.patterns[self.pattern].name),
+                        Editor::Piano => self.project.channels.get(self.channel).map_or("No channel".into(), |c| {
+                            format!("{} in {}", c.name, self.project.patterns[self.pattern].name)
+                        }),
+                    };
+                    ui.label(RichText::new(t).color(DIM));
+                });
+            });
+            match self.editor {
+                Editor::Playlist => self.playlist(ui),
+                Editor::Piano => self.piano(ui),
+            }
+        });
+        self.windows(&ctx);
+        self.track_undo(&ctx);
+
+        let file = self.path.as_ref().and_then(|p| p.file_stem()).map_or("Untitled".into(), |s| s.to_string_lossy());
+        let title = format!("{}{file} - Ferrobeat", if self.project == self.saved { "" } else { "* " });
+        if title != self.title {
+            ctx.send_viewport_cmd(ViewportCommand::Title(title.clone()));
+            self.title = title;
+        }
+        // Meters and the playhead need steady redraws only while there is sound.
+        let busy = self.playing || self.levels[0][0] > 0.0005 || self.shared.voices.load(Relaxed) > 0;
+        ctx.request_repaint_after_secs(if busy { 1.0 / 60.0 } else { 0.1 });
+    }
+}

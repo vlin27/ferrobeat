@@ -1,0 +1,418 @@
+//! Piano roll: keys on the left, notes in the middle, velocity bars below.
+
+use super::widgets::*;
+use super::*;
+use std::collections::BTreeSet;
+
+const KEYS: f32 = 56.0;
+const RULER: f32 = 20.0;
+const ROW: f32 = 15.0;
+const VEL: f32 = 74.0;
+
+enum Drag {
+    Move { orig: Vec<(usize, Note)>, tick: f32, key: i32, sound: u8 },
+    Resize { orig: Vec<(usize, Note)>, tick: f32 },
+    Select(Pos2),
+    Erase,
+    Velocity,
+    Key(u8),
+    Seek,
+}
+
+pub struct State {
+    view: View,
+    drag: Option<Drag>,
+    pub selection: BTreeSet<usize>,
+    clipboard: Vec<Note>,
+    last_len: u32,
+    /// Channel and pattern last shown, to scroll to the notes when they change.
+    shown: Option<(usize, usize)>,
+    pub pending_off: Option<(usize, u8, f64)>,
+}
+impl Default for State {
+    fn default() -> Self {
+        State {
+            view: View { x: 0.0, y: (127.0 - 76.0) * ROW, zx: 1.0 },
+            drag: None,
+            selection: BTreeSet::new(),
+            clipboard: vec![],
+            last_len: STEP,
+            shown: None,
+            pending_off: None,
+        }
+    }
+}
+
+impl App {
+    pub fn piano(&mut self, ui: &mut Ui) {
+        let (full, r) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
+        let ch = self.channel;
+        if ch >= self.project.channels.len() {
+            ui.painter().text(
+                full.center(),
+                Align2::CENTER_CENTER,
+                "Add a channel first",
+                FontId::proportional(16.0),
+                DIM,
+            );
+            return;
+        }
+        let color = col(self.project.channels[ch].color);
+        let grid = Rect::from_min_max(full.min + vec2(KEYS, RULER), full.max - vec2(0.0, VEL));
+        let vel = Rect::from_min_max(pos2(grid.left(), grid.bottom() + 4.0), full.max);
+        let plen = self.project.patterns[self.pattern].len();
+        let max_x = (plen + BAR) as f32 - grid.width() / self.piano.view.zx * 0.5;
+        if self.piano.shown.replace((ch, self.pattern)) != Some((ch, self.pattern)) {
+            let keys = self.project.patterns[self.pattern].notes[ch].iter().map(|n| n.key as f32);
+            let (lo, hi) = keys.fold((f32::MAX, f32::MIN), |a, k| (a.0.min(k), a.1.max(k)));
+            if lo <= hi {
+                self.piano.view.y = (127.5 - (lo + hi) / 2.0) * ROW - grid.height() / 2.0;
+            }
+        }
+        self.piano.view.scroll(ui, &r, grid.left(), max_x, 128.0 * ROW - grid.height(), (0.15, 6.0));
+        let (vx, vy, zx) = (self.piano.view.x, self.piano.view.y, self.piano.view.zx);
+        let x_of = |t: f32| grid.left() + (t - vx) * zx;
+        let y_of = |k: i32| grid.top() + (127 - k) as f32 * ROW - vy;
+        let tick_at = |x: f32| vx + (x - grid.left()) / zx;
+        let key_at = |y: f32| (127 - ((y - grid.top() + vy) / ROW).floor() as i32).clamp(0, 127);
+
+        // ---- editing ----
+        let (pressed, right, down, pos, mods, delete) = ui.input(|i| {
+            (
+                i.pointer.primary_pressed(),
+                i.pointer.secondary_pressed(),
+                i.pointer.any_down(),
+                i.pointer.interact_pos(),
+                i.modifiers,
+                i.key_pressed(Key::Delete) || i.key_pressed(Key::Backspace),
+            )
+        });
+        let snap = if mods.alt { 1 } else { self.snap };
+        let q = |t: f32| (t / snap as f32).round() * snap as f32;
+        let mut sound: Vec<(bool, u8)> = vec![];
+        let sel = &mut self.piano.selection;
+        let mut notes = std::mem::take(&mut self.project.patterns[self.pattern].notes[ch]);
+        sel.retain(|i| *i < notes.len());
+        let hit = |notes: &[Note], p: Pos2| {
+            notes.iter().rposition(|n| {
+                let x0 = x_of(n.start as f32);
+                let x1 = x_of((n.start + n.len) as f32).max(x0 + 5.0);
+                n.key as i32 == key_at(p.y) && (x0..x1).contains(&p.x)
+            })
+        };
+        let mut drag = self.piano.drag.take();
+        if let Some(p) = pos.filter(|_| (pressed || right) && r.contains_pointer()) {
+            if grid.contains(p) {
+                if right {
+                    drag = Some(Drag::Erase);
+                } else if mods.command {
+                    drag = Some(Drag::Select(p));
+                } else {
+                    let i = hit(&notes, p).unwrap_or_else(|| {
+                        let start = ((tick_at(p.x) / snap as f32).floor() * snap as f32).max(0.0) as u32;
+                        notes.push(Note { start, len: self.piano.last_len, key: key_at(p.y) as u8, vel: 0.8 });
+                        sel.clear();
+                        notes.len() - 1
+                    });
+                    if !sel.contains(&i) {
+                        sel.clear();
+                    }
+                    let orig: Vec<_> = if sel.is_empty() { vec![i] } else { sel.iter().copied().collect() }
+                        .into_iter()
+                        .map(|i| (i, notes[i]))
+                        .collect();
+                    let n = notes[i];
+                    self.piano.last_len = n.len;
+                    let edge = x_of((n.start + n.len) as f32);
+                    let narrow = (n.len as f32 * zx * 0.35).min(8.0);
+                    if p.x > edge - narrow {
+                        drag = Some(Drag::Resize { orig, tick: tick_at(p.x) });
+                    } else {
+                        sound.push((true, n.key));
+                        drag = Some(Drag::Move { orig, tick: tick_at(p.x), key: key_at(p.y), sound: n.key });
+                    }
+                }
+            } else if vel.contains(p) && !right {
+                drag = Some(Drag::Velocity);
+            } else if p.x < grid.left() && p.y > grid.top() && p.y < grid.bottom() {
+                let k = key_at(p.y) as u8;
+                sound.push((true, k));
+                drag = Some(Drag::Key(k));
+            } else if p.y < grid.top() && p.x > grid.left() {
+                drag = Some(Drag::Seek);
+            }
+        }
+        let mut seek = None;
+        if let (Some(d), Some(p)) = (&mut drag, pos) {
+            match d {
+                Drag::Move { orig, tick, key, sound: s } => {
+                    let min_t = orig.iter().map(|o| o.1.start).min().unwrap_or(0) as f32;
+                    let dt = q(tick_at(p.x) - *tick).max(-min_t) as i64;
+                    let (lo, hi) =
+                        orig.iter().fold((127, 0), |a, o| (a.0.min(o.1.key as i32), a.1.max(o.1.key as i32)));
+                    let dk = (key_at(p.y) - *key).clamp(-lo, 127 - hi);
+                    for (i, o) in orig.iter() {
+                        notes[*i].start = (o.start as i64 + dt) as u32;
+                        notes[*i].key = (o.key as i32 + dk) as u8;
+                    }
+                    let k = notes[orig[0].0].key;
+                    let k = if orig.len() == 1 { k } else { *s };
+                    if k != *s {
+                        sound.extend([(false, *s), (true, k)]);
+                        *s = k;
+                    }
+                }
+                Drag::Resize { orig, tick } => {
+                    let dt = tick_at(p.x) - *tick;
+                    for (i, o) in orig.iter() {
+                        let end = q(o.start as f32 + o.len as f32 + dt);
+                        notes[*i].len = (end - o.start as f32).max(snap.min(o.len) as f32) as u32;
+                        self.piano.last_len = notes[*i].len;
+                    }
+                }
+                Drag::Select(from) => {
+                    let b = Rect::from_two_pos(*from, p);
+                    *sel = (0..notes.len())
+                        .filter(|i| {
+                            let n = notes[*i];
+                            let y = y_of(n.key as i32);
+                            b.intersects(Rect::from_min_max(
+                                pos2(x_of(n.start as f32), y),
+                                pos2(x_of((n.start + n.len) as f32), y + ROW),
+                            ))
+                        })
+                        .collect();
+                }
+                Drag::Erase => {
+                    if let Some(i) = hit(&notes, p) {
+                        notes.remove(i);
+                        sel.clear();
+                    }
+                }
+                Drag::Velocity => {
+                    let v = ((vel.bottom() - p.y) / vel.height()).clamp(0.02, 1.0);
+                    let t = tick_at(p.x);
+                    // Notes at the nearest start within reach; a selection narrows a chord.
+                    let near = notes
+                        .iter()
+                        .map(|n| n.start)
+                        .min_by(|a, b| (*a as f32 - t).abs().total_cmp(&(*b as f32 - t).abs()));
+                    if let Some(s) = near.filter(|s| (*s as f32 - t).abs() * zx < 14.0) {
+                        for (i, n) in notes.iter_mut().enumerate() {
+                            if n.start == s && (sel.is_empty() || sel.contains(&i)) {
+                                n.vel = v;
+                            }
+                        }
+                    }
+                }
+                Drag::Key(k) => {
+                    let n = key_at(p.y) as u8;
+                    if n != *k {
+                        sound.extend([(false, *k), (true, n)]);
+                        *k = n;
+                    }
+                }
+                Drag::Seek => seek = Some(q(tick_at(p.x)).clamp(0.0, plen as f32 - 1.0)),
+            }
+        }
+        if !down {
+            match drag.take() {
+                Some(Drag::Move { sound: k, .. } | Drag::Key(k)) => sound.push((false, k)),
+                _ => {}
+            }
+        }
+        if !ui.ctx().egui_wants_keyboard_input() {
+            if delete && !sel.is_empty() {
+                let mut i = 0;
+                notes.retain(|_| {
+                    i += 1;
+                    !sel.contains(&(i - 1))
+                });
+                sel.clear();
+            }
+            if ui.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::A)) {
+                *sel = (0..notes.len()).collect();
+            }
+            // The windowing layer turns Ctrl+C, X and V into these events.
+            for e in ui.input(|i| i.events.clone()) {
+                match e {
+                    Event::Copy | Event::Cut if !sel.is_empty() => {
+                        self.piano.clipboard = sel.iter().map(|i| notes[*i]).collect();
+                        // The clipboard needs some text, or the system sends no paste event later.
+                        ui.ctx().copy_text(format!("{} notes", sel.len()));
+                        if matches!(e, Event::Cut) {
+                            let mut i = 0;
+                            notes.retain(|_| {
+                                i += 1;
+                                !sel.contains(&(i - 1))
+                            });
+                            sel.clear();
+                        }
+                    }
+                    Event::Paste(_) if !self.piano.clipboard.is_empty() => {
+                        // Paste straight after the copied block, on a bar line.
+                        let from = self.piano.clipboard.iter().map(|n| n.start).min().unwrap_or(0);
+                        let end = self.piano.clipboard.iter().map(|n| n.start + n.len).max().unwrap_or(0);
+                        let shift = (end - from / BAR * BAR).div_ceil(BAR) * BAR;
+                        let base = notes.len();
+                        for n in &mut self.piano.clipboard {
+                            n.start += shift;
+                            notes.push(*n);
+                        }
+                        *sel = (base..notes.len()).collect();
+                    }
+                    _ => {}
+                }
+            }
+        }
+        // Notes past the end grow the pattern to the next whole bar once the mouse is up.
+        const MAX: u32 = 256 * STEP;
+        for n in &mut notes {
+            n.start = n.start.min(MAX - 1);
+        }
+        if !down {
+            let last = notes.iter().map(|n| n.start + 1).max().unwrap_or(0);
+            if last > plen {
+                self.project.patterns[self.pattern].steps = (last.div_ceil(BAR) * 16).min(256);
+            }
+        }
+
+        // ---- drawing ----
+        let p = ui.painter_at(full);
+        p.rect_filled(full, 0.0, BG);
+        let g = ui.painter_at(grid);
+        let black = |k: i32| matches!(k % 12, 1 | 3 | 6 | 8 | 10);
+        let keys = key_at(grid.bottom())..=key_at(grid.top());
+        for k in keys.clone() {
+            let row = Rect::from_min_size(pos2(grid.left(), y_of(k)), vec2(grid.width(), ROW));
+            g.rect_filled(
+                row,
+                0.0,
+                if black(k) { Color32::from_rgb(33, 37, 43) } else { Color32::from_rgb(41, 46, 53) },
+            );
+            if k % 12 == 0 {
+                g.hline(grid.x_range(), row.bottom(), Stroke::new(1.0, LINE_BAR));
+            }
+        }
+        grid_lines(&g, grid, vx, zx, self.snap);
+        let ruler = ui.painter_at(Rect::from_min_max(pos2(grid.left(), full.top()), pos2(full.right(), grid.top())));
+        ruler_labels(&ruler, full.top(), vx, zx, grid);
+        let end = x_of(self.project.patterns[self.pattern].len() as f32);
+        g.rect_filled(Rect::from_min_max(pos2(end, grid.top()), grid.max), 0.0, Color32::from_black_alpha(110));
+        let vp = ui.painter_at(vel);
+        vp.rect_filled(vel, 0.0, Color32::from_rgb(33, 37, 43));
+        for (i, n) in notes.iter().enumerate() {
+            let y = y_of(n.key as i32);
+            let x0 = x_of(n.start as f32);
+            let b = Rect::from_min_max(
+                pos2(x0, y + 1.0),
+                pos2(x_of((n.start + n.len) as f32).max(x0 + 4.0) - 1.0, y + ROW - 1.0),
+            );
+            let chosen = self.piano.selection.contains(&i);
+            let fill = if chosen {
+                Color32::WHITE.lerp_to_gamma(color, 0.3)
+            } else {
+                BG.lerp_to_gamma(color, 0.4 + 0.6 * n.vel)
+            };
+            g.rect_filled(b, 2.0, fill);
+            if b.width() > 26.0 {
+                g.with_clip_rect(b).text(
+                    b.left_center() + vec2(3.0, 0.0),
+                    Align2::LEFT_CENTER,
+                    key_name(n.key),
+                    FontId::proportional(10.0),
+                    Color32::BLACK,
+                );
+            }
+            let top = vel.bottom() - n.vel * (vel.height() - 6.0);
+            let s = Stroke::new(2.0, if chosen { Color32::WHITE } else { color });
+            vp.vline(x0 + 1.0, top..=vel.bottom(), s);
+            vp.circle_filled(pos2(x0 + 1.0, top), 3.0, s.color);
+        }
+        p.text(pos2(full.left() + 6.0, vel.top() + 4.0), Align2::LEFT_TOP, "Velocity", FontId::proportional(11.0), DIM);
+        if let (Some(Drag::Select(from)), Some(at)) = (&drag, pos) {
+            g.rect_stroke(Rect::from_two_pos(*from, at), 0.0, Stroke::new(1.0, ACCENT), StrokeKind::Inside);
+        }
+        let kp = ui.painter_at(Rect::from_min_max(pos2(full.left(), grid.top()), grid.left_bottom()));
+        for k in keys {
+            let b = Rect::from_min_size(pos2(full.left(), y_of(k)), vec2(KEYS - 2.0, ROW - 1.0));
+            let lit = self.held.values().any(|h| h.1 as i32 == k)
+                || matches!(&drag, Some(Drag::Key(d) | Drag::Move { sound: d, .. }) if *d as i32 == k);
+            kp.rect_filled(
+                b,
+                1.0,
+                if lit {
+                    ACCENT
+                } else if black(k) {
+                    Color32::from_rgb(20, 22, 26)
+                } else {
+                    Color32::from_rgb(205, 209, 215)
+                },
+            );
+            if k % 12 == 0 {
+                kp.text(
+                    b.right_center() - vec2(3.0, 0.0),
+                    Align2::RIGHT_CENTER,
+                    key_name(k as u8),
+                    FontId::proportional(10.0),
+                    Color32::BLACK,
+                );
+            }
+        }
+        if self.playing && !self.song_mode {
+            g.vline(x_of(self.shared.pos() as f32), grid.y_range(), Stroke::new(1.5, Color32::WHITE));
+        }
+        if let Some(h) = pos.filter(|h| grid.contains(*h) && drag.is_none() && r.contains_pointer()) {
+            if let Some(i) = hit(&notes, h) {
+                let n = notes[i];
+                let near = h.x > x_of((n.start + n.len) as f32) - (n.len as f32 * zx * 0.35).min(8.0);
+                ui.ctx().set_cursor_icon(if near { CursorIcon::ResizeHorizontal } else { CursorIcon::Grab });
+            }
+        }
+
+        self.piano.drag = drag;
+        self.project.patterns[self.pattern].notes[ch] = notes;
+        for (on, k) in sound {
+            if on { self.note_on(ch, k, 0.8) } else { self.note_off(ch, k) }
+        }
+        if let Some(t) = seek
+            && !self.song_mode
+        {
+            self.send(Cmd::Seek(t as f64));
+        }
+    }
+}
+
+pub fn grid_lines(p: &Painter, r: Rect, vx: f32, zx: f32, snap: u32) {
+    // Drop to a coarser grid when lines would be closer than a few pixels.
+    let unit = [snap, STEP, PPQ, BAR, BAR * 4]
+        .into_iter()
+        .filter(|u| *u >= snap)
+        .find(|u| *u as f32 * zx > 5.0)
+        .unwrap_or(BAR * 8);
+    for (u, c) in [(unit, LINE), (PPQ, Color32::from_rgb(60, 66, 76)), (BAR, LINE_BAR)] {
+        if u < unit {
+            continue;
+        }
+        let mut t = (vx / u as f32).ceil() as u32 * u;
+        while r.left() + (t as f32 - vx) * zx < r.right() {
+            p.vline(r.left() + (t as f32 - vx) * zx, r.y_range(), Stroke::new(1.0, c));
+            t += u;
+        }
+    }
+}
+
+pub fn ruler_labels(p: &Painter, top: f32, vx: f32, zx: f32, r: Rect) {
+    p.rect_filled(p.clip_rect(), 0.0, PANEL);
+    let mut every = 1;
+    while (BAR * every) as f32 * zx < 34.0 {
+        every *= 2;
+    }
+    let mut b = (vx / BAR as f32) as u32 / every * every;
+    while r.left() + ((b * BAR) as f32 - vx) * zx < r.right() {
+        let x = r.left() + ((b * BAR) as f32 - vx) * zx;
+        p.text(pos2(x + 4.0, top + 3.0), Align2::LEFT_TOP, b + 1, FontId::proportional(12.0), DIM);
+        p.vline(x, top..=r.top(), Stroke::new(1.0, LINE_BAR));
+        b += every;
+    }
+}
