@@ -34,6 +34,7 @@ Press F1 in the app for the shortcuts.
 - VST3 instruments and effects, with their own windows
 - Automation: right-click a knob, fader or plugin setting, choose Automate, then draw its curve
 - Audio clips on the playlist, from WAV, FLAC, MP3 and OGG files
+- Recording from a microphone or instrument onto the playlist, lined up with the song. Files go to `Music/Ferrobeat`
 - Sample browser: click to listen, drag to the playlist, double-click for a sampler channel
 - Undo, project files, 24-bit WAV export
 
@@ -60,7 +61,7 @@ Linux. Then use Add channel, VST3 instrument, or "+ VST3 effect" in the mixer.
 
 ## Not there yet
 
-VST2 and CLAP plugins, tempo automation, time stretching, audio recording, MIDI file import and export, ASIO.
+VST2 and CLAP plugins, tempo automation, time stretching, hearing the microphone through the app, MIDI file import and export, ASIO.
 
 ## How the code is laid out
 
@@ -71,6 +72,7 @@ VST2 and CLAP plugins, tempo automation, time stretching, audio recording, MIDI 
 | `src/engine.rs` | Real-time engine: scheduling, mixing, offline render |
 | `src/auto.rs` | Automation curves and what they can control |
 | `src/plugins.rs` | Finding, loading and running VST3 plugins |
+| `src/record.rs` | Recording from a microphone or instrument |
 | `src/audio.rs` | Sound card and MIDI input |
 | `src/files.rs` | Projects, WAV reading and writing |
 | `src/tools.rs` | The edits an AI assistant can make |

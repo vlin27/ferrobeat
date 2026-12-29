@@ -146,6 +146,8 @@ pub enum Cmd {
     SongMode(bool),
     Record(bool),
     Metronome(bool),
+    /// Keep going past the end of the song, for recording.
+    Endless(bool),
     NoteOn {
         channel: usize,
         key: u8,
@@ -179,6 +181,8 @@ pub struct Shared {
     pub load: AtomicU32,
     pub voices: AtomicUsize,
     pub midi_channel: AtomicUsize,
+    /// When the first sound after the last Play reaches the speakers, on the clock of `record::clock`.
+    pub started: AtomicU64,
 }
 impl Shared {
     pub fn pos(&self) -> f64 {
@@ -216,6 +220,9 @@ pub struct Engine {
     song_mode: bool,
     recording: bool,
     metronome: bool,
+    endless: bool,
+    /// Set when playback starts. The owner of the engine takes it to note the time.
+    pub just_started: bool,
     click: (f32, f32), // seconds since the click, pitch
     pos: f64,
     /// The last loop wrap overshot zero by a fraction of a sample; scan from zero next time.
@@ -265,6 +272,8 @@ impl Engine {
             song_mode: false,
             recording: false,
             metronome: false,
+            endless: false,
+            just_started: false,
             click: (1.0, 0.0),
             pos: 0.0,
             wrapped: false,
@@ -330,6 +339,7 @@ impl Engine {
             }
             Cmd::Play => {
                 self.jump();
+                self.just_started = true;
                 self.playing = true;
                 self.pos = self.start;
                 self.wrapped = false;
@@ -364,6 +374,7 @@ impl Engine {
             }
             Cmd::Record(on) => self.recording = on,
             Cmd::Metronome(on) => self.metronome = on,
+            Cmd::Endless(on) => self.endless = on,
             Cmd::NoteOn { channel, key, vel } => {
                 self.note_on(Event { tick: 0.0, len: f64::INFINITY, channel, key, vel }, 0);
                 self.record(true, channel, key, vel);
@@ -416,7 +427,7 @@ impl Engine {
         // At most a few loop wraps fit in one chunk; the bound rules out spinning.
         for _ in 0..8 {
             let (events, len) = if self.song_mode { &self.song.song } else { &self.song.pattern };
-            let len = *len;
+            let len = if self.endless { f64::INFINITY } else { *len };
             if self.pos >= len {
                 if !self.looping {
                     self.playing = false;

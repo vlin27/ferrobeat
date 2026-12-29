@@ -8,6 +8,7 @@ mod files;
 mod mcp;
 mod model;
 mod plugins;
+mod record;
 mod tools;
 mod ui;
 

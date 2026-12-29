@@ -14,6 +14,7 @@ use crate::engine::{self, Cmd, Shared, Song};
 use crate::files;
 use crate::mcp;
 use crate::model::*;
+use crate::record;
 use crate::tools;
 use eframe::egui::*;
 use std::collections::HashMap;
@@ -68,8 +69,11 @@ pub struct App {
 
     audio: Result<Audio, String>,
     shared: Arc<Shared>,
-    device: String,
-    buffer: Option<u32>,
+    settings: files::Settings,
+    settings_saved: files::Settings,
+    /// A recording in progress, and the tick it starts at once playback runs.
+    take: Option<(record::Take, Option<f64>)>,
+    inputs: Vec<String>,
     devices: Vec<String>,
 
     channel: usize,
@@ -128,8 +132,10 @@ impl App {
             samples: HashMap::new(),
             audio: Err(String::new()),
             shared: Arc::default(),
-            device: String::new(),
-            buffer: None,
+            settings: files::Settings::load(),
+            settings_saved: files::Settings::load(),
+            take: None,
+            inputs: vec![],
             devices: vec![],
             channel: 4,
             pattern: 0,
@@ -186,7 +192,7 @@ impl App {
         self.playing = false;
         self.audio = Err(String::new()); // closes the old device before opening the next
         let song = self.compile();
-        self.audio = audio::open(&self.device, self.buffer, song, self.shared.clone());
+        self.audio = audio::open(&self.settings.output, self.settings.buffer, song, self.shared.clone());
         self.plugins_to_rate();
         self.sent = None;
         self.send(Cmd::SongMode(self.song_mode));
@@ -258,6 +264,9 @@ impl App {
             self.fail("There is no audio device to play through. Check Options, Audio settings.");
             return;
         }
+        if !on {
+            self.end_take();
+        }
         self.playing = on;
         self.stop_preview();
         self.send(if on { Cmd::Play } else { Cmd::Stop });
@@ -265,8 +274,73 @@ impl App {
             self.rec_held.clear();
         }
     }
+    /// Starts recording the microphone. Playback begins once sound comes in.
+    fn begin_take(&mut self) {
+        if self.audio.is_err() {
+            self.fail("There is no audio device to play through. Check Options, Audio settings.");
+            return;
+        }
+        self.set_playing_quiet();
+        self.set_song_mode(true);
+        match record::Take::start(&self.settings.input) {
+            Ok(t) => self.take = Some((t, None)),
+            Err(e) => self.fail(e),
+        }
+    }
+    fn watch_take(&mut self) {
+        let Some((t, None)) = &self.take else { return };
+        if t.first().is_some() {
+            let from = self.shared.pos();
+            self.send(Cmd::Endless(true));
+            self.set_playing(true);
+            if let Some((_, at)) = &mut self.take {
+                *at = Some(from);
+            }
+            self.say("Recording. Press Space to stop.");
+        } else if t.since.elapsed().as_secs() > 4 {
+            let path = t.path.clone();
+            self.take = None;
+            let _ = std::fs::remove_file(path); // it holds nothing yet
+            self.fail("No sound came from the input. Check the microphone and its permission.");
+        }
+    }
+    /// Ends the recording and puts it on the playlist, lined up with what was playing.
+    fn end_take(&mut self) {
+        let Some((mut t, from)) = self.take.take() else { return };
+        let to = self.shared.pos();
+        self.send(Cmd::Endless(false));
+        let whole = match t.finish() {
+            Ok(w) => w,
+            Err(e) => return self.fail(format!("The recording failed: {e}")),
+        };
+        let (Some(from), Some(first)) = (from, t.first()) else {
+            let _ = std::fs::remove_file(&t.path); // stopped before it began
+            return;
+        };
+        let heard = self.shared.started.load(Relaxed);
+        self.add_audio(&t.path, None, from as u32);
+        if let Some(c) = self.playlist.chosen.and_then(|i| self.project.audio.get_mut(i)) {
+            // The file starts before playback did, so skip up to the moment the song was heard.
+            c.offset = (heard.saturating_sub(first) as f64 / 1e9) as f32;
+            c.len = ((to - from).ceil() as u32).clamp(STEP, MAX_TICK);
+            let (start, len) = (c.start, c.len);
+            c.lane = LANES; // out of its own way
+            let lane = self.project.free_lane(start, len);
+            if let Some(c) = self.project.audio.last_mut() {
+                c.lane = lane;
+            }
+            if whole {
+                self.say(format!("Recorded to {}.", t.path.display()));
+            } else {
+                self.fail("Recorded, but some sound was lost because the computer could not keep up.");
+            }
+        }
+    }
     fn set_song_mode(&mut self, on: bool) {
         if self.song_mode != on {
+            if self.take.is_some() {
+                self.set_playing(false);
+            }
             self.song_mode = on;
             self.send(Cmd::SongMode(on));
         }
@@ -745,6 +819,7 @@ impl App {
             ui.menu_button("Options", |ui| {
                 if ui.button("Audio settings...").clicked() {
                     self.devices = audio::devices();
+                    self.inputs = record::devices();
                     self.show_audio = true;
                 }
                 if ui.button("AI control (MCP)...").clicked() {
@@ -799,6 +874,10 @@ impl App {
             if self.recording && self.song_mode {
                 self.recording = false;
                 self.send(Cmd::Record(false));
+            }
+            let mut mic = self.take.is_some();
+            if toggle(ui, &mut mic, "Mic", RED, "Record a microphone or instrument onto the playlist").clicked() {
+                if mic { self.begin_take() } else { self.set_playing(false) }
             }
             if toggle(ui, &mut self.metronome, "Click", ACCENT, "Metronome").clicked() {
                 self.send(Cmd::Metronome(self.metronome));
@@ -924,19 +1003,29 @@ impl App {
             let mut change = false;
             Grid::new("audio").num_columns(2).show(ui, |ui| {
                 ui.label("Output");
-                let shown = if self.device.is_empty() { "System default" } else { &self.device }.to_string();
+                let shown =
+                    if self.settings.output.is_empty() { "System default" } else { &self.settings.output }.to_string();
                 ComboBox::from_id_salt("dev").width(280.0).selected_text(shown).show_ui(ui, |ui| {
-                    change |= ui.selectable_value(&mut self.device, String::new(), "System default").changed();
+                    change |= ui.selectable_value(&mut self.settings.output, String::new(), "System default").changed();
                     for d in &self.devices {
-                        change |= ui.selectable_value(&mut self.device, d.clone(), d).changed();
+                        change |= ui.selectable_value(&mut self.settings.output, d.clone(), d).changed();
+                    }
+                });
+                ui.end_row();
+                ui.label("Input");
+                let name = |s: &str| if s.is_empty() { "System default".to_string() } else { s.to_string() };
+                ComboBox::from_id_salt("in").width(280.0).selected_text(name(&self.settings.input)).show_ui(ui, |ui| {
+                    ui.selectable_value(&mut self.settings.input, String::new(), "System default");
+                    for d in &self.inputs {
+                        ui.selectable_value(&mut self.settings.input, d.clone(), d);
                     }
                 });
                 ui.end_row();
                 ui.label("Buffer");
                 let name = |b: Option<u32>| b.map_or("Automatic".into(), |b| format!("{b} samples"));
-                ComboBox::from_id_salt("buf").selected_text(name(self.buffer)).show_ui(ui, |ui| {
+                ComboBox::from_id_salt("buf").selected_text(name(self.settings.buffer)).show_ui(ui, |ui| {
                     for b in [None, Some(128), Some(256), Some(512), Some(1024), Some(2048)] {
-                        change |= ui.selectable_value(&mut self.buffer, b, name(b)).changed();
+                        change |= ui.selectable_value(&mut self.settings.buffer, b, name(b)).changed();
                     }
                 });
                 ui.end_row();
@@ -1034,6 +1123,7 @@ fn with_ext(p: PathBuf, ext: &str) -> PathBuf {
 impl eframe::App for App {
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         self.ai = None;
+        self.take = None;
         // The engine goes first, then plugins are destroyed here on the main thread.
         self.audio = Err(String::new());
         self.plug.close_all();
@@ -1043,6 +1133,13 @@ impl eframe::App for App {
     fn logic(&mut self, ctx: &Context, _: &mut eframe::Frame) {
         self.jobs(ctx);
         self.take_recording();
+        self.watch_take();
+        if self.settings != self.settings_saved {
+            self.settings_saved = self.settings.clone();
+            if let Err(e) = self.settings.save() {
+                self.fail(e);
+            }
+        }
         if ctx.input(|i| i.viewport().close_requested()) && !self.exit_ok && self.dirty() {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             self.confirm = Some(Leave::Exit);
@@ -1143,6 +1240,7 @@ impl eframe::App for App {
         }
         // Meters and the playhead need steady redraws only while there is sound.
         let busy = self.playing
+            || self.take.is_some()
             || self.plugin_windows_open()
             || self.levels[0][0] > 0.0005
             || self.shared.voices.load(Relaxed) > 0;

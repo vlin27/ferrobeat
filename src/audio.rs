@@ -30,7 +30,11 @@ pub fn open(name: &str, buffer: Option<u32>, song: Song, shared: Arc<Shared>) ->
     let device = if name.is_empty() {
         host.default_output_device()
     } else {
-        host.output_devices().map_err(|e| e.to_string())?.find(|d| d.to_string() == name)
+        host.output_devices()
+            .map_err(|e| e.to_string())?
+            .find(|d| d.to_string() == name)
+            // The chosen device may be unplugged today.
+            .or_else(|| host.default_output_device())
     }
     .ok_or("No audio output device was found.")?;
     let supported = device.default_output_config().map_err(|e| e.to_string())?;
@@ -45,15 +49,15 @@ pub fn open(name: &str, buffer: Option<u32>, song: Song, shared: Arc<Shared>) ->
     let (engine, remote, midi_ring) = Engine::new(rate as f32, song, shared.clone());
     let failed = Arc::new(AtomicBool::new(false));
     use cpal::SampleFormat as F;
-    let f = failed.clone();
+    let (f, s) = (failed.clone(), shared.clone());
     let stream = match supported.sample_format() {
-        F::F32 => build::<f32>(&device, config, engine, f),
-        F::I16 => build::<i16>(&device, config, engine, f),
-        F::I32 => build::<i32>(&device, config, engine, f),
-        F::I24 => build::<cpal::I24>(&device, config, engine, f),
-        F::U8 => build::<u8>(&device, config, engine, f),
-        F::U16 => build::<u16>(&device, config, engine, f),
-        F::F64 => build::<f64>(&device, config, engine, f),
+        F::F32 => build::<f32>(&device, config, engine, f, s),
+        F::I16 => build::<i16>(&device, config, engine, f, s),
+        F::I32 => build::<i32>(&device, config, engine, f, s),
+        F::I24 => build::<cpal::I24>(&device, config, engine, f, s),
+        F::U8 => build::<u8>(&device, config, engine, f, s),
+        F::U16 => build::<u16>(&device, config, engine, f, s),
+        F::F64 => build::<f64>(&device, config, engine, f, s),
         other => return Err(format!("The device uses an unsupported sample format ({other}).")),
     }
     .map_err(|e| format!("Could not open the audio device: {e}"))?;
@@ -67,15 +71,24 @@ fn build<T: SizedSample + FromSample<f32>>(
     config: cpal::StreamConfig,
     mut engine: Engine,
     failed: Arc<AtomicBool>,
+    shared: Arc<Shared>,
 ) -> Result<cpal::Stream, cpal::Error> {
     let ch = config.channels as usize;
+    let rate = config.sample_rate as u64;
     let mut buf = vec![[0.0f32; 2]; 1024];
     device.build_output_stream(
         config,
-        move |data: &mut [T], _: &cpal::OutputCallbackInfo| {
-            for part in data.chunks_mut(ch * 1024) {
+        move |data: &mut [T], info: &cpal::OutputCallbackInfo| {
+            let now = std::time::Instant::now();
+            for (i, part) in data.chunks_mut(ch * 1024).enumerate() {
                 let n = part.len() / ch;
                 engine.process(&mut buf[..n]);
+                if std::mem::take(&mut engine.just_started) {
+                    let t = info.timestamp();
+                    let ahead = t.playback.saturating_duration_since(t.callback).as_nanos() as u64;
+                    let into = i as u64 * 1024 * 1_000_000_000 / rate;
+                    shared.started.store(crate::record::clock(now) + ahead + into, Relaxed);
+                }
                 for (o, f) in part.chunks_mut(ch).zip(&buf) {
                     if ch == 1 {
                         o[0] = T::from_sample((f[0] + f[1]) * 0.5);

@@ -10,7 +10,6 @@ pub struct Dragged(pub PathBuf);
 #[derive(Default)]
 pub struct State {
     pub open: bool,
-    folders: Option<Vec<PathBuf>>,
     expanded: HashSet<PathBuf>,
     /// Folder contents: subfolders, then sounds.
     listed: HashMap<PathBuf, (Vec<PathBuf>, Vec<PathBuf>)>,
@@ -43,7 +42,7 @@ fn list(dir: &Path) -> (Vec<PathBuf>, Vec<PathBuf>) {
 
 impl App {
     pub fn browser(&mut self, ui: &mut Ui) {
-        let folders = self.browser.folders.get_or_insert_with(files::sample_folders).clone();
+        let folders = self.settings.sample_folders.clone();
         ui.add_space(4.0);
         ui.horizontal(|ui| {
             ui.heading("Sounds");
@@ -73,7 +72,7 @@ impl App {
             }
         });
         if let Some(r) = remove {
-            self.set_folders(folders.into_iter().filter(|f| *f != r).collect());
+            self.settings.sample_folders.retain(|f| *f != r);
         }
         if let Some(p) = play {
             self.preview(&p);
@@ -137,19 +136,11 @@ impl App {
         }
     }
 
-    pub fn set_folders(&mut self, folders: Vec<PathBuf>) {
-        if let Err(e) = files::save_sample_folders(&folders) {
-            self.fail(e);
-        }
-        self.browser.folders = Some(folders);
-    }
     pub fn add_folder(&mut self, p: PathBuf) {
-        let mut v = self.browser.folders.clone().unwrap_or_else(files::sample_folders);
-        if !v.contains(&p) {
-            v.push(p.clone());
+        if !self.settings.sample_folders.contains(&p) {
+            self.settings.sample_folders.push(p.clone());
         }
         self.browser.expanded.insert(p);
-        self.set_folders(v);
     }
 
     fn preview(&mut self, p: &Path) {
