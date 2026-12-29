@@ -4,7 +4,9 @@ mod audio;
 mod dsp;
 mod engine;
 mod files;
+mod mcp;
 mod model;
+mod tools;
 mod ui;
 
 use eframe::egui;
@@ -26,6 +28,10 @@ fn render(project: &Path, out: &Path) -> Result<(), String> {
 
 fn main() -> eframe::Result {
     let args: Vec<PathBuf> = std::env::args_os().skip(1).map(Into::into).collect();
+    if args.first().is_some_and(|a| a.as_os_str() == "--mcp") {
+        mcp::run_stdio();
+        return Ok(());
+    }
     if args.first().is_some_and(|a| a.as_os_str() == "--render") {
         let r = match &args[1..] {
             [p, o] => render(p, o),

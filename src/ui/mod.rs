@@ -8,7 +8,9 @@ use crate::audio::{self, Audio};
 use crate::dsp::Sample;
 use crate::engine::{self, Cmd, Shared, Song};
 use crate::files;
+use crate::mcp;
 use crate::model::*;
+use crate::tools;
 use eframe::egui::*;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -69,6 +71,9 @@ pub struct App {
     show_mixer: bool,
     show_audio: bool,
     show_help: bool,
+    show_ai: bool,
+    /// AI control. Always starts switched off.
+    ai: Option<mcp::Server>,
     song_mode: bool,
     playing: bool,
     recording: bool,
@@ -118,6 +123,8 @@ impl App {
             show_mixer: true,
             show_audio: false,
             show_help: false,
+            show_ai: false,
+            ai: None,
             song_mode: true,
             playing: false,
             recording: false,
@@ -277,13 +284,109 @@ impl App {
 
     fn track_undo(&mut self, ctx: &Context) {
         // One mouse gesture is one undo step.
-        if self.project != self.base && !ctx.input(|i| i.pointer.any_down()) {
+        if !ctx.input(|i| i.pointer.any_down()) {
+            self.commit();
+        }
+    }
+    /// Closes the current undo step, if anything changed.
+    fn commit(&mut self) {
+        if self.project != self.base {
             self.undo.push(std::mem::replace(&mut self.base, self.project.clone()));
             if self.undo.len() > 200 {
                 self.undo.remove(0);
             }
             self.redo.clear();
         }
+    }
+    /// Runs the calls an AI assistant has sent.
+    fn ai_calls(&mut self, ctx: &Context) {
+        // Wait for the mouse: an edit during a drag could remove the thing being dragged.
+        if self.confirm.is_some() || ctx.input(|i| i.pointer.any_down()) {
+            return;
+        }
+        while let Some(c) = self.ai.as_ref().and_then(|a| a.calls.try_recv().ok()) {
+            self.commit(); // the person's own work so far stays a separate undo step
+            if c.tool == "export_wav" {
+                if let Err(e) = self.ai_export(&c, ctx) {
+                    let _ = c.reply.send(Err(e));
+                }
+                continue;
+            }
+            let r = self.ai_call(&c.tool, &c.args);
+            if self.project != self.base {
+                self.commit();
+                self.piano.selection.clear();
+                self.clamp();
+                let what = r.as_ref().ok().and_then(|v| v["done"].as_str()).unwrap_or(&c.tool).to_string();
+                self.say(format!("AI: {what}. Ctrl+Z undoes it."));
+            }
+            let _ = c.reply.send(r);
+        }
+    }
+    fn ai_call(&mut self, tool: &str, a: &serde_json::Value) -> mcp::Reply {
+        use serde_json::json;
+        match tool {
+            "undo" | "redo" => {
+                let back = tool == "undo";
+                if if back { self.undo.is_empty() } else { self.redo.is_empty() } {
+                    return Err(format!("There is nothing to {tool}."));
+                }
+                self.undo(back);
+                self.say(format!("AI: {tool}."));
+                Ok(json!({"done": tool}))
+            }
+            "transport" => {
+                if tools::need::<String>(a, "action")? == "stop" {
+                    self.set_playing(false);
+                    return Ok(json!({"playing": false}));
+                }
+                let pattern = a.get("pattern").is_some();
+                if pattern {
+                    self.pattern = tools::index(a, "pattern", self.project.patterns.len())?;
+                    self.piano.selection.clear();
+                }
+                self.set_song_mode(!pattern);
+                let bar = a.get("bar").and_then(|b| b.as_f64()).filter(|_| !pattern).unwrap_or(0.0);
+                self.send(Cmd::Seek((bar * BAR as f64).clamp(0.0, self.project.song_len() as f64 - 1.0)));
+                self.set_playing(true);
+                if self.playing {
+                    Ok(json!({"playing": true}))
+                } else {
+                    Err("There is no audio device to play through.".into())
+                }
+            }
+            _ => {
+                let mut r =
+                    tools::edit(&mut self.project, tool, a).unwrap_or_else(|| Err(format!("Unknown tool: {tool}")));
+                if let (Ok(v), "get_song") = (&mut r, tool) {
+                    v["playing"] = json!(self.playing);
+                    v["pattern_on_screen"] = json!(self.pattern);
+                }
+                r
+            }
+        }
+    }
+    fn ai_export(&mut self, c: &mcp::Call, ctx: &Context) -> Result<(), String> {
+        let path = PathBuf::from(tools::need::<String>(&c.args, "path")?);
+        if !path.is_absolute() || path.extension().is_none_or(|e| !e.eq_ignore_ascii_case("wav")) {
+            return Err("Give a full path that ends in .wav.".into());
+        }
+        if path.exists() {
+            return Err("That file exists already. Choose a new name.".into());
+        }
+        let song = self.compile();
+        let (reply, tx, ctx) = (c.reply.clone(), self.tx.clone(), ctx.clone());
+        self.exporting = true;
+        self.say("AI: exporting...");
+        std::thread::spawn(move || {
+            let out = engine::render(song, true, 48000);
+            let r = files::write_wav(&path, &out, 48000).map(|_| path);
+            let _ = reply
+                .send(r.clone().map(|p| serde_json::json!({"exported": p, "seconds": out.len() as f64 / 48000.0})));
+            let _ = tx.send(Job::Exported(r));
+            ctx.request_repaint();
+        });
+        Ok(())
     }
     fn undo(&mut self, back: bool) {
         let (from, to) = if back { (&mut self.undo, &mut self.redo) } else { (&mut self.redo, &mut self.undo) };
@@ -592,6 +695,9 @@ impl App {
                     self.devices = audio::devices();
                     self.show_audio = true;
                 }
+                if ui.button("AI control (MCP)...").clicked() {
+                    self.show_ai = true;
+                }
                 if ui.button("Silence everything").clicked() {
                     self.send(Cmd::Panic);
                 }
@@ -693,6 +799,14 @@ impl App {
                 let load = f32::from_bits(self.shared.load.load(Relaxed));
                 ui.label(RichText::new(format!("CPU {:.0}%", load * 100.0)).color(DIM))
                     .on_hover_text(format!("{} voices sounding", self.shared.voices.load(Relaxed)));
+                if self.ai.is_some()
+                    && ui
+                        .button(RichText::new("AI on").color(GREEN))
+                        .on_hover_text("An AI assistant can edit this song. Click for settings")
+                        .clicked()
+                {
+                    self.show_ai = true;
+                }
             });
         });
     }
@@ -764,6 +878,36 @@ impl App {
             }
         });
         self.show_audio = open;
+        let mut open = self.show_ai;
+        Window::new("AI control").open(&mut open).resizable(false).collapsible(false).default_width(520.0).show(ctx, |ui| {
+            let mut on = self.ai.is_some();
+            if ui.checkbox(&mut on, "Let an AI assistant on this computer edit the open song").changed() {
+                self.ai = None;
+                if on {
+                    let c = ctx.clone();
+                    match mcp::Server::start(move || c.request_repaint()) {
+                        Ok(s) => self.ai = Some(s),
+                        Err(e) => self.fail(e),
+                    }
+                }
+            }
+            ui.label("It turns off again when you close the app. Every edit it makes can be undone with Ctrl+Z, and it cannot save over or open your project files.");
+            ui.separator();
+            let exe = std::env::current_exe().unwrap_or_default().to_string_lossy().into_owned();
+            let mut row = |title: &str, text: String| {
+                ui.horizontal(|ui| {
+                    ui.label(title);
+                    if ui.button("Copy").clicked() {
+                        ctx.copy_text(text.clone());
+                    }
+                });
+                ui.add(Label::new(RichText::new(text).monospace().size(12.0).color(DIM)).wrap());
+            };
+            row("Set up Claude Code, once:", format!("claude mcp add ferrobeat -- \"{exe}\" --mcp"));
+            let config = serde_json::json!({"mcpServers": {"ferrobeat": {"command": exe, "args": ["--mcp"]}}});
+            row("Or add this to the settings of another assistant:", serde_json::to_string_pretty(&config).unwrap_or_default());
+        });
+        self.show_ai = open;
         Window::new("Shortcuts").open(&mut self.show_help).resizable(false).collapsible(false).show(ctx, |ui| {
             Grid::new("help").num_columns(2).striped(true).show(ui, |ui| {
                 for (k, d) in [
@@ -814,6 +958,7 @@ impl eframe::App for App {
         if let Some(p) = projects.into_iter().next() {
             self.leave(Leave::Open(p), ctx);
         }
+        self.ai_calls(ctx);
         self.sync_engine();
     }
 

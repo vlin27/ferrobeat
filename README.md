@@ -33,6 +33,15 @@ Press F1 in the app for the shortcuts.
 - Live playing and recording from the computer keyboard or a MIDI keyboard
 - Undo, project files, 24-bit WAV export
 
+## Let an AI assistant edit the song
+
+Ferrobeat has an MCP server. Turn it on under Options, AI control. That window also shows the setup command, such as:
+
+    claude mcp add ferrobeat -- /path/to/ferrobeat --mcp
+
+It only listens on this computer, starts switched off every time, and each edit is one undo step. The assistant can
+edit, play and export to new WAV files. It cannot open project files or save over them.
+
 ## Not there yet
 
 VST3 and CLAP plugins, automation, audio clips and audio recording, MIDI file import and export, ASIO.
@@ -46,6 +55,8 @@ VST3 and CLAP plugins, automation, audio clips and audio recording, MIDI file im
 | `src/engine.rs` | Real-time engine: scheduling, mixing, offline render |
 | `src/audio.rs` | Sound card and MIDI input |
 | `src/files.rs` | Projects, WAV reading and writing |
+| `src/tools.rs` | The edits an AI assistant can make |
+| `src/mcp.rs` | The MCP server and its link to the open app |
 | `src/ui/` | The window |
 
 The one rule to keep: `Engine::process` runs on the audio thread and must never allocate, free, lock
