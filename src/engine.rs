@@ -4,11 +4,12 @@
 
 use crate::dsp::*;
 use crate::model::*;
+use crate::plugins::{Moment, Node, Nodes};
 use rtrb::{Consumer, Producer, RingBuffer};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering::Relaxed};
 
-const CHUNK: usize = 128;
+const CHUNK: usize = crate::plugins::BLOCK;
 const VOICES: usize = 128;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -26,6 +27,9 @@ pub struct Song {
     pub samples: Vec<Option<Arc<Sample>>>,
     pub pattern: (Vec<Event>, f64),
     pub song: (Vec<Event>, f64),
+    /// The loaded plugin of each channel, and of each insert's slots that are switched on.
+    nodes: Vec<Option<Arc<Node>>>,
+    fx_nodes: Vec<Vec<Arc<Node>>>,
 }
 
 fn push_pattern(out: &mut Vec<Event>, p: &Project, pattern: usize, at: u32, span: u32) {
@@ -65,7 +69,30 @@ impl Song {
         }
         pe.sort_by(|a, b| a.tick.total_cmp(&b.tick));
         se.sort_by(|a, b| a.tick.total_cmp(&b.tick));
-        Song { samples, pattern: (pe, plen as f64), song: (se, project.song_len() as f64), project: project.clone() }
+        Song {
+            samples,
+            nodes: vec![None; project.channels.len()],
+            fx_nodes: vec![vec![]; project.inserts.len()],
+            pattern: (pe, plen as f64),
+            song: (se, project.song_len() as f64),
+            project: project.clone(),
+        }
+    }
+
+    /// Connects the plugins that are loaded. Any that are missing stay silent.
+    pub fn with_plugins(mut self, nodes: &Nodes) -> Song {
+        for (n, c) in self.nodes.iter_mut().zip(&self.project.channels) {
+            if let Instrument::Plugin(p) = &c.instrument {
+                *n = nodes.get(&p.id).cloned();
+            }
+        }
+        for (v, i) in self.fx_nodes.iter_mut().zip(&self.project.inserts) {
+            *v = i.plugins.iter().filter(|s| s.on).filter_map(|s| nodes.get(&s.plugin.id).cloned()).collect();
+        }
+        self
+    }
+    fn all_nodes(&self) -> impl Iterator<Item = &Arc<Node>> {
+        self.nodes.iter().flatten().chain(self.fx_nodes.iter().flatten())
     }
 }
 
@@ -148,6 +175,9 @@ pub struct Engine {
     fx: Vec<FxState>,
     buses: Vec<[[f32; 2]; CHUNK]>,
     limiter: Limiter,
+    /// Rendering to a file: wait for plugins rather than skip them.
+    offline: bool,
+    reset_plugins: bool,
 }
 
 fn pan_gain(vol: f32, pan: f32) -> [f32; 2] {
@@ -187,6 +217,8 @@ impl Engine {
             fx: (0..INSERTS).map(|_| FxState::new(rate)).collect(),
             buses: vec![[[0.0; 2]; CHUNK]; INSERTS],
             limiter: Limiter::new(),
+            offline: false,
+            reset_plugins: false,
         };
         (e, Remote { cmds, trash, recorded }, midi)
     }
@@ -200,8 +232,12 @@ impl Engine {
             .voices
             .iter()
             .position(|v| !v.active)
-            .or_else(|| (0..VOICES).min_by_key(|i| self.voices[*i].age))
-            .unwrap_or(0);
+            // Never steal from a plugin: it would keep the note sounding for good.
+            .or_else(|| {
+                let own = |i: &usize| self.song.nodes.get(self.voices[*i].channel).is_none_or(|n| n.is_none());
+                (0..VOICES).filter(own).min_by_key(|i| self.voices[*i].age)
+            });
+        let Some(slot) = slot else { return };
         self.voices[slot].start(ev.channel, ev.key, ev.vel, ev.len, delay, self.born);
     }
 
@@ -215,6 +251,9 @@ impl Engine {
                 if s.project.channels.len() != self.song.project.channels.len() {
                     // Channel numbers moved, so sounding voices would switch instrument.
                     self.voices.iter_mut().for_each(Voice::kill);
+                    // The same for plugins, which hold their own notes.
+                    self.voices.iter_mut().filter(|v| v.note.is_some()).for_each(|v| v.active = false);
+                    self.reset_plugins = true;
                 }
                 let old = std::mem::replace(&mut self.song, s);
                 if let Err(rtrb::PushError::Full(b)) = self.trash.push(old) {
@@ -264,6 +303,7 @@ impl Engine {
             Cmd::Panic => {
                 self.voices.iter_mut().for_each(Voice::kill);
                 self.fx.iter_mut().for_each(FxState::clear);
+                self.reset_plugins = true;
             }
         }
     }
@@ -344,6 +384,9 @@ impl Engine {
         let rate = self.rate;
         let bpm = self.song.project.bpm;
         let tps = bpm as f64 / 60.0 * PPQ as f64 / rate as f64;
+        let now = Moment { playing: self.playing, bpm: bpm as f64, ticks: self.pos, rate: rate as f64 };
+        let reset = std::mem::take(&mut self.reset_plugins);
+        let wait = self.offline;
         if self.playing {
             self.schedule(n, tps);
         }
@@ -360,9 +403,15 @@ impl Engine {
             let from = std::mem::replace(&mut self.ch_gain[ci], to);
             let mut tmp = [[0.0f32; 2]; CHUNK];
             let mut any = false;
-            for v in self.voices.iter_mut().filter(|v| v.active && v.channel == ci) {
+            if let Some(node) = song.nodes.get(ci).and_then(|n| n.as_ref()) {
                 any = true;
-                v.render(&mut tmp[..n], &c.instrument, song.samples.get(ci).and_then(|s| s.as_ref()), rate, tps);
+                let mine = self.voices.iter_mut().filter(|v| v.active && v.channel == ci);
+                node.play(wait, &mut tmp[..n], now, tps, mine, reset);
+            } else {
+                for v in self.voices.iter_mut().filter(|v| v.active && v.channel == ci) {
+                    any = true;
+                    v.render(&mut tmp[..n], &c.instrument, song.samples.get(ci).and_then(|s| s.as_ref()), rate, tps);
+                }
             }
             if any {
                 mix(&mut self.buses[c.insert.min(INSERTS - 1)][..n], &tmp[..n], from, to);
@@ -380,6 +429,9 @@ impl Engine {
             let mut post = [[0.0f32; 2]; CHUNK];
             let bus = if i == 0 { &mut *master } else { &mut rest[i - 1][..n] };
             self.fx[i].run(bus, &ins.fx, rate, bpm);
+            for node in song.fx_nodes.get(i).into_iter().flatten() {
+                node.effect(wait, bus, now, reset);
+            }
             mix(&mut post[..n], bus, from, to);
             for side in 0..2 {
                 let pk = post[..n].iter().fold(0.0f32, |m, f| m.max(f[side].abs()));
@@ -420,7 +472,11 @@ fn mix(dst: &mut [[f32; 2]], src: &[[f32; 2]], from: [f32; 2], to: [f32; 2]) {
 pub fn render(song: Song, song_mode: bool, rate: u32) -> Vec<[f32; 2]> {
     let ticks = if song_mode { song.song.1 } else { song.pattern.1 };
     let secs = ticks / PPQ as f64 * 60.0 / song.project.bpm as f64;
+    let nodes: Vec<_> = song.all_nodes().cloned().collect();
+    nodes.iter().for_each(|n| n.exporting.store(true, Relaxed));
     let (mut e, _remote, _midi) = Engine::new(rate as f32, song, Arc::default());
+    e.offline = true;
+    e.reset_plugins = true;
     e.looping = false;
     e.song_mode = song_mode;
     e.playing = true;
@@ -438,6 +494,7 @@ pub fn render(song: Song, song_mode: bool, rate: u32) -> Vec<[f32; 2]> {
             break;
         }
     }
+    nodes.iter().for_each(|n| n.exporting.store(false, Relaxed));
     out
 }
 

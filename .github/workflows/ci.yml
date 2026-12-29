@@ -10,7 +10,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libxkbcommon-dev libwayland-dev
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libxkbcommon-dev libwayland-dev libxcb1-dev
+      - if: runner.os == 'Linux'
+        name: Install a plugin for the plugin test, where this Ubuntu has one
+        run: sudo apt-get install -y dpf-plugins-vst3 || true
       - run: rustup update stable && rustup default stable
       - run: cargo test --release
       - run: cargo build --release

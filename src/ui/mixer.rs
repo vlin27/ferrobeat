@@ -85,10 +85,11 @@ impl App {
     }
 
     fn effects(&mut self, ui: &mut Ui) {
-        let ins = &mut self.project.inserts[self.insert];
-        let f = &mut ins.fx;
-        let d = Fx::default();
+        let insert = self.insert;
         ui.vertical(|ui| {
+            let ins = &mut self.project.inserts[insert];
+            let f = &mut ins.fx;
+            let d = Fx::default();
             ui.heading(format!("Effects on {}", ins.name));
             let row = |ui: &mut Ui, on: &mut bool, name: &str, add: &mut dyn FnMut(&mut Ui)| {
                 ui.group(|ui| {
@@ -140,6 +141,7 @@ impl App {
                     ui.add(Knob::new(&mut f.reverb_mix, 0.0..=1.0, d.reverb_mix, "Mix").fmt(pct));
                 });
             });
+            self.plugin_row(ui, insert);
         });
     }
 }

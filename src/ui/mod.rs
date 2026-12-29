@@ -1,6 +1,7 @@
 mod mixer;
 mod piano;
 mod playlist;
+mod plugins;
 mod rack;
 mod widgets;
 
@@ -44,6 +45,7 @@ enum Job {
     Relink(usize, PathBuf),
     Export(PathBuf, bool),
     Exported(Result<PathBuf, String>),
+    Scanned(Vec<crate::plugins::Found>, Vec<String>),
 }
 
 pub struct App {
@@ -82,6 +84,11 @@ pub struct App {
     snap: u32,
     piano: piano::State,
     playlist: playlist::State,
+    plug: plugins::State,
+    /// The effect plugin whose settings list is showing.
+    fx_panel: Option<u64>,
+    /// Unsaved work left by a crash.
+    recovered: Option<Project>,
     rack_paint: Option<bool>,
     held: HashMap<Key, (usize, u8)>,
     rec_held: HashMap<(usize, u8), (f64, f32)>,
@@ -133,6 +140,9 @@ impl App {
             snap: STEP,
             piano: Default::default(),
             playlist: Default::default(),
+            plug: Default::default(),
+            fx_panel: None,
+            recovered: plugins::recovery_file().and_then(|p| files::load(&p).ok()),
             rack_paint: None,
             held: HashMap::new(),
             rec_held: HashMap::new(),
@@ -167,6 +177,7 @@ impl App {
         self.audio = Err(String::new()); // closes the old device before opening the next
         let song = self.compile();
         self.audio = audio::open(&self.device, self.buffer, song, self.shared.clone());
+        self.plugins_to_rate();
         self.sent = None;
         self.send(Cmd::SongMode(self.song_mode));
         self.send(Cmd::Metronome(self.metronome));
@@ -201,7 +212,7 @@ impl App {
         if let Some(e) = problem {
             self.fail(e);
         }
-        Song::compile(&self.project, list, self.pattern)
+        Song::compile(&self.project, list, self.pattern).with_plugins(&self.nodes())
     }
 
     fn sync_engine(&mut self) {
@@ -366,6 +377,11 @@ impl App {
             }
         }
     }
+    /// Loaded plugins run at the sound card's rate, so an export with plugins has to match it.
+    fn export_rate(&self) -> u32 {
+        let plugins = self.project.plugins().next().is_some();
+        self.audio.as_ref().ok().filter(|_| plugins).map_or(48000, |a| a.rate)
+    }
     fn ai_export(&mut self, c: &mcp::Call, ctx: &Context) -> Result<(), String> {
         let path = PathBuf::from(tools::need::<String>(&c.args, "path")?);
         if !path.is_absolute() || path.extension().is_none_or(|e| !e.eq_ignore_ascii_case("wav")) {
@@ -376,13 +392,14 @@ impl App {
         }
         let song = self.compile();
         let (reply, tx, ctx) = (c.reply.clone(), self.tx.clone(), ctx.clone());
+        let rate = self.export_rate();
         self.exporting = true;
         self.say("AI: exporting...");
         std::thread::spawn(move || {
-            let out = engine::render(song, true, 48000);
-            let r = files::write_wav(&path, &out, 48000).map(|_| path);
+            let out = engine::render(song, true, rate);
+            let r = files::write_wav(&path, &out, rate).map(|_| path);
             let _ = reply
-                .send(r.clone().map(|p| serde_json::json!({"exported": p, "seconds": out.len() as f64 / 48000.0})));
+                .send(r.clone().map(|p| serde_json::json!({"exported": p, "seconds": out.len() as f64 / rate as f64})));
             let _ = tx.send(Job::Exported(r));
             ctx.request_repaint();
         });
@@ -403,6 +420,9 @@ impl App {
     }
     fn replace(&mut self, p: Project, path: Option<PathBuf>) {
         self.set_playing_quiet();
+        self.retire_plugins();
+        self.forget_backup();
+        self.sent = None;
         self.project = p;
         self.base = self.project.clone();
         self.saved = self.project.clone();
@@ -432,8 +452,11 @@ impl App {
         }
     }
     fn save_to(&mut self, path: PathBuf, ctx: &Context) {
+        self.pull_states();
         match files::save(&self.project, &path) {
             Ok(()) => {
+                self.plug.touched = false;
+                self.forget_backup();
                 self.saved = self.project.clone();
                 self.say(format!("Saved {}.", path.display()));
                 self.path = Some(path);
@@ -461,7 +484,7 @@ impl App {
     }
 
     fn leave(&mut self, l: Leave, ctx: &Context) {
-        if self.project == self.saved {
+        if !self.dirty() {
             self.leave_now(l, ctx);
         } else {
             self.confirm = Some(l);
@@ -542,14 +565,20 @@ impl App {
                 },
                 Job::Export(p, song_mode) => {
                     let song = self.compile();
+                    let rate = self.export_rate();
                     self.exporting = true;
                     self.say("Exporting...");
                     let (tx, ctx) = (self.tx.clone(), ctx.clone());
                     std::thread::spawn(move || {
-                        let out = engine::render(song, song_mode, 48000);
-                        let _ = tx.send(Job::Exported(files::write_wav(&p, &out, 48000).map(|_| p)));
+                        let out = engine::render(song, song_mode, rate);
+                        let _ = tx.send(Job::Exported(files::write_wav(&p, &out, rate).map(|_| p)));
                         ctx.request_repaint();
                     });
+                }
+                Job::Scanned(found, bad) => {
+                    self.plug.scanning = false;
+                    self.plug.found = found;
+                    self.plug.problems = bad;
                 }
                 Job::Exported(r) => {
                     self.exporting = false;
@@ -812,6 +841,36 @@ impl App {
     }
 
     fn windows(&mut self, ctx: &Context) {
+        self.plugin_picker(ctx);
+        self.fx_window(ctx);
+        if let Some(p) = self.recovered.clone() {
+            let held = p.clone();
+            Modal::new(Id::unique("recover")).show(ctx, |ui| {
+                ui.heading("Bring back your unsaved song?");
+                ui.label("Ferrobeat closed unexpectedly last time and kept a copy of your work.");
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    if ui.button("Bring it back").clicked() {
+                        self.recovered = None;
+                        self.replace(p, None);
+                        self.plug.touched = true;
+                    }
+                    let r = ui.button("Bring it back with plugins off");
+                    if r.on_hover_text("Use this if a plugin caused the crash. You can load each one again later.")
+                        .clicked()
+                    {
+                        self.recovered = None;
+                        self.replace(held, None);
+                        self.hold_plugins();
+                        self.plug.touched = true;
+                    }
+                    if ui.button("Discard it").clicked() {
+                        self.recovered = None;
+                        self.forget_backup();
+                    }
+                });
+            });
+        }
         if let Some(l) = self.confirm.clone() {
             Modal::new(Id::unique("confirm")).show(ctx, |ui| {
                 ui.heading("Save your changes first?");
@@ -944,10 +1003,18 @@ fn with_ext(p: PathBuf, ext: &str) -> PathBuf {
 }
 
 impl eframe::App for App {
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.ai = None;
+        // The engine goes first, then plugins are destroyed here on the main thread.
+        self.audio = Err(String::new());
+        self.plug.close_all();
+        self.forget_backup();
+    }
+
     fn logic(&mut self, ctx: &Context, _: &mut eframe::Frame) {
         self.jobs(ctx);
         self.take_recording();
-        if ctx.input(|i| i.viewport().close_requested()) && !self.exit_ok && self.project != self.saved {
+        if ctx.input(|i| i.viewport().close_requested()) && !self.exit_ok && self.dirty() {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             self.confirm = Some(Leave::Exit);
         }
@@ -959,6 +1026,7 @@ impl eframe::App for App {
             self.leave(Leave::Open(p), ctx);
         }
         self.ai_calls(ctx);
+        self.plugin_upkeep(ctx);
         self.sync_engine();
     }
 
@@ -1020,13 +1088,16 @@ impl eframe::App for App {
         self.track_undo(&ctx);
 
         let file = self.path.as_ref().and_then(|p| p.file_stem()).map_or("Untitled".into(), |s| s.to_string_lossy());
-        let title = format!("{}{file} - Ferrobeat", if self.project == self.saved { "" } else { "* " });
+        let title = format!("{}{file} - Ferrobeat", if self.dirty() { "* " } else { "" });
         if title != self.title {
             ctx.send_viewport_cmd(ViewportCommand::Title(title.clone()));
             self.title = title;
         }
         // Meters and the playhead need steady redraws only while there is sound.
-        let busy = self.playing || self.levels[0][0] > 0.0005 || self.shared.voices.load(Relaxed) > 0;
+        let busy = self.playing
+            || self.plugin_windows_open()
+            || self.levels[0][0] > 0.0005
+            || self.shared.voices.load(Relaxed) > 0;
         ctx.request_repaint_after_secs(if busy { 1.0 / 60.0 } else { 0.1 });
     }
 }

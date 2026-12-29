@@ -1,6 +1,7 @@
 //! The song document. Plain data: no audio state, no UI state.
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use std::sync::Arc;
 
 pub const PPQ: u32 = 96;
 pub const STEP: u32 = PPQ / 4;
@@ -9,7 +10,7 @@ pub const INSERTS: usize = 9; // 0 is the master
 pub const LANES: usize = 12;
 pub const STEP_KEY: u8 = 60;
 pub const MAX_CHANNELS: usize = 128;
-pub const FORMAT_VERSION: u32 = 1;
+pub const FORMAT_VERSION: u32 = 2;
 const MAX_TICK: u32 = BAR * 2000;
 
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
@@ -103,11 +104,54 @@ pub struct Sampler {
     pub release: f32,
 }
 
+/// A plugin's own settings, as the plugin wrote them. Shared, so copies of a project stay cheap.
+#[derive(Clone, PartialEq, Debug, Default)]
+pub struct Blob(pub Arc<Vec<u8>>);
+impl Serialize for Blob {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        use base64::Engine;
+        s.serialize_str(&base64::engine::general_purpose::STANDARD.encode(&*self.0))
+    }
+}
+impl<'de> Deserialize<'de> for Blob {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        use base64::Engine;
+        let text = String::deserialize(d)?;
+        let bytes = base64::engine::general_purpose::STANDARD.decode(text).map_err(serde::de::Error::custom)?;
+        Ok(Blob(Arc::new(bytes)))
+    }
+}
+
+/// One loaded copy of a VST3 plugin.
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+pub struct PluginRef {
+    /// Tells copies apart. Unique within a project.
+    pub id: u64,
+    pub name: String,
+    pub path: String,
+    pub class_id: String,
+    #[serde(default)]
+    pub state: Blob,
+}
+pub fn new_id() -> u64 {
+    getrandom::u64().unwrap_or_else(|_| {
+        use std::hash::{BuildHasher, Hasher};
+        std::hash::RandomState::new().build_hasher().finish()
+    })
+}
+
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+pub struct PluginSlot {
+    pub plugin: PluginRef,
+    pub on: bool,
+}
+
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub enum Instrument {
     Synth(Synth),
     Drum(Drum),
     Sampler(Sampler),
+    Plugin(PluginRef),
 }
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
@@ -216,6 +260,9 @@ pub struct Insert {
     pub mute: bool,
     pub solo: bool,
     pub fx: Fx,
+    /// Effect plugins, run in order after the built-in effects.
+    #[serde(default)]
+    pub plugins: Vec<PluginSlot>,
 }
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
@@ -250,6 +297,7 @@ impl Project {
                 mute: false,
                 solo: false,
                 fx: Fx::default(),
+                plugins: vec![],
             })
             .collect();
         let mut p = Self {
@@ -309,6 +357,21 @@ impl Project {
                 c.pattern -= 1;
             }
         }
+    }
+
+    pub fn plugins(&self) -> impl Iterator<Item = &PluginRef> {
+        let ch = self.channels.iter().filter_map(|c| match &c.instrument {
+            Instrument::Plugin(p) => Some(p),
+            _ => None,
+        });
+        ch.chain(self.inserts.iter().flat_map(|i| i.plugins.iter().map(|s| &s.plugin)))
+    }
+    pub fn plugins_mut(&mut self) -> impl Iterator<Item = &mut PluginRef> {
+        let ch = self.channels.iter_mut().filter_map(|c| match &mut c.instrument {
+            Instrument::Plugin(p) => Some(p),
+            _ => None,
+        });
+        ch.chain(self.inserts.iter_mut().flat_map(|i| i.plugins.iter_mut().map(|s| &mut s.plugin)))
     }
 
     pub fn song_len(&self) -> u32 {
@@ -374,6 +437,13 @@ impl Project {
                     fix(&mut s.attack, 0.0, 8.0);
                     fix(&mut s.release, 0.001, 8.0);
                 }
+                Instrument::Plugin(_) => {}
+            }
+        }
+        let mut seen = std::collections::HashSet::new();
+        for p in self.plugins_mut() {
+            while !seen.insert(p.id) {
+                p.id = new_id();
             }
         }
         if self.patterns.is_empty() {
