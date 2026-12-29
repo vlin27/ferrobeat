@@ -32,6 +32,7 @@ Press F1 in the app for the shortcuts.
 - Mixer with 8 inserts and a master: drive, EQ, compressor, delay, reverb
 - Live playing and recording from the computer keyboard or a MIDI keyboard
 - VST3 instruments and effects, with their own windows
+- Automation: right-click a knob, fader or plugin setting, choose Automate, then draw its curve
 - Undo, project files, 24-bit WAV export
 
 ## Let an AI assistant edit the song
@@ -57,7 +58,7 @@ Linux. Then use Add channel, VST3 instrument, or "+ VST3 effect" in the mixer.
 
 ## Not there yet
 
-VST2 and CLAP plugins, automation, audio clips and audio recording, MIDI file import and export, ASIO.
+VST2 and CLAP plugins, tempo automation, audio clips and audio recording, MIDI file import and export, ASIO.
 
 ## How the code is laid out
 
@@ -66,6 +67,7 @@ VST2 and CLAP plugins, automation, audio clips and audio recording, MIDI file im
 | `src/model.rs` | The song document. Plain data, saved as JSON |
 | `src/dsp.rs` | Voices and effects |
 | `src/engine.rs` | Real-time engine: scheduling, mixing, offline render |
+| `src/auto.rs` | Automation curves and what they can control |
 | `src/plugins.rs` | Finding, loading and running VST3 plugins |
 | `src/audio.rs` | Sound card and MIDI input |
 | `src/files.rs` | Projects, WAV reading and writing |

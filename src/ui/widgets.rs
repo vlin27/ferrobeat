@@ -1,4 +1,6 @@
+use crate::auto::{Owner, Target};
 use eframe::egui::{self, *};
+use std::sync::Arc;
 
 pub const BG: Color32 = Color32::from_rgb(28, 31, 36);
 pub const PANEL: Color32 = Color32::from_rgb(38, 42, 49);
@@ -43,14 +45,20 @@ pub struct Knob<'a> {
     pub size: f32,
     pub log: bool,
     pub fmt: fn(f32) -> String,
+    auto: Option<(Owner, &'static str)>,
 }
 
 impl<'a> Knob<'a> {
     pub fn new(value: &'a mut f32, range: std::ops::RangeInclusive<f32>, default: f32, label: &'a str) -> Self {
-        Self { value, range, default, label, size: 30.0, log: false, fmt: |v| format!("{v:.2}") }
+        Self { value, range, default, label, size: 30.0, log: false, fmt: |v| format!("{v:.2}"), auto: None }
     }
     pub fn size(mut self, s: f32) -> Self {
         self.size = s;
+        self
+    }
+    /// Lets the knob be automated.
+    pub fn auto(mut self, owner: Owner, setting: &'static str) -> Self {
+        self.auto = Some((owner, setting));
         self
     }
     pub fn log(mut self) -> Self {
@@ -82,6 +90,13 @@ impl Widget for Knob<'_> {
             *self.value = self.default;
             r.mark_changed();
         }
+        // While a curve holds the knob, show where the curve has it.
+        let curve = self.auto.and_then(|(o, n)| news(ui.ctx()).iter().find(|(t, _)| o.owns(t, n)).map(|x| x.1));
+        let mut shown = *self.value;
+        if let Some(Some(h)) = curve {
+            t = h;
+            shown = if self.log { lo * (hi / lo).powf(t) } else { lo + (hi - lo) * t };
+        }
         let p = ui.painter();
         let c = pos2(rect.center().x, rect.top() + self.size / 2.0);
         let rad = self.size / 2.0 - 2.0;
@@ -100,13 +115,44 @@ impl Widget for Knob<'_> {
         p.add(Shape::line(arc(origin, t), Stroke::new(w, ACCENT)));
         let an = (0.75 + 1.5 * t) * std::f32::consts::PI;
         p.line_segment([c + Vec2::angled(an) * rad * 0.25, c + Vec2::angled(an) * (rad - w)], Stroke::new(1.5, TEXT));
-        let text = (self.fmt)(*self.value);
+        if curve.is_some() {
+            p.circle_filled(rect.left_top() + vec2(3.0, 3.0), 2.5, GREEN);
+        }
+        let text = (self.fmt)(shown);
         if named {
             let s = if r.hovered() || r.dragged() { &text } else { self.label };
             p.text(rect.center_bottom(), Align2::CENTER_BOTTOM, s, FontId::proportional(11.0), DIM);
         }
-        r.on_hover_text(format!("{}: {text}\nDrag to change, Shift for fine, double-click to reset", self.label))
+        let mut tip = format!("{}: {text}\nDrag to change, Shift for fine, double-click to reset", self.label);
+        if let Some((o, n)) = self.auto {
+            automate_menu(&r, || (o.target(n), None));
+            tip +=
+                if curve.is_some() { "\nThe green dot means a curve controls it" } else { "\nRight-click to automate" };
+        }
+        r.on_hover_text(tip)
     }
+}
+
+type News = Arc<Vec<(Target, Option<f32>)>>;
+
+/// Which settings are automated, and how high each curve is while it plays.
+pub fn tell_knobs(ctx: &Context, now: Vec<(Target, Option<f32>)>) {
+    ctx.data_mut(|d| d.insert_temp::<News>(Id::NULL, Arc::new(now)));
+}
+fn news(ctx: &Context) -> News {
+    ctx.data(|d| d.get_temp(Id::NULL)).unwrap_or_default()
+}
+type Request = Option<(Target, Option<f32>)>;
+/// The right-click menu of anything that can be automated. `what` gives the target and, if known, its height.
+pub fn automate_menu(r: &Response, what: impl Fn() -> (Target, Option<f32>)) {
+    r.context_menu(|ui| {
+        if ui.button("Automate").clicked() {
+            ui.ctx().data_mut(|d| d.insert_temp::<Request>(Id::NULL, Some(what())));
+        }
+    });
+}
+pub fn take_request(ctx: &Context) -> Request {
+    ctx.data_mut(|d| d.remove_temp::<Request>(Id::NULL)).flatten()
 }
 
 pub fn pct(v: f32) -> String {

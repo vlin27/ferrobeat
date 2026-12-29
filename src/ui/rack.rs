@@ -106,8 +106,13 @@ impl App {
         if lresp.on_hover_text("Solo").clicked() {
             c.solo = !c.solo;
         }
-        ui.add(Knob::new(&mut c.pan, -1.0..=1.0, 0.0, "Pan").size(22.0).fmt(pan));
-        ui.add(Knob::new(&mut c.volume, 0.0..=1.25, 0.75, "Volume").size(22.0).fmt(fader_db));
+        ui.add(Knob::new(&mut c.pan, -1.0..=1.0, 0.0, "Pan").auto(Owner::Channel(i), "pan").size(22.0).fmt(pan));
+        ui.add(
+            Knob::new(&mut c.volume, 0.0..=1.25, 0.75, "Volume")
+                .auto(Owner::Channel(i), "volume")
+                .size(22.0)
+                .fmt(fader_db),
+        );
         let selected = self.channel == i;
         let b = Button::new(RichText::new(&c.name).color(if selected { Color32::BLACK } else { TEXT }))
             .truncate()
@@ -241,6 +246,7 @@ impl App {
             ui.add(DragValue::new(&mut self.octave).range(0..=8).speed(0.05));
         });
         let mut plugin = None;
+        let owner = Owner::Channel(self.channel);
         match &mut c.instrument {
             Instrument::Plugin(p) => plugin = Some(p.id),
             Instrument::Synth(s) => {
@@ -256,29 +262,59 @@ impl App {
                 wave(ui, "Oscillator 1", &mut s.wave_a);
                 wave(ui, "Oscillator 2", &mut s.wave_b);
                 ui.horizontal(|ui| {
-                    ui.add(Knob::new(&mut s.mix, 0.0..=1.0, d.mix, "Osc 1 / 2").fmt(pct));
+                    ui.add(Knob::new(&mut s.mix, 0.0..=1.0, d.mix, "Osc 1 / 2").auto(owner, "mix").fmt(pct));
                     if ui
-                        .add(Knob::new(&mut s.semi_b, -24.0..=24.0, 0.0, "Osc 2 pitch").fmt(|v| format!("{v:+.0} st")))
+                        .add(
+                            Knob::new(&mut s.semi_b, -24.0..=24.0, 0.0, "Osc 2 pitch")
+                                .auto(owner, "semi_b")
+                                .fmt(|v| format!("{v:+.0} st")),
+                        )
                         .drag_stopped()
                     {
                         s.semi_b = s.semi_b.round();
                     }
-                    ui.add(Knob::new(&mut s.detune, 0.0..=100.0, d.detune, "Detune").fmt(|v| format!("{v:.0} ct")));
-                    ui.add(Knob::new(&mut s.noise, 0.0..=1.0, 0.0, "Noise").fmt(pct));
+                    ui.add(
+                        Knob::new(&mut s.detune, 0.0..=100.0, d.detune, "Detune")
+                            .auto(owner, "detune")
+                            .fmt(|v| format!("{v:.0} ct")),
+                    );
+                    ui.add(Knob::new(&mut s.noise, 0.0..=1.0, 0.0, "Noise").auto(owner, "noise").fmt(pct));
                     ui.separator();
-                    ui.add(Knob::new(&mut s.attack, 0.001..=4.0, d.attack, "Attack").log().fmt(secs));
-                    ui.add(Knob::new(&mut s.decay, 0.01..=4.0, d.decay, "Decay").log().fmt(secs));
-                    ui.add(Knob::new(&mut s.sustain, 0.0..=1.0, d.sustain, "Sustain").fmt(pct));
-                    ui.add(Knob::new(&mut s.release, 0.005..=6.0, d.release, "Release").log().fmt(secs));
+                    ui.add(
+                        Knob::new(&mut s.attack, 0.001..=4.0, d.attack, "Attack").auto(owner, "attack").log().fmt(secs),
+                    );
+                    ui.add(Knob::new(&mut s.decay, 0.01..=4.0, d.decay, "Decay").auto(owner, "decay").log().fmt(secs));
+                    ui.add(Knob::new(&mut s.sustain, 0.0..=1.0, d.sustain, "Sustain").auto(owner, "sustain").fmt(pct));
+                    ui.add(
+                        Knob::new(&mut s.release, 0.005..=6.0, d.release, "Release")
+                            .auto(owner, "release")
+                            .log()
+                            .fmt(secs),
+                    );
                 });
                 ui.horizontal(|ui| {
-                    ui.add(Knob::new(&mut s.cutoff, 30.0..=18000.0, d.cutoff, "Cutoff").log().fmt(hz));
-                    ui.add(Knob::new(&mut s.resonance, 0.0..=1.0, d.resonance, "Resonance").fmt(pct));
+                    ui.add(
+                        Knob::new(&mut s.cutoff, 30.0..=18000.0, d.cutoff, "Cutoff")
+                            .auto(owner, "cutoff")
+                            .log()
+                            .fmt(hz),
+                    );
+                    ui.add(
+                        Knob::new(&mut s.resonance, 0.0..=1.0, d.resonance, "Resonance")
+                            .auto(owner, "resonance")
+                            .fmt(pct),
+                    );
                     ui.add(
                         Knob::new(&mut s.env_amount, 0.0..=6.0, d.env_amount, "Env amount")
+                            .auto(owner, "env_amount")
                             .fmt(|v| format!("{v:.1} oct")),
                     );
-                    ui.add(Knob::new(&mut s.env_decay, 0.01..=4.0, d.env_decay, "Env decay").log().fmt(secs));
+                    ui.add(
+                        Knob::new(&mut s.env_decay, 0.01..=4.0, d.env_decay, "Env decay")
+                            .auto(owner, "env_decay")
+                            .log()
+                            .fmt(secs),
+                    );
                 });
             }
             Instrument::Drum(d) => {
@@ -291,9 +327,15 @@ impl App {
                     }
                 });
                 ui.horizontal(|ui| {
-                    ui.add(Knob::new(&mut d.tune, -24.0..=24.0, 0.0, "Tune").fmt(|v| format!("{v:+.1} st")));
-                    ui.add(Knob::new(&mut d.decay, 0.01..=3.0, def.decay, "Decay").log().fmt(secs));
-                    ui.add(Knob::new(&mut d.tone, 0.0..=1.0, 0.5, "Tone").fmt(pct));
+                    ui.add(
+                        Knob::new(&mut d.tune, -24.0..=24.0, 0.0, "Tune")
+                            .auto(owner, "tune")
+                            .fmt(|v| format!("{v:+.1} st")),
+                    );
+                    ui.add(
+                        Knob::new(&mut d.decay, 0.01..=3.0, def.decay, "Decay").auto(owner, "decay").log().fmt(secs),
+                    );
+                    ui.add(Knob::new(&mut d.tone, 0.0..=1.0, 0.5, "Tone").auto(owner, "tone").fmt(pct));
                 });
             }
             Instrument::Sampler(s) => {
@@ -333,8 +375,10 @@ impl App {
                             .custom_formatter(|v, _| key_name(v as u8)),
                     );
                     ui.checkbox(&mut s.one_shot, "Always play to the end");
-                    ui.add(Knob::new(&mut s.attack, 0.0..=2.0, 0.0, "Attack").fmt(secs));
-                    ui.add(Knob::new(&mut s.release, 0.001..=4.0, 0.05, "Release").log().fmt(secs));
+                    ui.add(Knob::new(&mut s.attack, 0.0..=2.0, 0.0, "Attack").auto(owner, "attack").fmt(secs));
+                    ui.add(
+                        Knob::new(&mut s.release, 0.001..=4.0, 0.05, "Release").auto(owner, "release").log().fmt(secs),
+                    );
                 });
             }
         }

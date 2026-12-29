@@ -227,6 +227,17 @@ impl Node {
         true
     }
 
+    /// Queues a parameter change for the next block. False if the queue is busy or full.
+    pub fn turn(&self, id: u32, v: f64, wait: bool) -> bool {
+        let Some(mut m) = lock(&self.moves, wait) else { return false };
+        m.retain(|x| x.0 != id);
+        let room = m.len() < m.capacity();
+        if room {
+            m.push((id, v));
+        }
+        room
+    }
+
     /// Fills `buf` with the instrument's sound. Leaves the notes waiting if the plugin is busy.
     pub fn play<'a>(
         &self,
@@ -327,12 +338,7 @@ impl Live {
         self.link.format_parameter(id, v).unwrap_or_else(|_| format!("{v:.2}"))
     }
     pub fn set_param(&self, id: u32, v: f64) {
-        if let Some(mut m) = lock(&self.node.moves, true) {
-            m.retain(|x| x.0 != id);
-            if m.len() < m.capacity() {
-                m.push((id, v));
-            }
-        }
+        self.node.turn(id, v, true);
     }
 
     pub fn window_open(&self) -> bool {

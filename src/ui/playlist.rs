@@ -8,9 +8,36 @@ const NAMES: f32 = 64.0;
 const RULER: f32 = 20.0;
 const LANE: f32 = 44.0;
 
+/// Something on a playlist track.
+#[derive(Clone, Copy, PartialEq)]
+enum Item {
+    Pattern(usize),
+    Curve(usize),
+}
+impl Item {
+    /// Lane, start and length.
+    fn place(self, p: &mut Project) -> (&mut usize, &mut u32, &mut u32) {
+        match self {
+            Item::Pattern(i) => {
+                let c = &mut p.clips[i];
+                (&mut c.lane, &mut c.start, &mut c.len)
+            }
+            Item::Curve(i) => {
+                let c = &mut p.curves[i];
+                (&mut c.lane, &mut c.start, &mut c.len)
+            }
+        }
+    }
+    /// The topmost item for which `at` holds, given its lane, start and end.
+    fn find(p: &Project, at: impl Fn(usize, u32, u32) -> bool) -> Option<Item> {
+        let c = p.curves.iter().rposition(|c| at(c.lane, c.start, c.start + c.len)).map(Item::Curve);
+        c.or_else(|| p.clips.iter().rposition(|c| at(c.lane, c.start, c.start + c.len)).map(Item::Pattern))
+    }
+}
+
 enum Drag {
-    Move { i: usize, tick: f32, orig: u32 },
-    Resize { i: usize },
+    Move { i: Item, tick: f32, orig: u32 },
+    Resize { i: Item },
     Erase,
     Seek,
 }
@@ -55,56 +82,64 @@ impl App {
         });
         // Clips line up on beats at the finest, unless Alt is held.
         let snap = if alt { STEP } else { self.snap.max(PPQ) } as f32;
-        let hit = |clips: &[Clip], p: Pos2| {
-            clips.iter().rposition(|c| {
-                c.lane == lane_at(p.y) && (x_of(c.start as f32)..x_of((c.start + c.len) as f32)).contains(&p.x)
+        let hit = |project: &Project, p: Pos2| {
+            Item::find(project, |lane, start, end| {
+                lane == lane_at(p.y) && (x_of(start as f32)..x_of(end as f32)).contains(&p.x)
             })
         };
-        let near_edge = |c: &Clip, x: f32| x > x_of((c.start + c.len) as f32) - (c.len as f32 * zx * 0.3).min(8.0);
+        let near_edge =
+            |start: u32, len: u32, x: f32| x > x_of((start + len) as f32) - (len as f32 * zx * 0.3).min(8.0);
         let mut drag = self.playlist.drag.take();
         if let Some(p) = pos.filter(|_| (pressed || right) && r.contains_pointer()) {
             if grid.contains(p) && p.y < y_of(LANES) {
-                let clips = &mut self.project.clips;
                 if right {
                     drag = Some(Drag::Erase);
-                } else if let Some(i) = hit(clips, p) {
-                    // The clicked clip becomes the current pattern, ready to edit or place again.
-                    self.pattern = clips[i].pattern;
-                    self.piano.selection.clear();
-                    drag = Some(if near_edge(&clips[i], p.x) {
+                } else if let Some(i) = hit(&self.project, p) {
+                    match i {
+                        // The clicked clip becomes the current pattern, ready to edit or place again.
+                        Item::Pattern(i) => {
+                            self.pattern = self.project.clips[i].pattern;
+                            self.piano.selection.clear();
+                        }
+                        Item::Curve(i) => self.curve.shown = i,
+                    }
+                    let (_, start, len) = i.place(&mut self.project);
+                    drag = Some(if near_edge(*start, *len, p.x) {
                         Drag::Resize { i }
                     } else {
-                        Drag::Move { i, tick: tick_at(p.x), orig: clips[i].start }
+                        Drag::Move { i, tick: tick_at(p.x), orig: *start }
                     });
                 } else {
                     let coarse = snap.max(BAR as f32);
                     let step = if alt { snap } else { coarse };
                     let start = ((tick_at(p.x) / step).floor() * step) as u32;
                     let len = self.project.patterns[self.pattern].len();
+                    let clips = &mut self.project.clips;
                     clips.push(Clip { pattern: self.pattern, lane: lane_at(p.y), start, len });
-                    drag = Some(Drag::Move { i: clips.len() - 1, tick: tick_at(p.x), orig: start });
+                    drag = Some(Drag::Move { i: Item::Pattern(clips.len() - 1), tick: tick_at(p.x), orig: start });
                 }
             } else if p.y < grid.top() && p.x > grid.left() && !right {
                 drag = Some(Drag::Seek);
             }
         }
         if let (Some(d), Some(p)) = (&drag, pos) {
-            let clips = &mut self.project.clips;
             match *d {
                 Drag::Move { i, tick, orig } => {
                     let dt = ((tick_at(p.x) - tick) / snap).round() * snap;
-                    clips[i].start = (orig as f32 + dt).max(0.0) as u32;
-                    clips[i].lane = lane_at(p.y);
+                    let (lane, start, _) = i.place(&mut self.project);
+                    *start = (orig as f32 + dt).max(0.0) as u32;
+                    *lane = lane_at(p.y);
                 }
                 Drag::Resize { i } => {
                     let end = (tick_at(p.x) / snap).round() * snap;
-                    clips[i].len = (end - clips[i].start as f32).max(snap) as u32;
+                    let (_, start, len) = i.place(&mut self.project);
+                    *len = (end - *start as f32).max(snap) as u32;
                 }
-                Drag::Erase => {
-                    if let Some(i) = hit(clips, p) {
-                        clips.remove(i);
-                    }
-                }
+                Drag::Erase => match hit(&self.project, p) {
+                    Some(Item::Pattern(i)) => drop(self.project.clips.remove(i)),
+                    Some(Item::Curve(i)) => drop(self.project.curves.remove(i)),
+                    None => {}
+                },
                 Drag::Seek => {
                     let t = ((tick_at(p.x) / PPQ as f32).round() * PPQ as f32).clamp(0.0, song as f32 - 1.0);
                     self.set_song_mode(true);
@@ -115,8 +150,13 @@ impl App {
         if !down {
             drag = None;
         }
-        if r.double_clicked() && pos.is_some_and(|p| grid.contains(p)) {
-            self.editor = Editor::Piano;
+        if r.double_clicked()
+            && let Some(q) = pos.filter(|p| grid.contains(*p))
+        {
+            self.editor = match hit(&self.project, q) {
+                Some(Item::Curve(_)) => Editor::Curve,
+                _ => Editor::Piano,
+            };
         }
 
         let p = ui.painter_at(full);
@@ -180,6 +220,22 @@ impl App {
                 g.rect_stroke(b, 3.0, Stroke::new(1.0, TEXT), StrokeKind::Inside);
             }
         }
+        for (i, c) in self.project.curves.iter().enumerate() {
+            let b = Rect::from_min_max(
+                pos2(x_of(c.start as f32), y_of(c.lane) + 1.0),
+                pos2(x_of((c.start + c.len) as f32) - 1.0, y_of(c.lane) + LANE - 2.0),
+            );
+            if !b.intersects(grid) {
+                continue;
+            }
+            g.rect_filled(b, 3.0, BG.lerp_to_gamma(GREEN, 0.16));
+            let name = self.project.target_name(&c.target);
+            let bp = g.with_clip_rect(b.intersect(grid));
+            bp.text(b.min + vec2(4.0, 1.0), Align2::LEFT_TOP, name, FontId::proportional(11.0), GREEN);
+            curve::draw(&bp, Rect::from_min_max(b.min + vec2(0.0, 16.0), b.max - vec2(0.0, 3.0)), c, GREEN);
+            let edge = if i == self.curve.shown { TEXT } else { GREEN.gamma_multiply(0.5) };
+            g.rect_stroke(b, 3.0, Stroke::new(1.0, edge), StrokeKind::Inside);
+        }
         if self.project.clips.is_empty() {
             g.text(
                 grid.center(),
@@ -200,9 +256,10 @@ impl App {
             );
         }
         if let Some(h) = pos.filter(|h| grid.contains(*h) && drag.is_none() && r.contains_pointer())
-            && let Some(i) = hit(&self.project.clips, h)
+            && let Some(i) = hit(&self.project, h)
         {
-            let e = near_edge(&self.project.clips[i], h.x);
+            let (_, start, len) = i.place(&mut self.project);
+            let e = near_edge(*start, *len, h.x);
             ui.ctx().set_cursor_icon(if e { CursorIcon::ResizeHorizontal } else { CursorIcon::Grab });
         }
         self.playlist.drag = drag;

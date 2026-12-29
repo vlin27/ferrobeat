@@ -1,6 +1,7 @@
 //! What an AI assistant can do to a song. Pure edits on a `Project`, with no UI or audio, so every
 //! one can be checked and undone. Nothing here saves or opens project files.
 
+use crate::auto::{self, Curve, Owner, Point};
 use crate::model::*;
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Map, Value, json};
@@ -105,6 +106,17 @@ pub fn list() -> Value {
             "Change a mixer insert; 0 is the master. 'fx' takes any of the effect settings that get_song shows.",
             json!({"insert": int, "name": text, "volume": num, "pan": num, "mute": flag, "solo": flag, "fx": object}),
             &["insert"]
+        ),
+        tool(
+            "write_automation",
+            "Make one setting move over time while the song plays. Replaces the curves that setting has; an empty list removes them. \
+             Give 'channel' or 'insert', and a setting that get_song shows as a number there, such as volume, pan, cutoff or reverb_mix.",
+            json!({"channel": int, "insert": int, "setting": text, "lane": {"type": "integer", "minimum": 0, "maximum": LANES - 1}, "points": {"type": "array", "items": {"type": "object", "properties": {
+                "bar": {"type": "number", "minimum": 0, "description": "Counted in bars from 0"},
+                "value": {"type": "number", "description": "In the setting's own units"},
+                "hold": {"type": "boolean", "description": "Jump at the next point instead of sliding to it"}
+            }, "required": ["bar", "value"], "additionalProperties": false}}}),
+            &["setting", "points"]
         ),
         tool(
             "transport",
@@ -219,7 +231,21 @@ pub fn describe(p: &Project) -> Value {
     let mixer: Vec<_> = p.inserts.iter().enumerate().map(|(i, x)| {
         json!({"insert": i, "name": x.name, "volume": x.volume, "pan": x.pan, "mute": x.mute, "solo": x.solo, "fx": x.fx, "plugins": x.plugins.iter().map(|s| &s.plugin.name).collect::<Vec<_>>()})
     }).collect();
-    json!({"bpm": p.bpm, "swing": p.swing, "song_bars": bar(p.song_len()), "channels": channels, "patterns": patterns, "clips": clips, "mixer": mixer})
+    let mut copy = p.clone();
+    let automation: Vec<_> = p
+        .curves
+        .iter()
+        .map(|c| {
+            let mut real = |v: f32| auto::setting(&mut copy, &c.target).map_or(v, |s| s.real(v));
+            let points: Vec<_> = c
+                .points
+                .iter()
+                .map(|q| json!({"bar": bar(c.start + q.tick), "value": real(q.value), "hold": q.hold}))
+                .collect();
+            json!({"controls": p.target_name(&c.target), "target": c.target, "lane": c.lane, "bar": bar(c.start), "bars": bar(c.len), "points": points})
+        })
+        .collect();
+    json!({"automation": automation, "bpm": p.bpm, "swing": p.swing, "song_bars": bar(p.song_len()), "channels": channels, "patterns": patterns, "clips": clips, "mixer": mixer})
 }
 
 fn pattern_notes(p: &Project, i: usize) -> Value {
@@ -404,6 +430,43 @@ fn run(p: &mut Project, name: &str, a: &Value) -> Result<Option<Value>, String> 
             p.clips.extend(new);
             ok(format!("Placed {count} clips; the playlist has {}", p.clips.len()))
         }
+        "write_automation" => {
+            no_strangers(a, &["channel", "insert", "setting", "lane", "points"])?;
+            let owner = match (a.get("channel"), a.get("insert")) {
+                (Some(_), None) => Owner::Channel(index(a, "channel", p.channels.len())?),
+                (None, Some(_)) => Owner::Insert(index(a, "insert", INSERTS)?),
+                _ => return Err("Give either 'channel' or 'insert'.".into()),
+            };
+            let name: String = need(a, "setting")?;
+            let target = owner.target(&name);
+            let s = auto::setting(p, &target).ok_or_else(|| format!("'{name}' cannot be automated there."))?;
+            let mut points = vec![];
+            for q in need::<Vec<Value>>(a, "points")? {
+                no_strangers(&q, &["bar", "value", "hold"])?;
+                let v = number(&q, "value", s.lo as f64, s.hi as f64)?.ok_or("Every point needs a 'value'")?;
+                let bar = number(&q, "bar", 0.0, 1999.0)?.ok_or("Every point needs a 'bar'")?;
+                let tick = (bar * BAR as f64).round() as u32;
+                points.push(Point { tick, value: s.height(v as f32), hold: arg(&q, "hold")?.unwrap_or(false) });
+            }
+            points.sort_by_key(|q| q.tick);
+            let lane = a.get("lane").map(|_| index(a, "lane", LANES)).transpose()?;
+            p.curves.retain(|c| c.target != target);
+            let label = p.target_name(&target);
+            let (Some(first), Some(last)) = (points.first().map(|q| q.tick), points.last().map(|q| q.tick)) else {
+                return ok(format!("Removed the automation of {label}"));
+            };
+            points.iter_mut().for_each(|q| q.tick -= first);
+            let i = p.add_curve(target, 0.0);
+            let c = &mut p.curves[i];
+            *c = Curve {
+                start: first,
+                len: (last - first).max(STEP),
+                points,
+                lane: lane.unwrap_or(c.lane),
+                ..c.clone()
+            };
+            ok(format!("Automated {label}"))
+        }
         "set_mixer" => {
             no_strangers(a, &["insert", "name", "volume", "pan", "mute", "solo", "fx"])?;
             let i = index(a, "insert", INSERTS)?;
@@ -442,6 +505,21 @@ mod tests {
         assert_eq!(p.patterns[0].steps, 32);
         call(&mut p, "write_clips", json!({"clips": [{"pattern": 0, "lane": 1, "bar": 2, "bars": 4}]})).unwrap();
         assert_eq!(p.clips, [Clip { pattern: 0, lane: 1, start: 2 * BAR, len: 4 * BAR }]);
+    }
+
+    #[test]
+    fn writes_automation_in_real_units() {
+        let mut p = Project::demo();
+        let sweep =
+            json!({"channel": 4, "setting": "cutoff", "points": [{"bar": 2, "value": 200}, {"bar": 4, "value": 8000}]});
+        call(&mut p, "write_automation", sweep).unwrap();
+        assert_eq!((p.curves[0].start, p.curves[0].len), (2 * BAR, 2 * BAR));
+        let v = call(&mut p, "get_song", json!({})).unwrap();
+        assert!((v["automation"][0]["points"][1]["value"].as_f64().unwrap() - 8000.0).abs() < 1.0);
+        let bad = json!({"channel": 0, "setting": "cutoff", "points": [{"bar": 0, "value": 200}]});
+        assert!(call(&mut p, "write_automation", bad).is_err());
+        call(&mut p, "write_automation", json!({"channel": 4, "setting": "cutoff", "points": []})).unwrap();
+        assert!(p.curves.is_empty());
     }
 
     #[test]
