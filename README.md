@@ -36,7 +36,7 @@ Press F1 in the app for the shortcuts.
 - Audio clips on the playlist, from WAV, FLAC, MP3 and OGG files
 - Recording from a microphone or instrument onto the playlist, lined up with the song. Files go to `Music/Ferrobeat`
 - Sample browser: click to listen, drag to the playlist, double-click for a sampler channel
-- Undo, project files, 24-bit WAV export
+- Undo, project files, 24-bit WAV export, MIDI file import and export
 
 ## Let an AI assistant edit the song
 
@@ -61,7 +61,7 @@ Linux. Then use Add channel, VST3 instrument, or "+ VST3 effect" in the mixer.
 
 ## Not there yet
 
-VST2 and CLAP plugins, tempo automation, time stretching, hearing the microphone through the app, MIDI file import and export, ASIO.
+VST2 and CLAP plugins, tempo automation, time stretching, hearing the microphone through the app, ASIO.
 
 ## How the code is laid out
 
@@ -75,6 +75,7 @@ VST2 and CLAP plugins, tempo automation, time stretching, hearing the microphone
 | `src/record.rs` | Recording from a microphone or instrument |
 | `src/audio.rs` | Sound card and MIDI input |
 | `src/files.rs` | Projects, WAV reading and writing |
+| `src/midi.rs` | MIDI files |
 | `src/tools.rs` | The edits an AI assistant can make |
 | `src/mcp.rs` | The MCP server and its link to the open app |
 | `src/ui/` | The window |

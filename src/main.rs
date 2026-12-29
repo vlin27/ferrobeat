@@ -6,6 +6,7 @@ mod dsp;
 mod engine;
 mod files;
 mod mcp;
+mod midi;
 mod model;
 mod plugins;
 mod record;
