@@ -16,6 +16,32 @@ pub struct Sample {
     pub frames: Vec<[f32; 2]>,
 }
 
+impl Sample {
+    /// Loudest point of a stretch, for drawing. Looks at a few dozen frames, so long files stay quick.
+    pub fn peak(&self, from: usize, n: usize) -> f32 {
+        let part = self.frames.get(from..(from + n).min(self.frames.len())).unwrap_or(&[]);
+        part.iter().step_by((n / 32).max(1)).fold(0.0, |m, f| m.max(f[0].abs()).max(f[1].abs()))
+    }
+
+    /// The sound between two frames, by Catmull-Rom interpolation. Silent outside the file.
+    pub fn at(&self, pos: f64) -> [f32; 2] {
+        let i = pos.floor();
+        let f = (pos - i) as f32;
+        let get =
+            |j: i64| usize::try_from(i as i64 + j).ok().and_then(|j| self.frames.get(j)).copied().unwrap_or([0.0; 2]);
+        if f == 0.0 {
+            return get(0);
+        }
+        let (a, b, c, d) = (get(-1), get(0), get(1), get(2));
+        std::array::from_fn(|n| {
+            let c1 = 0.5 * (c[n] - a[n]);
+            let c2 = a[n] - 2.5 * b[n] + 2.0 * c[n] - 0.5 * d[n];
+            let c3 = 0.5 * (d[n] - a[n]) + 1.5 * (b[n] - c[n]);
+            ((c3 * f + c2) * f + c1) * f + b[n]
+        })
+    }
+}
+
 #[derive(Clone, Copy)]
 struct Rng(u32);
 impl Rng {
@@ -303,24 +329,8 @@ impl Voice {
                             return;
                         }
                     }
-                    let f = (self.pos - i as f64) as f32;
-                    let at = |j: isize| -> [f32; 2] {
-                        usize::try_from(i as isize + j)
-                            .ok()
-                            .and_then(|j| smp.frames.get(j))
-                            .copied()
-                            .unwrap_or([0.0; 2])
-                    };
-                    let (a, b, c, d) = (at(-1), at(0), at(1), at(2));
                     let amp = self.env * self.vel * if s.attack > 0.0 { (self.time / s.attack).min(1.0) } else { 1.0 };
-                    let mut y = [0.0; 2];
-                    for n in 0..2 {
-                        // Catmull-Rom interpolation
-                        let c1 = 0.5 * (c[n] - a[n]);
-                        let c2 = a[n] - 2.5 * b[n] + 2.0 * c[n] - 0.5 * d[n];
-                        let c3 = 0.5 * (d[n] - a[n]) + 1.5 * (b[n] - c[n]);
-                        y[n] = (((c3 * f + c2) * f + c1) * f + b[n]) * amp;
-                    }
+                    let y = smp.at(self.pos).map(|x| x * amp);
                     self.pos += step;
                     self.time += dt;
                     if !self.emit(o, y, dt) {

@@ -32,6 +32,8 @@ pub struct Song {
     nodes: Vec<Option<Arc<Node>>>,
     fx_nodes: Vec<Vec<Arc<Node>>>,
     autos: Vec<Auto>,
+    /// The sound of each audio clip.
+    audio: Vec<Option<Arc<Sample>>>,
 }
 
 /// All the curves of one setting.
@@ -98,12 +100,20 @@ impl Song {
         Song {
             samples,
             autos,
+            audio: vec![None; project.audio.len()],
             nodes: vec![None; project.channels.len()],
             fx_nodes: vec![vec![]; project.inserts.len()],
             pattern: (pe, plen as f64),
             song: (se, project.song_len() as f64),
             project: project.clone(),
         }
+    }
+
+    /// Gives each audio clip its sound, in the order of the project's list.
+    pub fn with_audio(mut self, list: Vec<Option<Arc<Sample>>>) -> Song {
+        self.audio = list;
+        self.audio.resize(self.project.audio.len(), None);
+        self
     }
 
     /// Connects the plugins that are loaded. Any that are missing stay silent.
@@ -136,9 +146,18 @@ pub enum Cmd {
     SongMode(bool),
     Record(bool),
     Metronome(bool),
-    NoteOn { channel: usize, key: u8, vel: f32 },
-    NoteOff { channel: usize, key: u8 },
+    NoteOn {
+        channel: usize,
+        key: u8,
+        vel: f32,
+    },
+    NoteOff {
+        channel: usize,
+        key: u8,
+    },
     Panic,
+    /// Plays a sound by itself. The sender keeps a copy, so it is never freed here.
+    Preview(Option<Arc<Sample>>),
 }
 
 /// A note played live while recording.
@@ -210,6 +229,12 @@ pub struct Engine {
     /// Rendering to a file: wait for plugins rather than skip them.
     offline: bool,
     reset_plugins: bool,
+    /// Where audio clips were cut off, to fade them out over the next chunk.
+    cut: Option<f64>,
+    /// Playback began in the middle of something, so fade audio clips in.
+    ease: bool,
+    preview: Option<Arc<Sample>>,
+    preview_pos: f64,
 }
 
 fn pan_gain(vol: f32, pan: f32) -> [f32; 2] {
@@ -251,6 +276,10 @@ impl Engine {
             limiter: Limiter::new(),
             offline: false,
             reset_plugins: false,
+            cut: None,
+            ease: false,
+            preview: None,
+            preview_pos: 0.0,
         };
         (e, Remote { cmds, trash, recorded }, midi)
     }
@@ -277,6 +306,13 @@ impl Engine {
         self.voices.iter_mut().for_each(Voice::release);
     }
 
+    fn jump(&mut self) {
+        if self.playing && self.song_mode {
+            self.cut = Some(self.pos);
+        }
+        self.ease = true;
+    }
+
     fn handle(&mut self, c: Cmd) {
         match c {
             Cmd::Song(s) => {
@@ -293,17 +329,20 @@ impl Engine {
                 }
             }
             Cmd::Play => {
+                self.jump();
                 self.playing = true;
                 self.pos = self.start;
                 self.wrapped = false;
             }
             Cmd::Stop => {
+                self.jump();
                 self.playing = false;
                 self.pos = self.start;
                 self.wrapped = false;
                 self.release_all();
             }
             Cmd::Seek(t) => {
+                self.jump();
                 self.start = t.max(0.0);
                 self.pos = self.start;
                 self.wrapped = false;
@@ -311,12 +350,17 @@ impl Engine {
             }
             Cmd::SongMode(on) => {
                 if self.song_mode != on {
+                    self.jump();
                     self.song_mode = on;
                     self.start = 0.0;
                     self.pos = 0.0;
                     self.wrapped = false;
                     self.release_all();
                 }
+            }
+            Cmd::Preview(s) => {
+                self.preview = s;
+                self.preview_pos = 0.0;
             }
             Cmd::Record(on) => self.recording = on,
             Cmd::Metronome(on) => self.metronome = on,
@@ -384,6 +428,10 @@ impl Engine {
             let to_end = ((len - self.pos) / tps).ceil().max(1.0) as usize;
             let n = left.min(to_end);
             let from = self.pos;
+            if self.song_mode {
+                let ease = if std::mem::take(&mut self.ease) { 0.0 } else { 1.0 };
+                play_audio(&self.song, &mut self.buses, from, done, n, tps, self.rate, [ease, 1.0]);
+            }
             let to = (from + n as f64 * tps).min(len);
             let scan = if std::mem::take(&mut self.wrapped) { 0.0 } else { from };
             let mut i = events.partition_point(|e| e.tick < scan);
@@ -446,11 +494,14 @@ impl Engine {
         let now = Moment { playing: self.playing, bpm: bpm as f64, ticks: self.pos, rate: rate as f64 };
         let reset = std::mem::take(&mut self.reset_plugins);
         let wait = self.offline;
-        if self.playing {
-            self.schedule(n, tps);
-        }
         for b in &mut self.buses {
             b[..n].fill([0.0; 2]);
+        }
+        if let Some(at) = self.cut.take() {
+            play_audio(&self.song, &mut self.buses, at, 0, n, tps, rate, [1.0, 0.0]);
+        }
+        if self.playing {
+            self.schedule(n, tps);
         }
 
         let song = &*self.song;
@@ -511,8 +562,63 @@ impl Engine {
                 f[1] += y;
             }
         }
+        if let Some(s) = &self.preview {
+            let step = (s.rate / rate) as f64;
+            for f in master.iter_mut() {
+                let y = s.at(self.preview_pos);
+                self.preview_pos += step;
+                f[0] += y[0] * 0.6;
+                f[1] += y[1] * 0.6;
+            }
+        }
         self.limiter.run(master, rate);
         out.copy_from_slice(master);
+    }
+}
+
+/// Adds the audio clips that sound from `tick` on to the mixer inputs, `n` frames from `done`.
+#[allow(clippy::too_many_arguments)]
+fn play_audio(
+    song: &Song,
+    buses: &mut [[[f32; 2]; CHUNK]],
+    tick: f64,
+    done: usize,
+    n: usize,
+    tps: f64,
+    rate: f32,
+    ramp: [f32; 2],
+) {
+    for (c, s) in song.project.audio.iter().zip(&song.audio) {
+        let Some(s) = s else { continue };
+        let (start, end) = (c.start as f64, (c.start + c.len) as f64);
+        if tick >= end || tick + n as f64 * tps <= start {
+            continue;
+        }
+        let gain = c.volume * c.volume;
+        let edge = 0.002 * rate as f64;
+        let skip = c.offset as f64 * s.rate as f64;
+        let step = (s.rate / rate) as f64;
+        let bus = &mut buses[c.insert.min(INSERTS - 1)][done..done + n];
+        for (i, o) in bus.iter_mut().enumerate() {
+            // Frames since the clip began, and until it ends.
+            let t = tick + i as f64 * tps;
+            if t < start || t >= end {
+                continue;
+            }
+            let mut since = (t - start) / tps;
+            if s.rate == rate {
+                // Land on whole samples, so a file at the device's own rate plays back untouched.
+                since = (since + 0.3137).floor();
+            }
+            let mut g = gain * (ramp[0] + (ramp[1] - ramp[0]) * (i + 1) as f32 / n as f32);
+            g *= ((end - t) / tps / edge).min(1.0) as f32;
+            if c.offset > 0.0 {
+                g *= ((since + 1.0) / edge).min(1.0) as f32;
+            }
+            let y = s.at(since * step + skip.round());
+            o[0] += y[0] * g;
+            o[1] += y[1] * g;
+        }
     }
 }
 
@@ -596,6 +702,36 @@ mod tests {
         assert!(level(true, 0) < 0.01, "starts silent");
         assert!(level(true, 85000) > 0.03, "fades in");
         assert!(level(false, 0) > 0.03, "patterns ignore the playlist");
+    }
+
+    #[test]
+    fn audio_clips_play_in_place_and_untouched() {
+        let mut p = Project::empty();
+        for i in &mut p.inserts {
+            i.volume = 1.0;
+        }
+        let clip = AudioClip {
+            path: String::new(),
+            name: String::new(),
+            lane: 0,
+            start: PPQ,
+            len: BAR,
+            offset: 0.0,
+            volume: 1.0,
+            insert: 1,
+        };
+        p.audio.push(clip);
+        let frames: Vec<_> = (0..60000).map(|i| [(i as f32 * 0.05).sin() * 0.3; 2]).collect();
+        let s = Arc::new(Sample { rate: 48000.0, frames });
+        let out = render(song(&p).with_audio(vec![Some(s.clone())]), true, 48000);
+        // The limiter may delay the sound by a fixed amount, so find it first.
+        let at = out.iter().position(|f| f[0].abs() > 1e-3).unwrap();
+        assert!((24000..24600).contains(&at), "{at}");
+        let lag = (0..600).find(|l| (out[24000 + l + 1000][0] - s.frames[1000][0]).abs() < 1e-4).unwrap();
+        for i in (0..50000).step_by(77) {
+            assert!((out[24000 + lag + i][0] - s.frames[i][0]).abs() < 2e-3, "{i}");
+        }
+        assert!(render(song(&p).with_audio(vec![Some(s)]), false, 48000).iter().all(|f| f[0].abs() < 1e-4));
     }
 
     #[test]

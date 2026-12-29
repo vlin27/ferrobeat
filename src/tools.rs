@@ -108,6 +108,20 @@ pub fn list() -> Value {
             &["insert"]
         ),
         tool(
+            "add_audio_clip",
+            "Place a sound file (WAV, FLAC, MP3 or OGG) on the playlist, at its own speed.",
+            json!({"path": text, "bar": {"type": "number", "minimum": 0, "description": "Start, counted in bars from 0"},
+                "bars": {"type": "number", "description": "Length. Default: the whole file"},
+                "lane": {"type": "integer", "minimum": 0, "maximum": LANES - 1}, "insert": int, "volume": num, "skip_seconds": num}),
+            &["path", "bar"]
+        ),
+        tool(
+            "remove_audio_clip",
+            "Take an audio clip off the playlist. Later clips move down by one. The file stays.",
+            json!({"clip": int}),
+            &["clip"]
+        ),
+        tool(
             "write_automation",
             "Make one setting move over time while the song plays. Replaces the curves that setting has; an empty list removes them. \
              Give 'channel' or 'insert', and a setting that get_song shows as a number there, such as volume, pan, cutoff or reverb_mix.",
@@ -245,7 +259,10 @@ pub fn describe(p: &Project) -> Value {
             json!({"controls": p.target_name(&c.target), "target": c.target, "lane": c.lane, "bar": bar(c.start), "bars": bar(c.len), "points": points})
         })
         .collect();
-    json!({"automation": automation, "bpm": p.bpm, "swing": p.swing, "song_bars": bar(p.song_len()), "channels": channels, "patterns": patterns, "clips": clips, "mixer": mixer})
+    let audio: Vec<_> = p.audio.iter().enumerate().map(|(i, c)| {
+        json!({"clip": i, "path": c.path, "lane": c.lane, "bar": bar(c.start), "bars": bar(c.len), "skip_seconds": c.offset, "volume": c.volume, "insert": c.insert})
+    }).collect();
+    json!({"audio_clips": audio, "automation": automation, "bpm": p.bpm, "swing": p.swing, "song_bars": bar(p.song_len()), "channels": channels, "patterns": patterns, "clips": clips, "mixer": mixer})
 }
 
 fn pattern_notes(p: &Project, i: usize) -> Value {
@@ -318,7 +335,7 @@ fn run(p: &mut Project, name: &str, a: &Value) -> Result<Option<Value>, String> 
                 "hat" => Instrument::Drum(Drum::new(DrumKind::Hat)),
                 "sample" => {
                     let path: String = need(a, "path")?;
-                    crate::files::load_wav(std::path::Path::new(&path))?;
+                    crate::files::load_audio(std::path::Path::new(&path))?;
                     Instrument::Sampler(Sampler { path, root: 60, one_shot: true, attack: 0.0, release: 0.05 })
                 }
                 k => return Err(format!("There is no kind '{k}'.")),
@@ -430,6 +447,27 @@ fn run(p: &mut Project, name: &str, a: &Value) -> Result<Option<Value>, String> 
             p.clips.extend(new);
             ok(format!("Placed {count} clips; the playlist has {}", p.clips.len()))
         }
+        "add_audio_clip" => {
+            no_strangers(a, &["path", "bar", "bars", "lane", "insert", "volume", "skip_seconds"])?;
+            let path: String = need(a, "path")?;
+            let s = crate::files::load_audio(std::path::Path::new(&path))?;
+            let offset = number(a, "skip_seconds", 0.0, 36000.0)?.unwrap_or(0.0);
+            let secs = (s.frames.len() as f64 / s.rate as f64 - offset).max(0.0);
+            let bars = number(a, "bars", 0.0625, 2000.0)?.unwrap_or(secs * p.bpm as f64 / 240.0);
+            let start = (number(a, "bar", 0.0, 1999.0)?.ok_or("'bar' is required")? * BAR as f64).round() as u32;
+            let len = ((bars * BAR as f64).ceil() as u32).clamp(STEP, MAX_TICK);
+            let lane = a.get("lane").map(|_| index(a, "lane", LANES)).transpose()?;
+            let insert = a.get("insert").map(|_| index(a, "insert", INSERTS)).transpose()?.unwrap_or(0);
+            let name = std::path::Path::new(&path).file_stem().unwrap_or_default().to_string_lossy().into_owned();
+            let volume = number(a, "volume", 0.0, 1.25)?.unwrap_or(1.0) as f32;
+            let lane = lane.unwrap_or_else(|| p.free_lane(start, len));
+            p.audio.push(AudioClip { path, name, lane, start, len, offset: offset as f32, volume, insert });
+            Ok(Some(json!({"clip": p.audio.len() - 1, "lane": lane, "bars": len as f64 / BAR as f64})))
+        }
+        "remove_audio_clip" => {
+            let c = p.audio.remove(index(a, "clip", p.audio.len())?);
+            ok(format!("Removed {} from the playlist", c.name))
+        }
         "write_automation" => {
             no_strangers(a, &["channel", "insert", "setting", "lane", "points"])?;
             let owner = match (a.get("channel"), a.get("insert")) {
@@ -520,6 +558,20 @@ mod tests {
         assert!(call(&mut p, "write_automation", bad).is_err());
         call(&mut p, "write_automation", json!({"channel": 4, "setting": "cutoff", "points": []})).unwrap();
         assert!(p.curves.is_empty());
+    }
+
+    #[test]
+    fn places_and_removes_audio() {
+        let path = std::env::temp_dir().join(format!("fb-tool-{}.wav", std::process::id()));
+        crate::files::write_wav(&path, &vec![[0.1; 2]; 48000], 48000).unwrap();
+        let mut p = Project::empty();
+        let r = call(&mut p, "add_audio_clip", json!({"path": path, "bar": 1.5})).unwrap();
+        assert_eq!(r["bars"], 0.5); // one second at 120 BPM
+        assert_eq!((p.audio[0].start, p.song_len()), (BAR + BAR / 2, 2 * BAR));
+        assert!(call(&mut p, "remove_audio_clip", json!({"clip": 1})).is_err());
+        call(&mut p, "remove_audio_clip", json!({"clip": 0})).unwrap();
+        assert!(p.audio.is_empty());
+        std::fs::remove_file(path).unwrap();
     }
 
     #[test]

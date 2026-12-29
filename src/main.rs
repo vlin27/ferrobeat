@@ -20,7 +20,7 @@ fn render(project: &Path, out: &Path) -> Result<(), String> {
     let mut samples = vec![];
     for c in &p.channels {
         samples.push(match &c.instrument {
-            model::Instrument::Sampler(s) if !s.path.is_empty() => Some(files::load_wav(Path::new(&s.path))?.into()),
+            model::Instrument::Sampler(s) if !s.path.is_empty() => Some(files::load_audio(Path::new(&s.path))?.into()),
             _ => None,
         });
     }
@@ -31,7 +31,9 @@ fn render(project: &Path, out: &Path) -> Result<(), String> {
         nodes.insert(r.id, l.node.clone());
         loaded.push(l);
     }
-    let song = engine::Song::compile(&p, samples, 0).with_plugins(&nodes);
+    let audio = p.audio.iter().map(|c| Ok(Some(files::load_audio(Path::new(&c.path))?.into())));
+    let audio = audio.collect::<Result<_, String>>()?;
+    let song = engine::Song::compile(&p, samples, 0).with_plugins(&nodes).with_audio(audio);
     files::write_wav(out, &engine::render(song, true, 48000), 48000)
 }
 

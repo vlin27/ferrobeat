@@ -11,7 +11,7 @@ pub const INSERTS: usize = 9; // 0 is the master
 pub const LANES: usize = 12;
 pub const STEP_KEY: u8 = 60;
 pub const MAX_CHANNELS: usize = 128;
-pub const FORMAT_VERSION: u32 = 3;
+pub const FORMAT_VERSION: u32 = 4;
 pub const MAX_TICK: u32 = BAR * 2000;
 
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
@@ -204,6 +204,20 @@ pub struct Clip {
     pub len: u32,
 }
 
+/// A sound file placed on the playlist.
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+pub struct AudioClip {
+    pub path: String,
+    pub name: String,
+    pub lane: usize,
+    pub start: u32,
+    pub len: u32,
+    /// Seconds of the file to skip.
+    pub offset: f32,
+    pub volume: f32,
+    pub insert: usize,
+}
+
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Fx {
@@ -276,6 +290,8 @@ pub struct Project {
     pub clips: Vec<Clip>,
     #[serde(default)]
     pub curves: Vec<crate::auto::Curve>,
+    #[serde(default)]
+    pub audio: Vec<AudioClip>,
     pub inserts: Vec<Insert>,
 }
 
@@ -311,6 +327,7 @@ impl Project {
             patterns: vec![Pattern::new("Pattern 1".into(), 0)],
             clips: vec![],
             curves: vec![],
+            audio: vec![],
             inserts,
         };
         for k in DrumKind::ALL {
@@ -386,8 +403,19 @@ impl Project {
         ch.chain(self.inserts.iter_mut().flat_map(|i| i.plugins.iter_mut().map(|s| &mut s.plugin)))
     }
 
+    /// The first lane with nothing in the way, or the last lane if all are busy.
+    pub fn free_lane(&self, start: u32, len: u32) -> usize {
+        let clips = self.clips.iter().map(|c| (c.lane, c.start, c.len));
+        let curves = self.curves.iter().map(|c| (c.lane, c.start, c.len));
+        let audio = self.audio.iter().map(|c| (c.lane, c.start, c.len));
+        let busy: Vec<_> =
+            clips.chain(curves).chain(audio).filter(|c| c.1 < start + len && start < c.1 + c.2).collect();
+        (0..LANES).find(|l| busy.iter().all(|c| c.0 != *l)).unwrap_or(LANES - 1)
+    }
+
     pub fn song_len(&self) -> u32 {
-        let end = self.clips.iter().map(|c| c.start + c.len).max().unwrap_or(0);
+        let audio = self.audio.iter().map(|c| c.start + c.len);
+        let end = self.clips.iter().map(|c| c.start + c.len).chain(audio).max().unwrap_or(0);
         end.div_ceil(BAR).max(1) * BAR
     }
 
@@ -475,6 +503,13 @@ impl Project {
         self.clips.retain(|c| c.pattern < np && c.lane < LANES && c.start <= MAX_TICK);
         for c in &mut self.clips {
             c.len = c.len.clamp(STEP, MAX_TICK);
+        }
+        self.audio.retain(|c| c.lane < LANES && c.start <= MAX_TICK);
+        for c in &mut self.audio {
+            c.len = c.len.clamp(STEP, MAX_TICK);
+            c.insert = c.insert.min(INSERTS - 1);
+            fix(&mut c.offset, 0.0, 36000.0);
+            fix(&mut c.volume, 0.0, 1.25);
         }
         let mut curves = std::mem::take(&mut self.curves);
         curves.retain_mut(|c| {

@@ -1,3 +1,4 @@
+mod browser;
 mod curve;
 mod mixer;
 mod piano;
@@ -45,6 +46,8 @@ enum Job {
     Save(PathBuf),
     SaveCancelled,
     Samples(Vec<PathBuf>),
+    Audio(Vec<PathBuf>),
+    Folder(PathBuf),
     Relink(usize, PathBuf),
     Export(PathBuf, bool),
     Exported(Result<PathBuf, String>),
@@ -87,6 +90,7 @@ pub struct App {
     snap: u32,
     piano: piano::State,
     playlist: playlist::State,
+    browser: browser::State,
     curve: curve::State,
     plug: plugins::State,
     /// The effect plugin whose settings list is showing.
@@ -144,6 +148,7 @@ impl App {
             snap: STEP,
             piano: Default::default(),
             playlist: Default::default(),
+            browser: Default::default(),
             curve: Default::default(),
             plug: Default::default(),
             fx_panel: None,
@@ -198,26 +203,30 @@ impl App {
         }
     }
 
+    /// Loads a sound file once and remembers it, or remembers why it failed.
+    fn sound(&mut self, path: &str) -> Option<Arc<Sample>> {
+        if path.is_empty() {
+            return None;
+        }
+        if !self.samples.contains_key(path) {
+            let r = files::load_audio(Path::new(path)).map(Arc::new);
+            if let Err(e) = &r {
+                self.fail(e.clone());
+            }
+            self.samples.insert(path.into(), r);
+        }
+        self.samples[path].as_ref().ok().cloned()
+    }
     fn compile(&mut self) -> Song {
-        let mut list = vec![];
-        let mut problem = None;
-        for c in &self.project.channels {
-            list.push(match &c.instrument {
-                Instrument::Sampler(s) if !s.path.is_empty() => {
-                    let r = self.samples.entry(s.path.clone()).or_insert_with(|| {
-                        let r = files::load_wav(Path::new(&s.path)).map(Arc::new);
-                        problem = r.as_ref().err().cloned();
-                        r
-                    });
-                    r.as_ref().ok().cloned()
-                }
-                _ => None,
-            });
-        }
-        if let Some(e) = problem {
-            self.fail(e);
-        }
-        Song::compile(&self.project, list, self.pattern).with_plugins(&self.nodes())
+        let path = |c: &Channel| match &c.instrument {
+            Instrument::Sampler(s) => s.path.clone(),
+            _ => String::new(),
+        };
+        let channels: Vec<String> = self.project.channels.iter().map(path).collect();
+        let clips: Vec<String> = self.project.audio.iter().map(|c| c.path.clone()).collect();
+        let list = channels.iter().map(|p| self.sound(p)).collect();
+        let audio = clips.iter().map(|p| self.sound(p)).collect();
+        Song::compile(&self.project, list, self.pattern).with_plugins(&self.nodes()).with_audio(audio)
     }
 
     fn sync_engine(&mut self) {
@@ -250,6 +259,7 @@ impl App {
             return;
         }
         self.playing = on;
+        self.stop_preview();
         self.send(if on { Cmd::Play } else { Cmd::Stop });
         if !on {
             self.rec_held.clear();
@@ -532,7 +542,7 @@ impl App {
                 self.fail(format!("The limit is {MAX_CHANNELS} channels."));
                 return;
             }
-            match files::load_wav(&p) {
+            match files::load_audio(&p) {
                 Ok(s) => {
                     let path = p.to_string_lossy().into_owned();
                     self.samples.insert(path.clone(), Ok(Arc::new(s)));
@@ -556,7 +566,9 @@ impl App {
                     self.say("Not saved: no file was chosen.");
                 }
                 Job::Samples(v) => self.add_samples(v),
-                Job::Relink(ch, p) => match files::load_wav(&p) {
+                Job::Audio(v) => v.iter().for_each(|p| self.add_audio(p, None, 0)),
+                Job::Folder(p) => self.add_folder(p),
+                Job::Relink(ch, p) => match files::load_audio(&p) {
                     Ok(s) => {
                         let path = p.to_string_lossy().into_owned();
                         self.samples.insert(path.clone(), Ok(Arc::new(s)));
@@ -641,6 +653,9 @@ impl App {
         }
         if key(Key::F5) {
             self.editor = Editor::Playlist;
+        }
+        if key(Key::F6) {
+            self.browser.open = !self.browser.open;
         }
         if key(Key::F7) {
             self.editor = Editor::Piano;
@@ -742,6 +757,10 @@ impl App {
                     self.show_help = true;
                 }
             });
+            let r = ui.selectable_label(self.browser.open, "Sounds").on_hover_text("Browse your sample folders (F6)");
+            if r.clicked() {
+                self.browser.open = !self.browser.open;
+            }
             ui.separator();
 
             let mut song = self.song_mode;
@@ -990,7 +1009,8 @@ impl App {
                     ("Wheel, Shift + wheel", "Scroll"),
                     ("Ctrl + wheel", "Zoom"),
                     ("Right click a knob", "Automate it on the playlist"),
-                    ("Drop WAV files", "Add sampler channels"),
+                    ("F6", "Browse your samples"),
+                    ("Drop sound files", "On the playlist: audio clips. Elsewhere: sampler channels"),
                 ] {
                     ui.label(RichText::new(k).strong());
                     ui.label(d);
@@ -1030,7 +1050,12 @@ impl eframe::App for App {
         let dropped: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect());
         let (projects, wavs): (Vec<_>, Vec<_>) =
             dropped.into_iter().partition(|p| p.extension().is_some_and(|e| e == files::EXT));
-        self.add_samples(wavs);
+        // Where the pointer is decides what a dropped file becomes.
+        let playlist = self.playlist.area.filter(|_| self.editor == Editor::Playlist);
+        match (playlist, ctx.input(|i| i.pointer.latest_pos())) {
+            (Some(r), Some(p)) if r.contains(p) => wavs.iter().for_each(|w| self.add_audio(w, None, 0)),
+            _ => self.add_samples(wavs),
+        }
         if let Some(p) = projects.into_iter().next() {
             self.leave(Leave::Open(p), ctx);
         }
@@ -1054,10 +1079,14 @@ impl eframe::App for App {
         if self.show_mixer {
             Panel::bottom("mixer").exact_size(226.0).resizable(false).show(ui, |ui| self.mixer(ui));
         }
+        if self.browser.open {
+            Panel::left("sounds").default_size(210.0).size_range(150.0..=420.0).show(ui, |ui| self.browser(ui));
+        }
         Panel::left("rack").default_size(600.0).size_range(420.0..=900.0).show(ui, |ui| self.rack(ui));
         CentralPanel::default().frame(Frame::new().fill(BG)).show(ui, |ui| {
             Frame::new().fill(PANEL).inner_margin(5.0).show(ui, |ui| {
                 ui.set_width(ui.available_width());
+                // Never wrap: a second row would shift the playlist under the mouse in mid-click.
                 ui.horizontal(|ui| {
                     ui.selectable_value(&mut self.editor, Editor::Playlist, "Playlist");
                     ui.selectable_value(&mut self.editor, Editor::Piano, "Piano roll");
@@ -1082,6 +1111,9 @@ impl eframe::App for App {
                     ui.separator();
                     if self.editor == Editor::Curve {
                         self.curve_header(ui);
+                        return;
+                    }
+                    if self.editor == Editor::Playlist && self.audio_header(ui) {
                         return;
                     }
                     let t = match self.editor {

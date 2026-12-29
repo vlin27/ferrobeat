@@ -42,7 +42,7 @@ impl App {
                         if ui.button("VST3 instrument...").clicked() {
                             self.open_picker(plugins::Pick::Instrument, ui.ctx());
                         }
-                        if ui.button("WAV samples...").clicked() {
+                        if ui.button("Sound files...").clicked() {
                             self.dialog(ui.ctx(), |d| {
                                 d.add_filter("WAV audio", &["wav", "WAV"]).pick_files().map(Job::Samples)
                             });
@@ -341,7 +341,7 @@ impl App {
             Instrument::Sampler(s) => {
                 let smp = self.samples.get(&s.path);
                 ui.horizontal(|ui| {
-                    relink = ui.button("Choose WAV...").clicked();
+                    relink = ui.button("Choose file...").clicked();
                     match smp {
                         Some(Err(e)) => ui.colored_label(RED, e),
                         _ => ui.label(RichText::new(&s.path).color(DIM)),
