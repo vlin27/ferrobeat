@@ -109,24 +109,36 @@ fn decode(path: &Path) -> Result<Sample, String> {
     stereo(&all, channels, rate)
 }
 
-fn folders_file() -> Option<std::path::PathBuf> {
+/// Choices that stay from one start to the next.
+#[derive(Clone, PartialEq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub sample_folders: Vec<std::path::PathBuf>,
+    /// Empty means the system default.
+    pub output: String,
+    pub input: String,
+    pub buffer: Option<u32>,
+}
+fn settings_file() -> Option<std::path::PathBuf> {
     let var = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(std::path::PathBuf::from);
     let base = if cfg!(windows) {
         var("APPDATA")?
     } else {
         var("XDG_CONFIG_HOME").or_else(|| Some(var("HOME")?.join(".config")))?
     };
-    Some(base.join("ferrobeat").join("sample-folders.json"))
+    Some(base.join("ferrobeat").join("settings.json"))
 }
-pub fn sample_folders() -> Vec<std::path::PathBuf> {
-    let text = folders_file().and_then(|p| std::fs::read_to_string(p).ok());
-    text.and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
-}
-pub fn save_sample_folders(v: &[std::path::PathBuf]) -> Result<(), String> {
-    let p = folders_file().ok_or("Could not find a place for settings.")?;
-    let text = serde_json::to_string(v).map_err(|e| e.to_string())?;
-    let r = std::fs::create_dir_all(p.parent().unwrap_or(&p)).and_then(|_| std::fs::write(&p, text));
-    r.map_err(|e| format!("Could not save the folder list: {e}"))
+impl Settings {
+    pub fn load() -> Settings {
+        let text = settings_file().and_then(|p| std::fs::read_to_string(p).ok());
+        text.and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+    }
+    pub fn save(&self) -> Result<(), String> {
+        let p = settings_file().ok_or("Could not find a place for settings.")?;
+        let text = serde_json::to_string_pretty(self).map_err(|e| e.to_string())?;
+        let r = std::fs::create_dir_all(p.parent().unwrap_or(&p)).and_then(|_| std::fs::write(&p, text));
+        r.map_err(|e| format!("Could not save settings: {e}"))
+    }
 }
 
 pub fn write_wav(path: &Path, frames: &[[f32; 2]], rate: u32) -> Result<(), String> {
