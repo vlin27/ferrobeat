@@ -969,8 +969,11 @@ impl App {
                     meter(ui.painter(), Rect::from_min_size(pos2(x, r.top()), vec2(6.0, 26.0)), self.levels[0][s]);
                 }
                 let load = f32::from_bits(self.shared.load.load(Relaxed));
-                ui.label(RichText::new(format!("CPU {:.0}%", load * 100.0)).color(DIM))
-                    .on_hover_text(format!("{} voices sounding", self.shared.voices.load(Relaxed)));
+                // In a small window it would cover the buttons.
+                if ui.available_width() > 75.0 {
+                    ui.label(RichText::new(format!("CPU {:.0}%", load * 100.0)).color(DIM))
+                        .on_hover_text(format!("{} voices sounding", self.shared.voices.load(Relaxed)));
+                }
                 if self.ai.is_some()
                     && ui
                         .button(RichText::new("AI on").color(GREEN))
