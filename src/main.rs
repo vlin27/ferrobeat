@@ -47,6 +47,7 @@ fn ready(project: &Path) -> Result<(engine::Song, Vec<plugins::Live>), String> {
 fn bench(project: &Path) -> Result<(), String> {
     const BLOCK: usize = 512;
     let (song, _plugins) = ready(project)?;
+    println!("Plugins delay the sound by {} frames", song.late());
     let (mut times, voices) = engine::bench(song, 48000, BLOCK);
     if times.is_empty() {
         return Err("The song's playlist is empty.".into());
