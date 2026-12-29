@@ -1,0 +1,33 @@
+[package]
+name = "ferrobeat"
+version = "0.1.0"
+edition = "2024"
+description = "Pattern-based music studio for Linux and Windows"
+
+[dependencies]
+# PulseAudio covers PipeWire too; cpal falls back to plain ALSA when neither runs.
+cpal = { version = "0.18", features = ["pulseaudio"] }
+eframe = { version = "0.38.1", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "glow", "wayland", "x11"] }
+hound = "3.5.1"
+midir = "0.11.2"
+rfd = "0.18.0"
+rtrb = "0.4.1"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+
+# Audio code is unusably slow unoptimised, so debug builds are optimised too.
+[profile.dev]
+opt-level = 1
+[profile.dev.package."*"]
+opt-level = 3
+
+[profile.release]
+lto = "thin"
+codegen-units = 4
+strip = true
+
+# Release speed with faster rebuilds: cargo run --profile quick
+[profile.quick]
+inherits = "release"
+lto = false
+incremental = true

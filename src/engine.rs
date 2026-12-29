@@ -1,0 +1,606 @@
+//! The real-time engine. `process` runs on the audio thread, so it must never
+//! allocate, free, lock or do I/O. The UI sends it whole immutable songs over a
+//! lock-free ring, and the engine sends old ones back to be freed elsewhere.
+
+use crate::dsp::*;
+use crate::model::*;
+use rtrb::{Consumer, Producer, RingBuffer};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering::Relaxed};
+
+const CHUNK: usize = 128;
+const VOICES: usize = 128;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Event {
+    pub tick: f64,
+    pub len: f64,
+    pub channel: usize,
+    pub key: u8,
+    pub vel: f32,
+}
+
+/// A project flattened into sorted events for the audio thread.
+pub struct Song {
+    pub project: Project,
+    pub samples: Vec<Option<Arc<Sample>>>,
+    pub pattern: (Vec<Event>, f64),
+    pub song: (Vec<Event>, f64),
+}
+
+fn push_pattern(out: &mut Vec<Event>, p: &Project, pattern: usize, at: u32, span: u32) {
+    let pat = &p.patterns[pattern];
+    let mut base = 0;
+    while base < span {
+        for (channel, notes) in pat.notes.iter().enumerate() {
+            for n in notes.iter().filter(|n| n.start < pat.len()) {
+                let local = base + n.start;
+                if local >= span {
+                    continue;
+                }
+                let odd = (n.start / STEP) % 2 == 1;
+                let shift = if odd { p.swing as f64 * STEP as f64 * 0.5 } else { 0.0 };
+                out.push(Event {
+                    tick: (at + local) as f64 + shift,
+                    len: n.len.min(span - local) as f64,
+                    channel,
+                    key: n.key,
+                    vel: n.vel,
+                });
+            }
+        }
+        base += pat.len();
+    }
+}
+
+impl Song {
+    pub fn compile(project: &Project, samples: Vec<Option<Arc<Sample>>>, pattern: usize) -> Song {
+        let pattern = pattern.min(project.patterns.len() - 1);
+        let mut pe = vec![];
+        let plen = project.patterns[pattern].len();
+        push_pattern(&mut pe, project, pattern, 0, plen);
+        let mut se = vec![];
+        for c in &project.clips {
+            push_pattern(&mut se, project, c.pattern, c.start, c.len);
+        }
+        pe.sort_by(|a, b| a.tick.total_cmp(&b.tick));
+        se.sort_by(|a, b| a.tick.total_cmp(&b.tick));
+        Song { samples, pattern: (pe, plen as f64), song: (se, project.song_len() as f64), project: project.clone() }
+    }
+}
+
+pub enum Cmd {
+    Song(Box<Song>),
+    Play,
+    Stop,
+    Seek(f64),
+    SongMode(bool),
+    Record(bool),
+    Metronome(bool),
+    NoteOn { channel: usize, key: u8, vel: f32 },
+    NoteOff { channel: usize, key: u8 },
+    Panic,
+}
+
+/// A note played live while recording.
+#[derive(Clone, Copy, Debug)]
+pub struct Recorded {
+    pub on: bool,
+    pub channel: usize,
+    pub key: u8,
+    pub vel: f32,
+    pub tick: f64,
+}
+
+/// Values the audio thread publishes for the UI, plus the MIDI routing target.
+#[derive(Default)]
+pub struct Shared {
+    pos: AtomicU64,
+    pub playing: AtomicBool,
+    pub peaks: [[AtomicU32; 2]; INSERTS],
+    pub load: AtomicU32,
+    pub voices: AtomicUsize,
+    pub midi_channel: AtomicUsize,
+}
+impl Shared {
+    pub fn pos(&self) -> f64 {
+        f64::from_bits(self.pos.load(Relaxed))
+    }
+    /// Reads a level meter and resets it.
+    pub fn take_peak(&self, insert: usize, side: usize) -> f32 {
+        f32::from_bits(self.peaks[insert][side].swap(0, Relaxed))
+    }
+    fn put_peak(&self, insert: usize, side: usize, v: f32) {
+        // For non-negative floats the bit patterns sort like the numbers.
+        self.peaks[insert][side].fetch_max(v.to_bits(), Relaxed);
+    }
+}
+
+/// The UI's ends of the rings.
+pub struct Remote {
+    pub cmds: Producer<Cmd>,
+    pub trash: Consumer<Box<Song>>,
+    pub recorded: Consumer<Recorded>,
+}
+
+pub struct Engine {
+    rate: f32,
+    song: Box<Song>,
+    cmds: Consumer<Cmd>,
+    midi: Consumer<Cmd>,
+    trash: Producer<Box<Song>>,
+    recorded: Producer<Recorded>,
+    shared: Arc<Shared>,
+    voices: Vec<Voice>,
+    born: u64,
+    playing: bool,
+    looping: bool,
+    song_mode: bool,
+    recording: bool,
+    metronome: bool,
+    click: (f32, f32), // seconds since the click, pitch
+    pos: f64,
+    /// The last loop wrap overshot zero by a fraction of a sample; scan from zero next time.
+    wrapped: bool,
+    start: f64,
+    ch_gain: Vec<[f32; 2]>,
+    in_gain: [[f32; 2]; INSERTS],
+    fx: Vec<FxState>,
+    buses: Vec<[[f32; 2]; CHUNK]>,
+    limiter: Limiter,
+}
+
+fn pan_gain(vol: f32, pan: f32) -> [f32; 2] {
+    // Squared fader for a natural taper; balance law keeps the centre at full level.
+    let v = vol * vol;
+    [v * (1.0 - pan.max(0.0)), v * (1.0 + pan.min(0.0))]
+}
+
+impl Engine {
+    /// Returns the engine, the UI remote and the ring the MIDI input thread writes to.
+    pub fn new(rate: f32, song: Song, shared: Arc<Shared>) -> (Engine, Remote, Producer<Cmd>) {
+        let (cmds, cmds_rx) = RingBuffer::new(256);
+        let (midi, midi_rx) = RingBuffer::new(256);
+        let (trash_tx, trash) = RingBuffer::new(256);
+        let (rec_tx, recorded) = RingBuffer::new(1024);
+        let e = Engine {
+            rate,
+            song: Box::new(song),
+            cmds: cmds_rx,
+            midi: midi_rx,
+            trash: trash_tx,
+            recorded: rec_tx,
+            shared,
+            voices: vec![Voice::idle(); VOICES],
+            born: 0,
+            playing: false,
+            looping: true,
+            song_mode: false,
+            recording: false,
+            metronome: false,
+            click: (1.0, 0.0),
+            pos: 0.0,
+            wrapped: false,
+            start: 0.0,
+            ch_gain: vec![[0.0; 2]; MAX_CHANNELS],
+            in_gain: [[0.0; 2]; INSERTS],
+            fx: (0..INSERTS).map(|_| FxState::new(rate)).collect(),
+            buses: vec![[[0.0; 2]; CHUNK]; INSERTS],
+            limiter: Limiter::new(),
+        };
+        (e, Remote { cmds, trash, recorded }, midi)
+    }
+
+    fn note_on(&mut self, ev: Event, delay: usize) {
+        if ev.channel >= self.song.project.channels.len() {
+            return;
+        }
+        self.born += 1;
+        let slot = self
+            .voices
+            .iter()
+            .position(|v| !v.active)
+            .or_else(|| (0..VOICES).min_by_key(|i| self.voices[*i].age))
+            .unwrap_or(0);
+        self.voices[slot].start(ev.channel, ev.key, ev.vel, ev.len, delay, self.born);
+    }
+
+    fn release_all(&mut self) {
+        self.voices.iter_mut().for_each(Voice::release);
+    }
+
+    fn handle(&mut self, c: Cmd) {
+        match c {
+            Cmd::Song(s) => {
+                if s.project.channels.len() != self.song.project.channels.len() {
+                    // Channel numbers moved, so sounding voices would switch instrument.
+                    self.voices.iter_mut().for_each(Voice::kill);
+                }
+                let old = std::mem::replace(&mut self.song, s);
+                if let Err(rtrb::PushError::Full(b)) = self.trash.push(old) {
+                    std::mem::forget(b); // leaking beats freeing on the audio thread
+                }
+            }
+            Cmd::Play => {
+                self.playing = true;
+                self.pos = self.start;
+                self.wrapped = false;
+            }
+            Cmd::Stop => {
+                self.playing = false;
+                self.pos = self.start;
+                self.wrapped = false;
+                self.release_all();
+            }
+            Cmd::Seek(t) => {
+                self.start = t.max(0.0);
+                self.pos = self.start;
+                self.wrapped = false;
+                self.release_all();
+            }
+            Cmd::SongMode(on) => {
+                if self.song_mode != on {
+                    self.song_mode = on;
+                    self.start = 0.0;
+                    self.pos = 0.0;
+                    self.wrapped = false;
+                    self.release_all();
+                }
+            }
+            Cmd::Record(on) => self.recording = on,
+            Cmd::Metronome(on) => self.metronome = on,
+            Cmd::NoteOn { channel, key, vel } => {
+                self.note_on(Event { tick: 0.0, len: f64::INFINITY, channel, key, vel }, 0);
+                self.record(true, channel, key, vel);
+            }
+            Cmd::NoteOff { channel, key } => {
+                for v in &mut self.voices {
+                    if v.active && v.live && v.channel == channel && v.key == key {
+                        v.release();
+                    }
+                }
+                self.record(false, channel, key, 0.0);
+            }
+            Cmd::Panic => {
+                self.voices.iter_mut().for_each(Voice::kill);
+                self.fx.iter_mut().for_each(FxState::clear);
+            }
+        }
+    }
+
+    fn record(&mut self, on: bool, channel: usize, key: u8, vel: f32) {
+        if self.playing && self.recording {
+            let _ = self.recorded.push(Recorded { on, channel, key, vel, tick: self.pos });
+        }
+    }
+
+    pub fn process(&mut self, out: &mut [[f32; 2]]) {
+        let t0 = std::time::Instant::now();
+        while let Ok(c) = self.cmds.pop() {
+            self.handle(c);
+        }
+        while let Ok(c) = self.midi.pop() {
+            self.handle(c);
+        }
+        for chunk in out.chunks_mut(CHUNK) {
+            self.chunk(chunk);
+        }
+        let s = &self.shared;
+        s.pos.store(self.pos.to_bits(), Relaxed);
+        s.playing.store(self.playing, Relaxed);
+        s.voices.store(self.voices.iter().filter(|v| v.active).count(), Relaxed);
+        let load = t0.elapsed().as_secs_f32() * self.rate / out.len().max(1) as f32;
+        let old = f32::from_bits(s.load.load(Relaxed));
+        s.load.store((old + (load - old) * 0.05).to_bits(), Relaxed);
+    }
+
+    /// Starts every event in the next `frames` frames and moves the transport.
+    fn schedule(&mut self, frames: usize, tps: f64) {
+        let mut done = 0usize;
+        // At most a few loop wraps fit in one chunk; the bound rules out spinning.
+        for _ in 0..8 {
+            let (events, len) = if self.song_mode { &self.song.song } else { &self.song.pattern };
+            let len = *len;
+            if self.pos >= len {
+                if !self.looping {
+                    self.playing = false;
+                    return;
+                }
+                self.pos %= len;
+            }
+            let left = frames - done;
+            let to_end = ((len - self.pos) / tps).ceil().max(1.0) as usize;
+            let n = left.min(to_end);
+            let from = self.pos;
+            let to = (from + n as f64 * tps).min(len);
+            let scan = if std::mem::take(&mut self.wrapped) { 0.0 } else { from };
+            let mut i = events.partition_point(|e| e.tick < scan);
+            loop {
+                let (events, _) = if self.song_mode { &self.song.song } else { &self.song.pattern };
+                let Some(ev) = events.get(i).copied().filter(|e| e.tick < to) else { break };
+                self.note_on(ev, done + ((ev.tick - from).max(0.0) / tps) as usize);
+                i += 1;
+            }
+            if self.metronome {
+                let beat = (scan / PPQ as f64).ceil();
+                if beat * (PPQ as f64) < to {
+                    self.click = (0.0, if beat as u32 % 4 == 0 { 1760.0 } else { 1175.0 });
+                }
+            }
+            self.pos = from + n as f64 * tps;
+            if self.pos >= len && self.looping {
+                self.pos = (self.pos - len) % len;
+                self.wrapped = true;
+            }
+            done += n;
+            if done >= frames {
+                return;
+            }
+        }
+    }
+
+    fn chunk(&mut self, out: &mut [[f32; 2]]) {
+        let n = out.len();
+        let rate = self.rate;
+        let bpm = self.song.project.bpm;
+        let tps = bpm as f64 / 60.0 * PPQ as f64 / rate as f64;
+        if self.playing {
+            self.schedule(n, tps);
+        }
+        for b in &mut self.buses {
+            b[..n].fill([0.0; 2]);
+        }
+
+        let song = &*self.song;
+        let p = &song.project;
+        let ch_solo = p.channels.iter().any(|c| c.solo);
+        for (ci, c) in p.channels.iter().enumerate() {
+            let audible = !c.mute && (!ch_solo || c.solo);
+            let to = if audible { pan_gain(c.volume, c.pan) } else { [0.0; 2] };
+            let from = std::mem::replace(&mut self.ch_gain[ci], to);
+            let mut tmp = [[0.0f32; 2]; CHUNK];
+            let mut any = false;
+            for v in self.voices.iter_mut().filter(|v| v.active && v.channel == ci) {
+                any = true;
+                v.render(&mut tmp[..n], &c.instrument, song.samples.get(ci).and_then(|s| s.as_ref()), rate, tps);
+            }
+            if any {
+                mix(&mut self.buses[c.insert.min(INSERTS - 1)][..n], &tmp[..n], from, to);
+            }
+        }
+
+        let in_solo = p.inserts[1..].iter().any(|i| i.solo);
+        let (master, rest) = self.buses.split_at_mut(1);
+        let master = &mut master[0][..n];
+        for i in (1..INSERTS).chain([0]) {
+            let ins = &p.inserts[i];
+            let audible = !ins.mute && (i == 0 || !in_solo || ins.solo);
+            let to = if audible { pan_gain(ins.volume, ins.pan) } else { [0.0; 2] };
+            let from = std::mem::replace(&mut self.in_gain[i], to);
+            let mut post = [[0.0f32; 2]; CHUNK];
+            let bus = if i == 0 { &mut *master } else { &mut rest[i - 1][..n] };
+            self.fx[i].run(bus, &ins.fx, rate, bpm);
+            mix(&mut post[..n], bus, from, to);
+            for side in 0..2 {
+                let pk = post[..n].iter().fold(0.0f32, |m, f| m.max(f[side].abs()));
+                self.shared.put_peak(i, side, pk);
+            }
+            if i == 0 {
+                master.copy_from_slice(&post[..n]);
+            } else {
+                mix(master, &post[..n], [1.0; 2], [1.0; 2]);
+            }
+        }
+        if self.click.0 < 0.06 {
+            for f in master.iter_mut() {
+                let y =
+                    (self.click.0 * self.click.1 * std::f32::consts::TAU).sin() * (-self.click.0 / 0.012).exp() * 0.3;
+                self.click.0 += 1.0 / rate;
+                f[0] += y;
+                f[1] += y;
+            }
+        }
+        self.limiter.run(master, rate);
+        out.copy_from_slice(master);
+    }
+}
+
+/// Adds `src` to `dst`, sliding the gain from `from` to `to` so fader moves do not crackle.
+fn mix(dst: &mut [[f32; 2]], src: &[[f32; 2]], from: [f32; 2], to: [f32; 2]) {
+    let k = 1.0 / dst.len() as f32;
+    for (i, (d, s)) in dst.iter_mut().zip(src).enumerate() {
+        let t = (i + 1) as f32 * k;
+        for c in 0..2 {
+            d[c] += s[c] * (from[c] + (to[c] - from[c]) * t);
+        }
+    }
+}
+
+/// Renders a song faster than real time, using the same engine the speakers use.
+pub fn render(song: Song, song_mode: bool, rate: u32) -> Vec<[f32; 2]> {
+    let ticks = if song_mode { song.song.1 } else { song.pattern.1 };
+    let secs = ticks / PPQ as f64 * 60.0 / song.project.bpm as f64;
+    let (mut e, _remote, _midi) = Engine::new(rate as f32, song, Arc::default());
+    e.looping = false;
+    e.song_mode = song_mode;
+    e.playing = true;
+    let body = (secs * rate as f64).round() as usize;
+    let mut out = vec![[0.0; 2]; body];
+    e.process(&mut out);
+    // Let echoes ring out: stop at half a second of near silence, or after ten seconds.
+    let half = rate as usize / 2;
+    for _ in 0..20 {
+        let mut tail = vec![[0.0; 2]; half];
+        e.process(&mut tail);
+        let loud = tail.iter().flatten().any(|s| s.abs() > 0.0005);
+        out.extend(tail);
+        if !loud {
+            break;
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn song(p: &Project) -> Song {
+        Song::compile(p, vec![None; p.channels.len()], 0)
+    }
+    fn one_kick(step: u32) -> Project {
+        let mut p = Project::empty();
+        p.patterns[0].notes[0].push(Note { start: step * STEP, len: STEP, key: STEP_KEY, vel: 1.0 });
+        p
+    }
+    fn onset(b: &[[f32; 2]]) -> Option<usize> {
+        b.iter().position(|f| f[0].abs() > 1e-4)
+    }
+
+    #[test]
+    fn notes_start_on_the_right_sample() {
+        // 120 BPM: a step is 0.125 s, so step 4 is at 24000 samples.
+        let out = render(song(&one_kick(4)), false, 48000);
+        let at = onset(&out).unwrap();
+        assert!((24000..24040).contains(&at), "{at}");
+    }
+
+    #[test]
+    fn timing_does_not_depend_on_buffer_size() {
+        let run = |size: usize| {
+            let (mut e, mut r, _m) = Engine::new(48000.0, song(&one_kick(3)), Arc::default());
+            r.cmds.push(Cmd::Play).ok().unwrap();
+            let mut all = vec![];
+            while all.len() < 48000 * 5 {
+                let mut b = vec![[0.0; 2]; size];
+                e.process(&mut b);
+                all.extend(b);
+            }
+            // Onset of each two-second loop pass.
+            [0, 1].map(|n| onset(&all[n * 96000 + 16000..]).unwrap())
+        };
+        let a = run(64);
+        for size in [1, 37, 128, 1000, 4096] {
+            let b = run(size);
+            for i in 0..2 {
+                assert!(a[i].abs_diff(b[i]) <= 2, "{size}: {a:?} {b:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn loop_plays_first_note_each_time() {
+        let p = one_kick(0);
+        let (mut e, mut r, _m) = Engine::new(48000.0, song(&p), Arc::default());
+        r.cmds.push(Cmd::Play).ok().unwrap();
+        let mut b = vec![[0.0; 2]; 48000 * 20 - 100];
+        e.process(&mut b);
+        assert_eq!(e.born, 10);
+    }
+
+    #[test]
+    fn every_effect_stays_finite_and_below_clipping() {
+        let mut p = Project::demo();
+        for i in &mut p.inserts {
+            i.volume = 1.25;
+            i.fx = Fx {
+                drive_on: true,
+                eq_on: true,
+                low: 18.0,
+                high: 18.0,
+                mid: 18.0,
+                comp_on: true,
+                makeup: 24.0,
+                delay_on: true,
+                feedback: 0.95,
+                reverb_on: true,
+                size: 1.0,
+                ..Fx::default()
+            };
+        }
+        let out = render(song(&p), true, 44100);
+        assert!(out.iter().flatten().all(|s| s.is_finite() && s.abs() <= 1.0));
+        assert!(out.iter().flatten().any(|s| s.abs() > 0.5));
+    }
+
+    #[test]
+    fn demo_has_no_clipping_and_is_audible() {
+        let out = render(song(&Project::demo()), true, 48000);
+        let pk = out.iter().flatten().fold(0.0f32, |m, s| m.max(s.abs()));
+        let rms = (out.iter().flatten().map(|s| s * s).sum::<f32>() / (out.len() * 2) as f32).sqrt();
+        eprintln!("peak {pk} rms {rms}");
+        assert!(pk > 0.2 && pk < 0.99 && rms > 0.03);
+    }
+
+    #[test]
+    fn clips_repeat_and_truncate_patterns() {
+        let mut p = one_kick(0);
+        p.clips.push(Clip { pattern: 0, lane: 0, start: BAR, len: BAR + BAR / 2 });
+        let s = song(&p);
+        let t: Vec<f64> = s.song.0.iter().map(|e| e.tick).collect();
+        assert_eq!(t, [BAR as f64, 2.0 * BAR as f64]);
+        assert_eq!(s.song.1, 3.0 * BAR as f64);
+    }
+
+    #[test]
+    fn mute_and_solo() {
+        let quiet = |p: &Project| render(song(p), false, 44100).iter().flatten().all(|s| s.abs() < 1e-6);
+        let mut p = one_kick(0);
+        assert!(!quiet(&p));
+        p.channels[0].mute = true;
+        assert!(quiet(&p));
+        p.channels[0].mute = false;
+        p.channels[1].solo = true;
+        assert!(quiet(&p));
+        p.channels[1].solo = false;
+        p.inserts[2].solo = true;
+        assert!(quiet(&p));
+    }
+
+    #[test]
+    fn live_note_sounds_until_released() {
+        let mut p = Project::demo();
+        p.patterns[0].notes.iter_mut().for_each(Vec::clear);
+        let (mut e, mut r, _m) = Engine::new(48000.0, song(&p), Arc::default());
+        let shared = e.shared.clone();
+        let mut b = vec![[0.0; 2]; 48000];
+        r.cmds.push(Cmd::NoteOn { channel: 4, key: 50, vel: 1.0 }).ok().unwrap();
+        e.process(&mut b);
+        assert_eq!(shared.voices.load(Relaxed), 1);
+        r.cmds.push(Cmd::NoteOff { channel: 4, key: 50 }).ok().unwrap();
+        e.process(&mut b);
+        assert_eq!(shared.voices.load(Relaxed), 0);
+    }
+
+    #[test]
+    fn sampler_pitch_and_missing_file() {
+        let mut p = Project::empty();
+        let c = p.add_channel(
+            "S",
+            Instrument::Sampler(Sampler { path: "x".into(), root: 60, one_shot: true, attack: 0.0, release: 0.05 }),
+        );
+        p.patterns[0].notes[c].push(Note { start: 0, len: STEP, key: 72, vel: 1.0 });
+        let smp = Arc::new(Sample { rate: 48000.0, frames: vec![[0.5; 2]; 24000] });
+        let mut v = vec![None; c + 1];
+        v[c] = Some(smp);
+        let out = render(Song::compile(&p, v, 0), false, 48000);
+        let last = out.iter().rposition(|f| f[0].abs() > 0.01).unwrap();
+        assert!(last.abs_diff(12000) < 5, "an octave up plays twice as fast: {last}");
+        let out = render(song(&p), false, 48000);
+        assert!(out.iter().flatten().all(|s| *s == 0.0));
+    }
+
+    #[test]
+    fn hostile_project_is_made_safe() {
+        let mut p = Project::demo();
+        p.bpm = f32::NAN;
+        p.channels[0].insert = 999;
+        p.clips.push(Clip { pattern: 50, lane: 0, start: 0, len: 1 });
+        p.clips.push(Clip { pattern: 0, lane: 0, start: 0, len: 0 });
+        p.patterns[0].notes.truncate(1);
+        p.patterns[1].steps = 0;
+        p.inserts.truncate(2);
+        p.sanitize();
+        render(song(&p), true, 22050);
+    }
+}
