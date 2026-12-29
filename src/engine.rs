@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering::Relaxed};
 
 const CHUNK: usize = crate::plugins::BLOCK;
-const VOICES: usize = 128;
+const VOICES: usize = 512;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Event {
@@ -244,6 +244,33 @@ pub struct Engine {
     preview_pos: f64,
 }
 
+/// While this lives, the processor rounds vanishingly small numbers to zero. Working on them exactly
+/// is up to a hundred times slower, and plugins expect the host to see to it.
+struct FlushTiny(u32);
+impl FlushTiny {
+    fn on() -> Self {
+        let mut old = 0u32;
+        #[cfg(target_arch = "x86_64")]
+        // SAFETY: only the rounding bits of this thread's MXCSR change, and drop puts them back.
+        unsafe {
+            std::arch::asm!("stmxcsr [{}]", in(reg) &mut old, options(nostack));
+            std::arch::asm!("ldmxcsr [{}]", in(reg) &(old | 0x8040), options(nostack));
+        }
+        #[cfg(not(target_arch = "x86_64"))]
+        let _ = &mut old;
+        FlushTiny(old)
+    }
+}
+impl Drop for FlushTiny {
+    fn drop(&mut self) {
+        #[cfg(target_arch = "x86_64")]
+        // SAFETY: writes back the value read in `on`.
+        unsafe {
+            std::arch::asm!("ldmxcsr [{}]", in(reg) &self.0, options(nostack));
+        }
+    }
+}
+
 fn pan_gain(vol: f32, pan: f32) -> [f32; 2] {
     // Squared fader for a natural taper; balance law keeps the centre at full level.
     let v = vol * vol;
@@ -403,6 +430,7 @@ impl Engine {
 
     pub fn process(&mut self, out: &mut [[f32; 2]]) {
         let t0 = std::time::Instant::now();
+        let _fast = FlushTiny::on();
         while let Ok(c) = self.cmds.pop() {
             self.handle(c);
         }
@@ -517,6 +545,11 @@ impl Engine {
 
         let song = &*self.song;
         let p = &song.project;
+        // Most channels have few voices, so count first and stop looking once all are found.
+        let mut sounding = [0usize; MAX_CHANNELS];
+        for v in self.voices.iter().filter(|v| v.active) {
+            sounding[v.channel] += 1;
+        }
         let ch_solo = p.channels.iter().any(|c| c.solo);
         for (ci, c) in p.channels.iter().enumerate() {
             let audible = !c.mute && (!ch_solo || c.solo);
@@ -526,10 +559,10 @@ impl Engine {
             let mut any = false;
             if let Some(node) = song.nodes.get(ci).and_then(|n| n.as_ref()) {
                 any = true;
-                let mine = self.voices.iter_mut().filter(|v| v.active && v.channel == ci);
+                let mine = self.voices.iter_mut().filter(|v| v.active && v.channel == ci).take(sounding[ci]);
                 node.play(wait, &mut tmp[..n], now, tps, mine, reset);
             } else {
-                for v in self.voices.iter_mut().filter(|v| v.active && v.channel == ci) {
+                for v in self.voices.iter_mut().filter(|v| v.active && v.channel == ci).take(sounding[ci]) {
                     any = true;
                     v.render(&mut tmp[..n], &c.instrument, song.samples.get(ci).and_then(|s| s.as_ref()), rate, tps);
                 }
@@ -642,6 +675,26 @@ fn mix(dst: &mut [[f32; 2]], src: &[[f32; 2]], from: [f32; 2], to: [f32; 2]) {
             d[c] += s[c] * (from[c] + (to[c] - from[c]) * t);
         }
     }
+}
+
+/// Plays the song through in blocks of `block` frames. Returns how long each took, in seconds, and
+/// the most voices that sounded at once.
+pub fn bench(song: Song, rate: u32, block: usize) -> (Vec<f32>, usize) {
+    let frames = song.song.1 / PPQ as f64 * 60.0 / song.project.bpm as f64 * rate as f64;
+    let shared = Arc::<Shared>::default();
+    let (mut e, _remote, _midi) = Engine::new(rate as f32, song, shared.clone());
+    e.song_mode = true;
+    e.playing = true;
+    let mut out = vec![[0.0; 2]; block];
+    let mut most = 0;
+    let mut one = |_| {
+        let t = std::time::Instant::now();
+        e.process(&mut out);
+        most = most.max(shared.voices.load(Relaxed));
+        t.elapsed().as_secs_f32()
+    };
+    let times = (0..frames as usize / block).map(&mut one).collect();
+    (times, most)
 }
 
 /// Renders a song faster than real time, using the same engine the speakers use.
@@ -837,6 +890,19 @@ mod tests {
         assert!(quiet(&p));
     }
 
+    #[test]
+    fn a_big_song_keeps_all_its_notes() {
+        let mut p = Project::empty();
+        p.patterns[0].notes = vec![vec![]];
+        p.channels.truncate(1);
+        for i in 1..30 {
+            p.add_channel(&format!("Synth {i}"), Instrument::Synth(Synth::default()));
+            p.patterns[0].notes[i] = (0..8).map(|k| Note { start: 0, len: BAR, key: 40 + k, vel: 0.5 }).collect();
+        }
+        p.clips.push(Clip { pattern: 0, lane: 0, start: 0, len: BAR });
+        p.sanitize();
+        assert_eq!(bench(song(&p), 48000, 512).1, 29 * 8);
+    }
     #[test]
     fn live_note_sounds_until_released() {
         let mut p = Project::demo();

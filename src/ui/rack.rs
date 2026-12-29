@@ -161,6 +161,9 @@ impl App {
         let notes = &mut pat.notes[i];
         let plain = is_steps(notes);
         let (rect, r) = ui.allocate_exact_size(vec2(steps as f32 * CELL, ROW), Sense::click_and_drag());
+        if !ui.is_rect_visible(rect) {
+            return;
+        }
         let p = ui.painter_at(rect);
         let play = (self.playing && !self.song_mode).then(|| (self.shared.pos() / STEP as f64) as u32);
         if plain {
@@ -169,6 +172,9 @@ impl App {
                     pos2(rect.left() + s as f32 * CELL, rect.top() + 2.0),
                     vec2(CELL - 3.0, ROW - 4.0),
                 );
+                if !ui.is_rect_visible(q) {
+                    continue;
+                }
                 let base =
                     if (s / 4) % 2 == 0 { Color32::from_rgb(80, 88, 101) } else { Color32::from_rgb(61, 67, 77) };
                 let on = notes.iter().find(|n| n.start == s * STEP);

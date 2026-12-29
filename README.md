@@ -21,6 +21,8 @@ Build for Windows from Linux with `mingw-w64` installed:
 
 Export without opening the window: `ferrobeat --render song.fbeat out.wav`
 
+Measure how hard a song is on the processor: `ferrobeat --bench song.fbeat`
+
 Press F1 in the app for the shortcuts.
 
 ## What works
