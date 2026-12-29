@@ -26,13 +26,15 @@ Press F1 in the app for the shortcuts.
 ## What works
 
 - Channel rack with step buttons, any pattern length up to 256 steps, swing
-- Two-oscillator synth, four synthesised drums, WAV sampler
+- Two-oscillator synth, four synthesised drums, sampler
 - Piano roll with move, resize, select, copy and paste, velocity
 - Playlist with 12 lanes
 - Mixer with 8 inserts and a master: drive, EQ, compressor, delay, reverb
 - Live playing and recording from the computer keyboard or a MIDI keyboard
 - VST3 instruments and effects, with their own windows
 - Automation: right-click a knob, fader or plugin setting, choose Automate, then draw its curve
+- Audio clips on the playlist, from WAV, FLAC, MP3 and OGG files
+- Sample browser: click to listen, drag to the playlist, double-click for a sampler channel
 - Undo, project files, 24-bit WAV export
 
 ## Let an AI assistant edit the song
@@ -58,7 +60,7 @@ Linux. Then use Add channel, VST3 instrument, or "+ VST3 effect" in the mixer.
 
 ## Not there yet
 
-VST2 and CLAP plugins, tempo automation, audio clips and audio recording, MIDI file import and export, ASIO.
+VST2 and CLAP plugins, tempo automation, time stretching, audio recording, MIDI file import and export, ASIO.
 
 ## How the code is laid out
 

@@ -174,8 +174,7 @@ impl Project {
     /// Adds a flat curve over the whole song, at the setting's present value.
     pub fn add_curve(&mut self, target: Target, value: f32) -> usize {
         let len = self.song_len();
-        let free = |l: &usize| !self.clips.iter().any(|c| c.lane == *l) && !self.curves.iter().any(|c| c.lane == *l);
-        let lane = (0..LANES).find(free).unwrap_or(LANES - 1);
+        let lane = self.free_lane(0, len);
         let points = vec![Point { tick: 0, value, hold: false }, Point { tick: len, value, hold: false }];
         self.curves.push(Curve { target, lane, start: 0, len, points });
         self.curves.len() - 1

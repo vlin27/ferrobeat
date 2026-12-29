@@ -13,6 +13,7 @@ const LANE: f32 = 44.0;
 enum Item {
     Pattern(usize),
     Curve(usize),
+    Audio(usize),
 }
 impl Item {
     /// Lane, start and length.
@@ -20,6 +21,10 @@ impl Item {
         match self {
             Item::Pattern(i) => {
                 let c = &mut p.clips[i];
+                (&mut c.lane, &mut c.start, &mut c.len)
+            }
+            Item::Audio(i) => {
+                let c = &mut p.audio[i];
                 (&mut c.lane, &mut c.start, &mut c.len)
             }
             Item::Curve(i) => {
@@ -31,6 +36,7 @@ impl Item {
     /// The topmost item for which `at` holds, given its lane, start and end.
     fn find(p: &Project, at: impl Fn(usize, u32, u32) -> bool) -> Option<Item> {
         let c = p.curves.iter().rposition(|c| at(c.lane, c.start, c.start + c.len)).map(Item::Curve);
+        let c = c.or_else(|| p.audio.iter().rposition(|c| at(c.lane, c.start, c.start + c.len)).map(Item::Audio));
         c.or_else(|| p.clips.iter().rposition(|c| at(c.lane, c.start, c.start + c.len)).map(Item::Pattern))
     }
 }
@@ -45,17 +51,44 @@ enum Drag {
 pub struct State {
     view: View,
     drag: Option<Drag>,
+    /// The audio clip whose settings show above.
+    pub chosen: Option<usize>,
+    pub area: Option<Rect>,
 }
 impl Default for State {
     fn default() -> Self {
-        State { view: View { x: 0.0, y: 0.0, zx: 0.14 }, drag: None }
+        State { view: View { x: 0.0, y: 0.0, zx: 0.14 }, drag: None, chosen: None, area: None }
     }
 }
 
 impl App {
+    /// Settings of the chosen audio clip, or the button to add one. True if a clip is chosen.
+    pub fn audio_header(&mut self, ui: &mut Ui) -> bool {
+        let Some(c) = self.playlist.chosen.and_then(|i| self.project.audio.get_mut(i)) else {
+            if ui.button("Add audio...").on_hover_text("Place sound files on the playlist").clicked() {
+                self.dialog(ui.ctx(), |d| d.add_filter("Sound files", &files::AUDIO).pick_files().map(Job::Audio));
+            }
+            return false;
+        };
+        ui.add(Knob::new(&mut c.volume, 0.0..=1.25, 1.0, "Clip volume").size(22.0).fmt(fader_db));
+        let route = self.project.inserts[c.insert].name.clone();
+        ComboBox::from_id_salt("clip route").width(90.0).selected_text(route).show_ui(ui, |ui| {
+            for (i, ins) in self.project.inserts.iter().enumerate() {
+                ui.selectable_value(&mut c.insert, i, &ins.name);
+            }
+        });
+        ui.add(
+            DragValue::new(&mut c.offset).range(0.0..=36000.0).speed(0.01).max_decimals(3).prefix("Skip ").suffix(" s"),
+        )
+        .on_hover_text("How much of the file's start to leave out");
+        ui.label(RichText::new(&c.name).color(DIM));
+        true
+    }
+
     pub fn playlist(&mut self, ui: &mut Ui) {
         let (full, r) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
         let grid = Rect::from_min_max(full.min + vec2(NAMES, RULER), full.max);
+        self.playlist.area = Some(full);
         let song = self.project.song_len();
         self.playlist.view.scroll(
             ui,
@@ -95,7 +128,9 @@ impl App {
                 if right {
                     drag = Some(Drag::Erase);
                 } else if let Some(i) = hit(&self.project, p) {
+                    self.playlist.chosen = None;
                     match i {
+                        Item::Audio(i) => self.playlist.chosen = Some(i),
                         // The clicked clip becomes the current pattern, ready to edit or place again.
                         Item::Pattern(i) => {
                             self.pattern = self.project.clips[i].pattern;
@@ -110,6 +145,7 @@ impl App {
                         Drag::Move { i, tick: tick_at(p.x), orig: *start }
                     });
                 } else {
+                    self.playlist.chosen = None;
                     let coarse = snap.max(BAR as f32);
                     let step = if alt { snap } else { coarse };
                     let start = ((tick_at(p.x) / step).floor() * step) as u32;
@@ -138,6 +174,10 @@ impl App {
                 Drag::Erase => match hit(&self.project, p) {
                     Some(Item::Pattern(i)) => drop(self.project.clips.remove(i)),
                     Some(Item::Curve(i)) => drop(self.project.curves.remove(i)),
+                    Some(Item::Audio(i)) => {
+                        self.project.audio.remove(i);
+                        self.playlist.chosen = None;
+                    }
                     None => {}
                 },
                 Drag::Seek => {
@@ -147,6 +187,11 @@ impl App {
                 }
             }
         }
+        // Sounds dragged in from the browser.
+        if let (Some(f), Some(q)) = (r.dnd_release_payload::<browser::Dragged>(), pos.filter(|q| grid.contains(*q))) {
+            let start = ((tick_at(q.x) / snap).floor() * snap).max(0.0) as u32;
+            self.add_audio(&f.0, Some(lane_at(q.y)), start);
+        }
         if !down {
             drag = None;
         }
@@ -155,6 +200,7 @@ impl App {
         {
             self.editor = match hit(&self.project, q) {
                 Some(Item::Curve(_)) => Editor::Curve,
+                Some(Item::Audio(_)) => Editor::Playlist,
                 _ => Editor::Piano,
             };
         }
@@ -220,6 +266,43 @@ impl App {
                 g.rect_stroke(b, 3.0, Stroke::new(1.0, TEXT), StrokeKind::Inside);
             }
         }
+        for (i, c) in self.project.audio.iter().enumerate() {
+            let b = Rect::from_min_max(
+                pos2(x_of(c.start as f32), y_of(c.lane) + 1.0),
+                pos2(x_of((c.start + c.len) as f32) - 1.0, y_of(c.lane) + LANE - 2.0),
+            );
+            if !b.intersects(grid) {
+                continue;
+            }
+            let color = Color32::from_rgb(122, 176, 214);
+            g.rect_filled(b, 3.0, BG.lerp_to_gamma(color, 0.3));
+            g.rect_filled(Rect::from_min_size(b.min, vec2(b.width(), 14.0)), 3.0, color);
+            let seen = b.intersect(grid);
+            let bp = g.with_clip_rect(seen);
+            bp.text(b.min + vec2(4.0, 1.0), Align2::LEFT_TOP, &c.name, FontId::proportional(11.0), Color32::BLACK);
+            let mid = b.top() + 15.0 + (b.height() - 16.0) / 2.0;
+            match self.samples.get(&c.path) {
+                Some(Ok(s)) => {
+                    // Frames of the file per pixel.
+                    let per = 60.0 / (self.project.bpm * PPQ as f32) / zx * s.rate;
+                    let skip = c.offset * s.rate;
+                    for px in seen.left() as i32..seen.right() as i32 {
+                        let from = ((px as f32 - b.left()) * per + skip).max(0.0) as usize;
+                        let pk = s.peak(from, (per as usize).max(1)) * c.volume * c.volume;
+                        let h = pk.min(1.0) * (b.height() - 18.0) / 2.0;
+                        bp.vline(px as f32 + 0.5, mid - h..=mid + h + 0.5, Stroke::new(1.0, color));
+                    }
+                }
+                Some(Err(_)) => {
+                    let t = "File missing";
+                    bp.text(pos2(b.left() + 4.0, mid), Align2::LEFT_CENTER, t, FontId::proportional(11.0), RED);
+                }
+                None => {}
+            }
+            if self.playlist.chosen == Some(i) {
+                g.rect_stroke(b, 3.0, Stroke::new(1.0, TEXT), StrokeKind::Inside);
+            }
+        }
         for (i, c) in self.project.curves.iter().enumerate() {
             let b = Rect::from_min_max(
                 pos2(x_of(c.start as f32), y_of(c.lane) + 1.0),
@@ -236,7 +319,7 @@ impl App {
             let edge = if i == self.curve.shown { TEXT } else { GREEN.gamma_multiply(0.5) };
             g.rect_stroke(b, 3.0, Stroke::new(1.0, edge), StrokeKind::Inside);
         }
-        if self.project.clips.is_empty() {
+        if self.project.clips.is_empty() && self.project.audio.is_empty() {
             g.text(
                 grid.center(),
                 Align2::CENTER_CENTER,
