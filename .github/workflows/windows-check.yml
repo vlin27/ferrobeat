@@ -1,0 +1,36 @@
+name: Windows check
+on: push
+jobs:
+  try:
+    runs-on: windows-latest
+    env: { GH_TOKEN: '${{ github.token }}' }
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup update stable && rustup default stable
+      - run: cargo build --release
+      - name: Plugins and a software graphics driver
+        shell: pwsh
+        run: |
+          gh release download v1.7 -R DISTRHO/DPF-Plugins -p '*win64*' -D dl
+          gh release download -R pal1000/mesa-dist-win -p 'mesa3d-*-release-msvc.7z' -D dl
+          Get-ChildItem dl
+          Get-ChildItem dl | ForEach-Object { 7z x -y "-odl\x" $_.FullName | Out-Null }
+          $v = "$env:CommonProgramFiles\VST3"; New-Item -ItemType Directory -Force $v | Out-Null
+          Get-ChildItem dl\x -Recurse -Filter *.vst3 | Where-Object { $_.Parent.Extension -ne '.vst3' -and $_.FullName -notmatch '\.vst3\\' } | ForEach-Object { Copy-Item $_.FullName $v -Recurse -Force }
+          Get-ChildItem $v | Select-Object -ExpandProperty Name
+          Copy-Item dl\x\x64\*.dll target\release
+      - name: Play and export the heavy song
+        shell: pwsh
+        run: |
+          $e = 'target\release\ferrobeat.exe'
+          foreach ($a in @('--bench','.check\heavy.fbeat'), @('--render','.check\heavy.fbeat','heavy.wav')) {
+            $p = Start-Process $e $a -Wait -PassThru -RedirectStandardOutput o.txt -RedirectStandardError r.txt
+            "exit $($p.ExitCode)"; Get-Content o.txt; Get-Content r.txt | Where-Object { $_ -notmatch 'assertion' } | Select-Object -First 20
+          }
+          Get-Item heavy.wav
+      - name: Use the window
+        shell: pwsh
+        run: .\.check\window.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: window, path: 'shots/*' }
