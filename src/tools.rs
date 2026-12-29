@@ -203,6 +203,7 @@ pub fn describe(p: &Project) -> Value {
             Instrument::Synth(s) => ("synth", json!(s)),
             Instrument::Drum(d) => ("drum", json!(d)),
             Instrument::Sampler(s) => ("sample", json!(s)),
+            Instrument::Plugin(p) => ("plugin", json!({"name": p.name})),
         };
         json!({"channel": i, "name": c.name, "kind": kind, "settings": settings, "volume": c.volume, "pan": c.pan, "mute": c.mute, "solo": c.solo, "insert": c.insert})
     }).collect();
@@ -216,7 +217,7 @@ pub fn describe(p: &Project) -> Value {
         .map(|c| json!({"pattern": c.pattern, "lane": c.lane, "bar": bar(c.start), "bars": bar(c.len)}))
         .collect();
     let mixer: Vec<_> = p.inserts.iter().enumerate().map(|(i, x)| {
-        json!({"insert": i, "name": x.name, "volume": x.volume, "pan": x.pan, "mute": x.mute, "solo": x.solo, "fx": x.fx})
+        json!({"insert": i, "name": x.name, "volume": x.volume, "pan": x.pan, "mute": x.mute, "solo": x.solo, "fx": x.fx, "plugins": x.plugins.iter().map(|s| &s.plugin.name).collect::<Vec<_>>()})
     }).collect();
     json!({"bpm": p.bpm, "swing": p.swing, "song_bars": bar(p.song_len()), "channels": channels, "patterns": patterns, "clips": clips, "mixer": mixer})
 }
@@ -315,6 +316,9 @@ fn run(p: &mut Project, name: &str, a: &Value) -> Result<Option<Value>, String> 
                     Instrument::Synth(x) => merge(x, &s)?,
                     Instrument::Drum(x) => merge(x, &s)?,
                     Instrument::Sampler(x) => merge(x, &s)?,
+                    Instrument::Plugin(_) => {
+                        return Err("Plugin sounds can only be changed in the plugin's own window.".into());
+                    }
                 }
             }
             ok(format!("Changed {}", c.name))

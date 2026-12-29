@@ -10,7 +10,7 @@ A pattern-based music studio for Linux and Windows, written in Rust.
 
 On Debian or Ubuntu, install the build dependencies first:
 
-    sudo apt install build-essential pkg-config libasound2-dev libxkbcommon-dev libwayland-dev
+    sudo apt install build-essential pkg-config libasound2-dev libxkbcommon-dev libwayland-dev libxcb1-dev
 
 On Linux, the file windows need `xdg-desktop-portal` or `zenity`. Most desktops include one of them.
 
@@ -31,6 +31,7 @@ Press F1 in the app for the shortcuts.
 - Playlist with 12 lanes
 - Mixer with 8 inserts and a master: drive, EQ, compressor, delay, reverb
 - Live playing and recording from the computer keyboard or a MIDI keyboard
+- VST3 instruments and effects, with their own windows
 - Undo, project files, 24-bit WAV export
 
 ## Let an AI assistant edit the song
@@ -42,9 +43,21 @@ Ferrobeat has an MCP server. Turn it on under Options, AI control. That window a
 It only listens on this computer, starts switched off every time, and each edit is one undo step. The assistant can
 edit, play and export to new WAV files. It cannot open project files or save over them.
 
+## Use VST3 plugins
+
+Install plugins in the usual folder: `C:\Program Files\Common Files\VST3` on Windows, `~/.vst3` or `/usr/lib/vst3` on
+Linux. Then use Add channel, VST3 instrument, or "+ VST3 effect" in the mixer.
+
+- Plugins must match your system: Windows plugins run on Windows, Linux plugins on Linux.
+- A plugin runs inside Ferrobeat, so one that crashes closes the app. Unsaved work is copied every minute and before
+  a plugin loads, and offered back at the next start.
+- A song can only load plugins from the standard folders, never from a path hidden in the file.
+- Plugins that delay the sound, such as look-ahead limiters, are not lined up with the other tracks yet.
+- On Wayland, plugin windows need XWayland.
+
 ## Not there yet
 
-VST3 and CLAP plugins, automation, audio clips and audio recording, MIDI file import and export, ASIO.
+VST2 and CLAP plugins, automation, audio clips and audio recording, MIDI file import and export, ASIO.
 
 ## How the code is laid out
 
@@ -53,12 +66,13 @@ VST3 and CLAP plugins, automation, audio clips and audio recording, MIDI file im
 | `src/model.rs` | The song document. Plain data, saved as JSON |
 | `src/dsp.rs` | Voices and effects |
 | `src/engine.rs` | Real-time engine: scheduling, mixing, offline render |
+| `src/plugins.rs` | Finding, loading and running VST3 plugins |
 | `src/audio.rs` | Sound card and MIDI input |
 | `src/files.rs` | Projects, WAV reading and writing |
 | `src/tools.rs` | The edits an AI assistant can make |
 | `src/mcp.rs` | The MCP server and its link to the open app |
 | `src/ui/` | The window |
 
-The one rule to keep: `Engine::process` runs on the audio thread and must never allocate, free, lock
-or touch files. The UI edits its own `Project`, compiles it into an immutable `Song`, and sends that
+The one rule to keep: `Engine::process` runs on the audio thread and must never allocate, free, wait for a
+lock or touch files. The UI edits its own `Project`, compiles it into an immutable `Song`, and sends that
 over a lock-free ring. The engine sends the old one back so the UI thread frees it.

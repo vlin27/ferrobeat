@@ -97,6 +97,8 @@ pub struct Voice {
     pos: f64,
     /// Fades a voice that was cut, so it does not click.
     kill: Option<f32>,
+    /// For plugin channels: the note as the plugin knows it, once it has been told.
+    pub note: Option<vst3_host::NoteId>,
 }
 
 impl Voice {
@@ -121,6 +123,7 @@ impl Voice {
             rng: Rng(0x1234_5678),
             pos: 0.0,
             kill: None,
+            note: None,
         }
     }
     /// `gate` is in ticks; use infinity for live notes.
@@ -143,6 +146,30 @@ impl Voice {
     }
     pub fn kill(&mut self) {
         self.kill.get_or_insert(1.0);
+    }
+
+    /// Plays this note on a plugin for the next `frames` frames instead of rendering it here.
+    pub fn drive(&mut self, p: &mut vst3_host::Plugin, frames: usize, ticks: f64) {
+        let at = self.delay.min(frames - 1);
+        self.delay = 0;
+        if self.note.is_none() {
+            let vel = (self.vel * 127.0).round().clamp(1.0, 127.0) as u8;
+            match p.note_on_at(vst3_host::midi::MidiChannel::Ch1, self.key, vel, at as i32) {
+                Ok(id) => self.note = Some(id),
+                Err(_) => {
+                    self.active = false;
+                    return;
+                }
+            }
+        }
+        let left = (self.gate / ticks).max(0.0);
+        self.gate -= (frames - at) as f64 * ticks;
+        if self.gate <= 0.0 || self.kill.is_some() {
+            if let Some(id) = self.note {
+                let _ = p.note_off_at(id, (at + left as usize).min(frames - 1) as i32);
+            }
+            self.active = false;
+        }
     }
 
     /// Adds this voice to `out`. Gains must already include the channel volume and pan.
@@ -253,6 +280,7 @@ impl Voice {
                     }
                 }
             }
+            Instrument::Plugin(_) => self.active = false,
             Instrument::Sampler(s) => {
                 let Some(smp) = sample else {
                     self.active = false;

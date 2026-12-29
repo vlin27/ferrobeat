@@ -6,6 +6,19 @@ use std::path::Path;
 
 pub const EXT: &str = "fbeat";
 
+/// A folder for things that can be made again.
+pub fn cache_dir() -> Option<std::path::PathBuf> {
+    let var = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(std::path::PathBuf::from);
+    let base = if cfg!(windows) {
+        var("LOCALAPPDATA")?
+    } else {
+        var("XDG_CACHE_HOME").or_else(|| Some(var("HOME")?.join(".cache")))?
+    };
+    let dir = base.join("ferrobeat");
+    std::fs::create_dir_all(&dir).ok()?;
+    Some(dir)
+}
+
 /// Writes beside the target first, so a crash mid-save cannot destroy the old file.
 pub fn save(project: &Project, path: &Path) -> Result<(), String> {
     let text = serde_json::to_string_pretty(project).map_err(|e| e.to_string())?;

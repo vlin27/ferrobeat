@@ -39,6 +39,9 @@ impl App {
                                     self.project.add_channel(&format!("{k:?}"), Instrument::Drum(Drum::new(k)));
                             }
                         }
+                        if ui.button("VST3 instrument...").clicked() {
+                            self.open_picker(plugins::Pick::Instrument, ui.ctx());
+                        }
                         if ui.button("WAV samples...").clicked() {
                             self.dialog(ui.ctx(), |d| {
                                 d.add_filter("WAV audio", &["wav", "WAV"]).pick_files().map(Job::Samples)
@@ -72,7 +75,11 @@ impl App {
                 self.clamp();
             }
             Some(Act::Duplicate(i)) => {
-                let c = self.project.channels[i].clone();
+                self.pull_states();
+                let mut c = self.project.channels[i].clone();
+                if let Instrument::Plugin(p) = &mut c.instrument {
+                    p.id = new_id();
+                }
                 let n = self.project.add_channel(&c.name, c.instrument.clone());
                 self.project.channels[n] = c;
                 self.channel = n;
@@ -233,7 +240,9 @@ impl App {
             ui.label("Keyboard octave");
             ui.add(DragValue::new(&mut self.octave).range(0..=8).speed(0.05));
         });
+        let mut plugin = None;
         match &mut c.instrument {
+            Instrument::Plugin(p) => plugin = Some(p.id),
             Instrument::Synth(s) => {
                 let d = Synth::default();
                 let wave = |ui: &mut Ui, label: &str, w: &mut Wave| {
@@ -328,6 +337,9 @@ impl App {
                     ui.add(Knob::new(&mut s.release, 0.001..=4.0, 0.05, "Release").log().fmt(secs));
                 });
             }
+        }
+        if let Some(id) = plugin {
+            self.plugin_panel(ui, id);
         }
         if preview {
             // On and off together would cancel out, so let the note ring for a moment.

@@ -6,6 +6,7 @@ mod engine;
 mod files;
 mod mcp;
 mod model;
+mod plugins;
 mod tools;
 mod ui;
 
@@ -22,7 +23,14 @@ fn render(project: &Path, out: &Path) -> Result<(), String> {
             _ => None,
         });
     }
-    let song = engine::Song::compile(&p, samples, 0);
+    let mut loaded = vec![];
+    let mut nodes = plugins::Nodes::new();
+    for r in p.plugins() {
+        let l = plugins::Live::load(r, 48000.0)?;
+        nodes.insert(r.id, l.node.clone());
+        loaded.push(l);
+    }
+    let song = engine::Song::compile(&p, samples, 0).with_plugins(&nodes);
     files::write_wav(out, &engine::render(song, true, 48000), 48000)
 }
 
@@ -30,6 +38,15 @@ fn main() -> eframe::Result {
     let args: Vec<PathBuf> = std::env::args_os().skip(1).map(Into::into).collect();
     if args.first().is_some_and(|a| a.as_os_str() == "--mcp") {
         mcp::run_stdio();
+        return Ok(());
+    }
+    if let [flag, path] = &args[..]
+        && flag.as_os_str() == "--scan-plugin"
+    {
+        if let Err(e) = plugins::scan_one(path) {
+            eprintln!("{e}");
+            std::process::exit(1);
+        }
         return Ok(());
     }
     if args.first().is_some_and(|a| a.as_os_str() == "--render") {
