@@ -13,6 +13,7 @@ use crate::dsp::Sample;
 use crate::engine::{self, Cmd, Shared, Song};
 use crate::files;
 use crate::mcp;
+use crate::midi;
 use crate::model::*;
 use crate::record;
 use crate::tools;
@@ -49,6 +50,8 @@ enum Job {
     Samples(Vec<PathBuf>),
     Audio(Vec<PathBuf>),
     Folder(PathBuf),
+    MidiIn(PathBuf),
+    MidiOut(PathBuf),
     Relink(usize, PathBuf),
     Export(PathBuf, bool),
     Exported(Result<PathBuf, String>),
@@ -532,6 +535,10 @@ impl App {
         }
     }
     fn open(&mut self, path: &Path) {
+        if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("mid")) {
+            self.replace(Project::empty(), None);
+            return self.import_midi(path);
+        }
         match files::load(path) {
             Ok(p) => {
                 self.replace(p, Some(path.into()));
@@ -610,6 +617,17 @@ impl App {
             Some(Job::Export(with_ext(p, "wav"), song))
         });
     }
+    fn import_midi(&mut self, p: &Path) {
+        let r = std::fs::read(p).map_err(|e| format!("Could not open: {e}"));
+        match r.and_then(|b| midi::import(&mut self.project, &b)) {
+            Ok(n) => {
+                self.project.sanitize();
+                self.set_song_mode(true);
+                self.say(format!("Added {n} channels from the MIDI file. Ctrl+Z takes them out again."));
+            }
+            Err(e) => self.fail(e),
+        }
+    }
     fn add_samples(&mut self, paths: Vec<PathBuf>) {
         for p in paths {
             if self.project.channels.len() >= MAX_CHANNELS {
@@ -641,6 +659,14 @@ impl App {
                 }
                 Job::Samples(v) => self.add_samples(v),
                 Job::Audio(v) => v.iter().for_each(|p| self.add_audio(p, None, 0)),
+                Job::MidiIn(p) => self.import_midi(&p),
+                Job::MidiOut(p) => {
+                    let r = midi::export(&self.project);
+                    match r.and_then(|b| std::fs::write(&p, b).map_err(|e| format!("Could not export: {e}"))) {
+                        Ok(()) => self.say(format!("Exported {}.", p.display())),
+                        Err(e) => self.fail(e),
+                    }
+                }
                 Job::Folder(p) => self.add_folder(p),
                 Job::Relink(ch, p) => match files::load_audio(&p) {
                     Ok(s) => {
@@ -795,9 +821,20 @@ impl App {
                     self.save_dialog(&ctx);
                 }
                 ui.separator();
+                if ui.button("Import MIDI file...").clicked() {
+                    self.dialog(&ctx, |d| {
+                        d.add_filter("MIDI file", &["mid", "midi", "MID"]).pick_file().map(Job::MidiIn)
+                    });
+                }
                 ui.add_enabled_ui(!self.exporting, |ui| {
                     if ui.button("Export song to WAV...").clicked() {
                         self.export_dialog(&ctx, true);
+                    }
+                    if ui.button("Export notes to MIDI...").clicked() {
+                        self.dialog(&ctx, |d| {
+                            let p = d.add_filter("MIDI file", &["mid"]).set_file_name("song.mid").save_file()?;
+                            Some(Job::MidiOut(with_ext(p, "mid")))
+                        });
                     }
                     if ui.button("Export pattern to WAV...").clicked() {
                         self.export_dialog(&ctx, false);
@@ -1147,6 +1184,9 @@ impl eframe::App for App {
         let dropped: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect());
         let (projects, wavs): (Vec<_>, Vec<_>) =
             dropped.into_iter().partition(|p| p.extension().is_some_and(|e| e == files::EXT));
+        let (midis, wavs): (Vec<_>, Vec<_>) =
+            wavs.into_iter().partition(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("mid")));
+        midis.iter().for_each(|p| self.import_midi(p));
         // Where the pointer is decides what a dropped file becomes.
         let playlist = self.playlist.area.filter(|_| self.editor == Editor::Playlist);
         match (playlist, ctx.input(|i| i.pointer.latest_pos())) {

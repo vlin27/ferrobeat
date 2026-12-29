@@ -1,0 +1,222 @@
+//! MIDI file import and export.
+
+use crate::engine::Song;
+use crate::model::*;
+use midly::num::{u4, u7, u15, u24, u28};
+use midly::{Format, Header, MetaMessage, MidiMessage, Smf, Timing, TrackEvent, TrackEventKind};
+use std::collections::BTreeMap;
+
+const DRUMS: u8 = 9; // channel 10, counting from 1
+
+fn drum_of(key: u8) -> DrumKind {
+    match key {
+        35 | 36 | 41 | 43 | 45 | 47 | 48 | 50 => DrumKind::Kick,
+        37 | 38 | 40 => DrumKind::Snare,
+        39 => DrumKind::Clap,
+        _ => DrumKind::Hat,
+    }
+}
+fn drum_key(k: DrumKind) -> u8 {
+    match k {
+        DrumKind::Kick => 36,
+        DrumKind::Snare => 38,
+        DrumKind::Clap => 39,
+        DrumKind::Hat => 42,
+    }
+}
+
+/// Adds a file's notes to the song: new channels, and patterns of up to 16 bars on one free lane.
+/// Returns how many channels it added.
+pub fn import(p: &mut Project, bytes: &[u8]) -> Result<usize, String> {
+    let smf = Smf::parse(bytes).map_err(|e| format!("Not a valid MIDI file: {e}"))?;
+    let Timing::Metrical(ppq) = smf.header.timing else {
+        return Err("This MIDI file counts in film frames, which is not supported.".into());
+    };
+    let scale = |t: u64| (t as f64 * PPQ as f64 / (ppq.as_int().max(1)) as f64).round().min(MAX_TICK as f64) as u32;
+    let mut bpm = None;
+    // One part for each track and MIDI channel, and for each kind of drum.
+    let mut parts: BTreeMap<(usize, u8, u8), (String, Option<DrumKind>, Vec<Note>)> = BTreeMap::new();
+    for (ti, track) in smf.tracks.iter().enumerate() {
+        let mut now = 0u64;
+        let mut title = String::new();
+        let mut held: BTreeMap<(u8, u8), Vec<(u64, u8)>> = BTreeMap::new();
+        for e in track {
+            now += e.delta.as_int() as u64;
+            match e.kind {
+                TrackEventKind::Meta(MetaMessage::TrackName(n)) => title = String::from_utf8_lossy(n).trim().into(),
+                TrackEventKind::Meta(MetaMessage::Tempo(us)) if bpm.is_none() && us.as_int() > 0 => {
+                    bpm = Some(60e6 / us.as_int() as f32);
+                }
+                TrackEventKind::Midi { channel, message } => {
+                    let ch = channel.as_int();
+                    let (key, vel) = match message {
+                        MidiMessage::NoteOn { key, vel } => (key.as_int(), vel.as_int()),
+                        MidiMessage::NoteOff { key, .. } => (key.as_int(), 0),
+                        _ => continue,
+                    };
+                    let on = held.entry((ch, key)).or_default();
+                    if vel > 0 {
+                        on.push((now, vel));
+                    } else if !on.is_empty() {
+                        let (from, vel) = on.remove(0);
+                        let kind = (ch == DRUMS).then(|| drum_of(key));
+                        let slot = kind.map_or(0, |k| k as u8 + 1);
+                        let part = parts.entry((ti, ch, slot)).or_insert_with(|| {
+                            let name = match (kind, title.is_empty()) {
+                                (Some(k), _) => format!("{k:?}"),
+                                (None, true) => format!("Track {}", ti + 1),
+                                (None, false) => title.clone(),
+                            };
+                            (name, kind, vec![])
+                        });
+                        let start = scale(from);
+                        let vel = vel as f32 / 127.0;
+                        part.2.push(match kind {
+                            Some(_) => Note { start, len: STEP, key: STEP_KEY, vel },
+                            None => Note { start, len: scale(now).saturating_sub(start).max(1), key, vel },
+                        });
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    if parts.is_empty() {
+        return Err("This MIDI file has no notes.".into());
+    }
+    if p.channels.len() + parts.len() > MAX_CHANNELS {
+        return Err(format!("That would go over the limit of {MAX_CHANNELS} channels."));
+    }
+    if let Some(b) = bpm {
+        p.bpm = b.clamp(20.0, 400.0);
+    }
+    const LONG: u32 = BAR * 16;
+    let count = parts.len();
+    let end = parts.values().flat_map(|x| &x.2).map(|n| n.start + 1).max().unwrap_or(1);
+    let lane = p.free_lane(0, end.div_ceil(BAR) * BAR);
+    let mut channels = vec![];
+    for (name, kind, notes) in parts.into_values() {
+        let ins = kind.map_or_else(|| Instrument::Synth(Synth::default()), |k| Instrument::Drum(Drum::new(k)));
+        channels.push((p.add_channel(&name, ins), notes));
+    }
+    for (i, from) in (0..end).step_by(LONG as usize).enumerate() {
+        let bars = (end - from).min(LONG).div_ceil(BAR);
+        let at = p.add_pattern();
+        let pat = &mut p.patterns[at];
+        pat.name = format!("MIDI {}", i + 1);
+        pat.steps = bars * 16;
+        for (ch, notes) in &channels {
+            let here = notes.iter().filter(|n| (from..from + LONG).contains(&n.start));
+            pat.notes[*ch] = here.map(|n| Note { start: n.start - from, ..*n }).collect();
+        }
+        if pat.notes.iter().any(|n| !n.is_empty()) {
+            p.clips.push(Clip { pattern: at, lane, start: from, len: bars * BAR });
+        } else {
+            p.remove_pattern(at);
+        }
+    }
+    Ok(count)
+}
+
+/// The notes of the whole song, one track for each channel.
+pub fn export(p: &Project) -> Result<Vec<u8>, String> {
+    let song = Song::compile(p, vec![None; p.channels.len()], 0);
+    if song.song.0.is_empty() {
+        return Err("There are no notes on the playlist to export.".into());
+    }
+    let mut smf = Smf::new(Header::new(Format::Parallel, Timing::Metrical(u15::new(PPQ as u16))));
+    let meta = |m| TrackEvent { delta: u28::new(0), kind: TrackEventKind::Meta(m) };
+    let tempo = u24::new((60e6 / p.bpm).round() as u32);
+    smf.tracks.push(vec![meta(MetaMessage::Tempo(tempo)), meta(MetaMessage::EndOfTrack)]);
+    let mut next = 0;
+    for (ci, c) in p.channels.iter().enumerate() {
+        let drum = if let Instrument::Drum(d) = &c.instrument { Some(d.kind) } else { None };
+        let channel = if drum.is_some() {
+            DRUMS
+        } else {
+            // Fifteen melodic channels to share out, skipping the one for drums.
+            let ch = [0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 15][next % 15];
+            next += 1;
+            ch
+        };
+        // Note-offs sort before note-ons at the same moment, so repeated notes stay separate.
+        let mut list = vec![];
+        for e in song.song.0.iter().filter(|e| e.channel == ci) {
+            let key = u7::new(drum.map_or(e.key, drum_key));
+            let from = e.tick.round() as u32;
+            let to = ((e.tick + e.len).round() as u32).max(from + 1);
+            let vel = u7::new((e.vel * 127.0).round().clamp(1.0, 127.0) as u8);
+            list.push((from, 1, MidiMessage::NoteOn { key, vel }));
+            list.push((to, 0, MidiMessage::NoteOff { key, vel: u7::new(64) }));
+        }
+        if list.is_empty() {
+            continue;
+        }
+        list.sort_by_key(|x| (x.0, x.1));
+        let mut track = vec![meta(MetaMessage::TrackName(c.name.as_bytes()))];
+        let mut at = 0;
+        for (t, _, message) in list {
+            let kind = TrackEventKind::Midi { channel: u4::new(channel), message };
+            track.push(TrackEvent { delta: u28::new(t - at), kind });
+            at = t;
+        }
+        track.push(meta(MetaMessage::EndOfTrack));
+        smf.tracks.push(track);
+    }
+    let mut out = vec![];
+    smf.write_std(&mut out).map_err(|e| e.to_string())?;
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_song_survives_the_trip_through_midi() {
+        let mut p = Project::demo();
+        p.swing = 0.0;
+        let file = export(&p).unwrap();
+        let mut q = Project::empty();
+        q.channels.clear();
+        q.sanitize();
+        assert_eq!(import(&mut q, &file).unwrap(), 6); // the demo never uses its snare
+        q.sanitize();
+        assert!((q.bpm - p.bpm).abs() < 0.01);
+        let events = |p: &Project| {
+            let s = Song::compile(p, vec![None; p.channels.len()], 0);
+            let mut v: Vec<_> = (s.song.0.iter())
+                .map(|e| {
+                    (
+                        e.tick as u32,
+                        p.channels[e.channel].name.clone(),
+                        e.key,
+                        e.len as u32,
+                        (e.vel * 100.0).round() as u32,
+                    )
+                })
+                .collect();
+            v.sort();
+            v
+        };
+        assert_eq!(events(&p), events(&q));
+    }
+
+    #[test]
+    fn long_files_split_and_bad_ones_are_refused() {
+        let mut p = Project::empty();
+        p.patterns[0].notes[0].push(Note { start: 0, len: STEP, key: STEP_KEY, vel: 0.8 });
+        for bar in [0, 40] {
+            p.clips.push(Clip { pattern: 0, lane: 0, start: bar * BAR, len: BAR });
+        }
+        let file = export(&p).unwrap();
+        let mut q = Project::empty();
+        import(&mut q, &file).unwrap();
+        assert_eq!(q.clips.iter().map(|c| c.start / BAR).collect::<Vec<_>>(), [0, 32]);
+        let before = q.clone();
+        for bad in [&b"nope"[..], &file[..20], &[]] {
+            assert!(import(&mut q, bad).is_err());
+        }
+        assert_eq!(q, before);
+    }
+}
