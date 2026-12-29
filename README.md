@@ -29,6 +29,7 @@ Press F1 in the app for the shortcuts.
 
 - Channel rack with step buttons, any pattern length up to 256 steps, swing
 - Two-oscillator synth, four synthesised drums, sampler
+- Tracks stay in time when a plugin delays its sound
 - Piano roll with move, resize, select, copy and paste, velocity
 - Playlist with 12 lanes
 - Mixer with 8 inserts and a master: drive, EQ, compressor, delay, reverb

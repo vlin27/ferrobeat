@@ -86,7 +86,7 @@ fn build<T: SizedSample + FromSample<f32>>(
                 if std::mem::take(&mut engine.just_started) {
                     let t = info.timestamp();
                     let ahead = t.playback.saturating_duration_since(t.callback).as_nanos() as u64;
-                    let into = i as u64 * 1024 * 1_000_000_000 / rate;
+                    let into = (i * 1024 + engine.late()) as u64 * 1_000_000_000 / rate;
                     shared.started.store(crate::record::clock(now) + ahead + into, Relaxed);
                 }
                 for (o, f) in part.chunks_mut(ch).zip(&buf) {

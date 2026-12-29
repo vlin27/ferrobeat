@@ -90,7 +90,9 @@ impl App {
             self.sent = None;
         }
         for l in self.plug.live.values_mut().flatten() {
-            l.service();
+            if l.service() {
+                self.sent = None;
+            }
             self.plug.touched |= l.take_dirty();
         }
         let now = ctx.input(|i| i.time);
