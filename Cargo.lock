@@ -1135,6 +1135,7 @@ version = "0.1.0"
 dependencies = [
  "cpal",
  "eframe",
+ "getrandom",
  "hound",
  "midir",
  "rfd",

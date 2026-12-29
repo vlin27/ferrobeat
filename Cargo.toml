@@ -8,6 +8,7 @@ description = "Pattern-based music studio for Linux and Windows"
 # PulseAudio covers PipeWire too; cpal falls back to plain ALSA when neither runs.
 cpal = { version = "0.18", features = ["pulseaudio"] }
 eframe = { version = "0.38.1", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "glow", "wayland", "x11"] }
+getrandom = "0.4.4"
 hound = "3.5.1"
 midir = "0.11.2"
 rfd = "0.18.0"
