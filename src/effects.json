@@ -108,6 +108,29 @@
         {"name": "Talks in vowels", "about": "An uneven pattern speaks a, e, i, o, u in time with the song. For basses and saw waves", "settings": {"touch.on": true, "touch.kind": "Vowel", "touch.x": 0, "touch.y": 0.35, "touch.smooth": 0.03, "pattern.1": "steps 0 0.5 0.25 1 0 0.75 0.5 0.25", "lane1.steps": 16, "links": [{"from": "Lane1", "to": "touch.x", "amount": 1}], "level": -1.0}},
         {"name": "Crumbs", "about": "Grains of the sound jump in pitch, four to the beat", "settings": {"touch.on": true, "touch.kind": "Grain", "touch.x": 0.75, "touch.y": 0.5, "touch.steps": 1, "pattern.1": "steps 0.5 0.5 1 0.5 0 0.5 0.79 0.5", "lane1.steps": 8, "lane1.smooth": 0, "links": [{"from": "Lane1", "to": "touch.y", "amount": 1}], "touch.mix": 0.8, "level": -1.3}}
       ]}
+    ]},
+    {"kind": "Stereo", "groups": [
+      {"name": "Wider", "sounds": [
+        {"name": "Wide room", "about": "Makes a narrow sound wide, without a chorus. On one speaker it stays as it was", "settings": {"spread.on": true, "spread.amount": 0.7, "spread.size": 0.014, "spread.from": 250}},
+        {"name": "Tight halo", "about": "A short, bright width around the edges. For claps, hats and voices", "settings": {"spread.on": true, "spread.character": "Aggressive", "spread.amount": 0.42, "spread.size": 0.0045, "spread.from": 1200}},
+        {"name": "Two players", "about": "One side comes a little later, as if two people played it", "settings": {"cross.right_delay": 0.017, "spread.on": true, "spread.character": "Vintage", "spread.amount": 0.35}},
+        {"name": "Open top, closed bottom", "about": "The bass stands still in the centre and the treble opens up. For a whole beat", "settings": {"wide.bands": true, "wide.low": 160, "wide.high": 2600, "wide.low_width": 0, "wide.middle_width": 1.1, "wide.high_width": 1.7, "level": 0.5}},
+        {"name": "Hidden in the walls", "about": "Phase turned against each other: large, hollow and without a place. Check it on one speaker", "settings": {"cross.left_phase": 320, "cross.right_phase": 2400}}
+      ]},
+      {"name": "Tidy up", "sounds": [
+        {"name": "Firm middle", "about": "Everything below 130 Hz goes to the centre. For a bass or a finished mix", "settings": {"wide.centre_below": 130, "level": 0.5}},
+        {"name": "Narrow street", "about": "Half as wide, to leave room for others", "settings": {"wide.width": 0.45, "wide.centre_below": 90, "level": 0.7}},
+        {"name": "One point", "about": "Both sides become one. For a kick, a bass, or to hear how a phone plays it", "settings": {"wide.width": 0, "level": 0.7}},
+        {"name": "Phone check", "about": "Narrows itself only where left and right would cancel out on one speaker", "settings": {"guard.on": true, "guard.least": 0.35, "wide.width": 1.6, "level": -1.0}},
+        {"name": "Edges first", "about": "Less centre and more sides, to make room for a voice", "settings": {"wide.middle": -7, "wide.sides": 3, "wide.centre_below": 150, "level": 6.1}}
+      ]},
+      {"name": "Moves", "sounds": [
+        {"name": "Slow orbit", "about": "Wanders from left to right and back over two bars", "settings": {"law": "Turn", "swing.on": true, "swing.steps": 32, "swing.amount": 0.75, "level": 0.5}},
+        {"name": "Table tennis", "about": "Jumps from side to side with every eighth note", "settings": {"swing.on": true, "swing.shape": "Square", "swing.steps": 4, "swing.amount": 0.85, "swing.smooth": 0.004, "level": 2.9}},
+        {"name": "Shaking light", "about": "The volume trembles six times a second. For electric pianos, guitars and strings", "settings": {"swing.on": true, "swing.to": "Volume", "swing.sync": false, "swing.rate": 6, "swing.amount": 0.6, "level": 2.7}},
+        {"name": "Breathes", "about": "Opens and closes its width once a bar", "settings": {"spread.on": true, "spread.amount": 0.5, "spread.character": "Warm", "swing.on": true, "swing.to": "Width", "swing.steps": 16, "swing.amount": 0.8, "wide.width": 1, "level": -0.3}},
+        {"name": "Opens on the hits", "about": "Every loud hit makes it wide for a moment. For drums", "settings": {"wide.width": 0.3, "spread.on": true, "spread.amount": 0, "spread.size": 0.009, "links": [{"from": "Loud", "to": "spread.amount", "amount": 0.8}, {"from": "Loud", "to": "wide.width", "amount": 0.5}], "follow.release": 0.12, "follow.floor": -28, "level": -0.4}}
+      ]}
     ]}
   ],
   "patterns": [

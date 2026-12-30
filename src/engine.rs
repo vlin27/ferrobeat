@@ -409,16 +409,18 @@ impl Scope {
     pub fn key(insert: usize, slot: u32) -> u64 {
         (insert as u64 + 1) << 32 | slot as u64
     }
-    fn put(&self, before: &[f32], after: &[[f32; 2]]) {
+    fn put(&self, before: &[f32], after: &[[f32; 2]], sides: bool) {
         let i = self.i.load(Relaxed);
         for (n, (b, a)) in before.iter().zip(after).enumerate() {
             let r = &self.ring[(i + n) % Self::LEN];
-            r[0].store(b.to_bits(), Relaxed);
-            r[1].store((a[0] + a[1]).to_bits(), Relaxed);
+            let [x, y] = if sides { *a } else { [*b, a[0] + a[1]] };
+            r[0].store(x.to_bits(), Relaxed);
+            r[1].store(y.to_bits(), Relaxed);
         }
         self.i.store((i + before.len()) % Self::LEN, Relaxed);
     }
-    /// The latest sound, oldest first: before on the left, after on the right.
+    /// The latest sound, oldest first: before on the left, after on the right. For the effect Stereo and
+    /// volume, both sides of it afterwards.
     pub fn sound(&self) -> Vec<[f32; 2]> {
         let i = self.i.load(Relaxed);
         (0..Self::LEN).map(|n| [0, 1].map(|c| f32::from_bits(self.ring[(i + n) % Self::LEN][c].load(Relaxed)))).collect()
@@ -1106,13 +1108,15 @@ impl Engine {
                     let from = if let Effect::Duck(d) = &slot.effect { d.duck_from } else { 0 };
                     let scene = Scene { rate, bpm, pos, ticks: tps, key: &self.keys[from][..n] };
                     let seen = slot.effect.kind().large() && self.shared.scope.at.load(Relaxed) == Scope::key(i, slot.id);
+                    // A picture of the sides needs both of them afterwards, instead of before and after.
+                    let sides = slot.effect.kind() == FxKind::Stereo;
                     let mut before = [0.0f32; CHUNK];
-                    if seen {
+                    if seen && !sides {
                         before.iter_mut().zip(bus.iter()).for_each(|(b, f)| *b = f[0] + f[1]);
                     }
                     state.run(bus, &slot.effect, &scene);
                     if seen {
-                        self.shared.scope.put(&before[..n], bus);
+                        self.shared.scope.put(&before[..n], bus, sides);
                     }
                 }
             }

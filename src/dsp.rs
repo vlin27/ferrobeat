@@ -13,6 +13,7 @@ pub mod distortion;
 pub mod eqfilter;
 pub mod movement;
 pub mod moves;
+pub mod stereo;
 
 pub fn db(x: f32) -> f32 {
     10f32.powf(x / 20.0)
@@ -1095,6 +1096,7 @@ pub struct FxState {
     eq_filter: Option<Box<eqfilter::Player>>,
     distortion: Option<Box<distortion::Player>>,
     movement: Option<Box<movement::Player>>,
+    stereo: Option<Box<stereo::Player>>,
     /// Something may still be sounding inside.
     used: bool,
 }
@@ -1164,6 +1166,7 @@ impl FxState {
             eq_filter: (kind == FxKind::EqFilter).then(|| Box::new(eqfilter::Player::new(rate))),
             distortion: (kind == FxKind::Distortion).then(|| Box::new(distortion::Player::new(rate))),
             movement: (kind == FxKind::Movement).then(|| Box::new(movement::Player::new(rate))),
+            stereo: (kind == FxKind::Stereo).then(|| Box::new(stereo::Player::new(rate))),
             used: false,
         }
     }
@@ -1205,6 +1208,9 @@ impl FxState {
         if let Some(p) = &mut self.movement {
             p.clear();
         }
+        if let Some(p) = &mut self.stereo {
+            p.clear();
+        }
     }
 
     pub fn run(&mut self, buf: &mut [[f32; 2]], effect: &Effect, s: &Scene) {
@@ -1217,6 +1223,7 @@ impl FxState {
             Effect::EqFilter(x) => self.eq_filter.as_mut().is_some_and(|p| p.run(buf, x, s)),
             Effect::Distortion(x) => self.distortion.as_mut().is_some_and(|p| p.run(buf, x, s)),
             Effect::Movement(x) => self.movement.as_mut().is_some_and(|p| p.run(buf, x, s)),
+            Effect::Stereo(x) => self.stereo.as_mut().is_some_and(|p| p.run(buf, x, s)),
             Effect::Comp(x) => self.comp(buf, x, s.rate),
             Effect::Shaper(x) => self.shaper(buf, x, s.rate),
             Effect::Chorus(x) => self.chorus(buf, x, s.rate),

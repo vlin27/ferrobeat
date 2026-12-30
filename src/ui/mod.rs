@@ -19,6 +19,7 @@ mod rack;
 mod sampler;
 mod shape;
 mod sound;
+mod stereo;
 mod widgets;
 
 use crate::audio::{self, Audio};

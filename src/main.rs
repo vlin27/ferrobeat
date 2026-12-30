@@ -28,6 +28,7 @@ mod record;
 mod sampling;
 mod sections;
 mod sounds;
+mod stereo;
 mod stretch;
 mod styles;
 mod tools;
