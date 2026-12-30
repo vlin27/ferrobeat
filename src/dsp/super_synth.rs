@@ -2,7 +2,7 @@
 //! rhythm gate and effects. The waves, filters and distortion run at twice the rate. Nothing here
 //! allocates after construction.
 
-use super::bass::{Beat, Curve, Halve, Held, Hit, Ladder, Wave1, arp_place, bend, colour, distort, fall, swept};
+use super::bass::{Beat, Curve, Halve, Held, Hit, Ladder, Wave1, arp_place, bend, distort, fall, soft, swept};
 use super::*;
 use crate::bass::{Character, PATTERNS, PlayMode, SILENT};
 use crate::motion::{ENVS, Env, LFOS, MAX_LINKS, SOURCES, Source};
@@ -77,6 +77,24 @@ fn jump(w: ToneWave) -> f32 {
         ToneWave::Saw => -2.0,
         ToneWave::Square => 2.0,
         _ => 0.0,
+    }
+}
+
+/// What each character makes of the tones together, before the filters. Stronger than in Bass, where a low note
+/// has to stay clean. The numbers behind them make all about equally loud.
+fn tint(c: Character, v: f32, old: &mut [f32; 2], [leak, dull]: [f32; 2]) -> f32 {
+    match c {
+        Character::Clean => v,
+        // Uneven, as valves are, which adds the octave.
+        Character::Warm => ((1.7 * v + 0.6).tanh() - 0.537_050) * 0.94,
+        // It sags towards the middle, gives way early and loses its edge.
+        Character::Vintage => {
+            old[0] += (v - old[0]) * leak;
+            old[1] += (soft((v - old[0]) * 2.2, 1.0) - old[1]) * dull;
+            old[1] * 0.82
+        }
+        // Loud parts fold back down.
+        Character::Aggressive => sine(fract(v.clamp(-3.0, 3.0) * 2.3 / TAU)) * 0.76,
     }
 }
 
@@ -693,7 +711,8 @@ struct Note {
     tones: [ToneState; TONES],
     banks: [Box<Bank>; OVERS],
     filters: [FilterState; FILTERS],
-    sag: [[f32; 2]; 2],
+    /// What the character of the tones remembers, for each filter and side.
+    old: [[[f32; 2]; 2]; 2],
     rng: Rng,
 }
 
@@ -742,7 +761,7 @@ impl Note {
             tones: Default::default(),
             banks: [Bank::new(), Bank::new()],
             filters: [FilterState::new(), FilterState::new()],
-            sag: [[0.0; 2]; 2],
+            old: [[[0.0; 2]; 2]; 2],
             rng: Note::seed(i),
         }
     }
@@ -764,7 +783,7 @@ impl Note {
             }
             self.banks.iter_mut().for_each(|b| b.fresh = true);
             self.filters.iter_mut().for_each(FilterState::clear);
-            (self.sag, self.amp, self.vibrato) = ([[0.0; 2]; 2], 0.0, 0.0);
+            (self.old, self.amp, self.vibrato) = ([[[0.0; 2]; 2]; 2], 0.0, 0.0);
             (self.volume, self.env) = Default::default();
             self.wander = [self.rng.next(), self.rng.next(), 0.0];
             self.now = [0.0; SOURCES];
@@ -897,7 +916,8 @@ impl Note {
         let sides = if wide || k.filter.iter().any(|f| f.on && f.pan != 0.0) { 2 } else { 1 };
 
         // The filters, side by side or one after the other.
-        let leak = 1.0 - (-TAU * 25.0 / rate).exp();
+        let slow = |hz: f32| 1.0 - (-TAU * hz / rate).exp();
+        let (leak, dull) = (slow(60.0), slow(3500.0));
         let wander = if s.drift > 0.0 { self.wander[1] * 0.12 * s.drift } else { 0.0 };
         for i in 0..FILTERS {
             if !on[i] {
@@ -906,8 +926,8 @@ impl Note {
             let f = &k.filter[i];
             let x = &mut bus[i];
             if s.tone_character != Character::Clean {
-                for (x, sag) in x[..sides].iter_mut().zip(&mut self.sag[i]) {
-                    x[..m].iter_mut().for_each(|v| *v = colour(s.tone_character, *v, sag, leak));
+                for (x, old) in x[..sides].iter_mut().zip(&mut self.old[i]) {
+                    x[..m].iter_mut().for_each(|v| *v = tint(s.tone_character, *v, old, [leak, dull]));
                 }
             }
             if f.on {
@@ -2224,6 +2244,37 @@ mod tests {
         s.core.motion.links.push(Link { from: Source::Lfo1, by: Source::Always, to: "osc1.level".into(), amount: 0.5 });
         let x = run(&s);
         assert!(rms(&x[2000..11000]) > 10.0 * rms(&x[13000..19000]) && x != plain);
+    }
+
+    #[test]
+    fn the_characters_are_about_as_loud_and_not_the_same() {
+        type Set = fn(&mut Core);
+        let sounds: [(&str, Set); 4] = [
+            ("saw", |c| c.knobs.filter[0].on = true),
+            ("7 saws", |c| (c.knobs.osc[0].copies, c.knobs.filter[0].on) = (7.0, true)),
+            ("sine", |c| c.knobs.osc[0].wave = ToneWave::Sine),
+            ("ringing", |c| {
+                (c.knobs.osc[0].wave, c.knobs.sound.drive) = (ToneWave::Square, 9.0);
+                (c.knobs.filter[0].on, c.knobs.filter[0].cutoff, c.knobs.filter[0].resonance) = (true, 900.0, 0.6);
+            }),
+        ];
+        for (name, set) in sounds {
+            let runs: Vec<_> = Character::ALL.iter().map(|c| {
+                let mut s = bare(set);
+                s.core.set_character(*c);
+                let x = mono(&s, &[(0.0, hit(57, 3.0))], 1.2);
+                let tops: Vec<f32> = (1..=20).map(|k| to_db(at_hz(&x[19200..], hz(57.0) * k as f64)).max(-60.0)).collect();
+                (to_db(rms(&x[19200..])), tops)
+            }).collect();
+            for (i, a) in runs.iter().enumerate() {
+                assert!((a.0 - runs[0].0).abs() < 1.6, "{name} {i}: {} {}", a.0, runs[0].0);
+                for (j, b) in runs[..i].iter().enumerate() {
+                    let far = (a.1.iter().zip(&b.1).map(|(x, y)| (x - y).powi(2)).sum::<f32>() / 20.0).sqrt();
+                    println!("{name} {i}{j}: {far:.1} dB apart, level {:.1}", a.0 - b.0);
+                    assert!(far > 1.2, "{name}: {i} and {j} are only {far} dB apart");
+                }
+            }
+        }
     }
 
     #[test]
