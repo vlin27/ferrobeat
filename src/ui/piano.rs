@@ -2,6 +2,7 @@
 
 use super::widgets::*;
 use super::*;
+use crate::notes::{self, Arp, Tool};
 use std::collections::BTreeSet;
 
 const KEYS: f32 = 56.0;
@@ -28,6 +29,14 @@ pub struct State {
     /// Channel and pattern last shown, to scroll to the notes when they change.
     shown: Option<(usize, usize)>,
     pub pending_off: Option<(usize, u8, f64)>,
+    /// What one click draws: a chord from the list, or a single note.
+    chord: Option<usize>,
+    slide: bool,
+    root: u8,
+    scale: Option<usize>,
+    stay: bool,
+    ghosts: bool,
+    seed: u32,
 }
 impl Default for State {
     fn default() -> Self {
@@ -39,12 +48,132 @@ impl Default for State {
             last_len: STEP,
             shown: None,
             pending_off: None,
+            chord: None,
+            slide: false,
+            root: 0,
+            scale: None,
+            stay: true,
+            ghosts: true,
+            seed: 1,
         }
     }
 }
 
 impl App {
+    /// The row of tools above the notes. Returns a change to make to them.
+    fn note_tools(&mut self, ui: &mut Ui) -> Option<Tool> {
+        let mut tool = None;
+        let snap = self.snap;
+        ui.horizontal(|ui| {
+            let s = &mut self.piano;
+            let what = if s.selection.is_empty() { "all notes" } else { "the selected notes" };
+            ui.menu_button("Tools", |ui| {
+                ui.label(RichText::new(format!("Change {what}")).color(DIM));
+                let mut b = |ui: &mut Ui, name: &str, key: &str, t: Tool| {
+                    if ui.add(Button::new(name).shortcut_text(key)).clicked() {
+                        tool = Some(t);
+                    }
+                };
+                b(ui, "Quantize to the grid", "Ctrl+Q", Tool::Quantize { grid: snap, strength: 1.0 });
+                b(ui, "Quantize halfway", "", Tool::Quantize { grid: snap, strength: 0.5 });
+                b(ui, "Join each note to the next", "Ctrl+L", Tool::Legato);
+                b(ui, "Reverse", "", Tool::Reverse);
+                ui.menu_button("Transpose", |ui| {
+                    b(ui, "Up a semitone", "Shift+Up", Tool::Transpose(1));
+                    b(ui, "Down a semitone", "Shift+Down", Tool::Transpose(-1));
+                    b(ui, "Up an octave", "Ctrl+Up", Tool::Transpose(12));
+                    b(ui, "Down an octave", "Ctrl+Down", Tool::Transpose(-12));
+                    if let Some(i) = s.scale {
+                        b(ui, "Into the scale", "", Tool::Fit { root: s.root, scale: notes::SCALES[i].1 });
+                    }
+                });
+                ui.menu_button("Strum chords", |ui| {
+                    for (name, by) in [("Tight", 2), ("Loose", 5), ("Slow", 12)] {
+                        b(ui, name, "", Tool::Strum(by));
+                    }
+                });
+                ui.menu_button("Humanize", |ui| {
+                    s.seed = s.seed.wrapping_add(1);
+                    for (name, time, velocity) in [("Loudness", 0, 0.12), ("A little", 1, 0.08), ("A lot", 4, 0.2)] {
+                        b(ui, name, "", Tool::Humanize { time, velocity, seed: s.seed });
+                    }
+                });
+                ui.menu_button("Arpeggiate chords", |ui| {
+                    for (name, how) in
+                        [("Up", Arp::Up), ("Down", Arp::Down), ("Up and down", Arp::UpDown), ("Random", Arp::Random)]
+                    {
+                        ui.menu_button(name, |ui| {
+                            for (name, octaves) in [("One octave", 1), ("Two octaves", 2), ("Three octaves", 3)] {
+                                b(ui, name, "", Tool::Arpeggiate { how, step: snap, octaves, gate: 0.9 });
+                            }
+                        });
+                    }
+                });
+                b(ui, "Chop at the grid", "", Tool::Chop(snap));
+                ui.menu_button("Speed", |ui| {
+                    b(ui, "Half as fast", "", Tool::Stretch(2.0));
+                    b(ui, "Twice as fast", "", Tool::Stretch(0.5));
+                });
+                ui.menu_button("Loudness", |ui| {
+                    b(ui, "Fade in", "", Tool::Ramp { from: 0.2, to: 1.0 });
+                    b(ui, "Fade out", "", Tool::Ramp { from: 1.0, to: 0.2 });
+                    b(ui, "All the same", "", Tool::Ramp { from: 0.8, to: 0.8 });
+                });
+                ui.menu_button("Make each note a chord", |ui| {
+                    for (name, c) in notes::CHORDS {
+                        b(ui, name, "", Tool::Chord(c));
+                    }
+                });
+            });
+            ui.separator();
+            let pick = |ui: &mut Ui, id: &str, none: &str, v: &mut Option<usize>, names: Vec<&str>| {
+                let now = v.map_or(none, |i| names[i]).to_string();
+                ComboBox::from_id_salt(id).width(110.0).height(340.0).selected_text(now).show_ui(ui, |ui| {
+                    ui.selectable_value(v, None, none);
+                    for (i, n) in names.iter().enumerate() {
+                        ui.selectable_value(v, Some(i), *n);
+                    }
+                });
+            };
+            ui.label("Draw");
+            pick(ui, "chord", "single notes", &mut s.chord, notes::CHORDS.iter().map(|c| c.0).collect());
+            toggle(ui, &mut s.slide, "Slide", ACCENT, "Draw slides: they bend the note that is sounding to a new key");
+            ui.separator();
+            ui.label("Scale");
+            if s.scale.is_some() {
+                ComboBox::from_id_salt("root").width(44.0).selected_text(note_name(s.root)).show_ui(ui, |ui| {
+                    for k in 0..12 {
+                        ui.selectable_value(&mut s.root, k, note_name(k));
+                    }
+                });
+            }
+            pick(ui, "scale", "none", &mut s.scale, notes::SCALES.iter().map(|c| c.0).collect());
+            if s.scale.is_some() {
+                toggle(ui, &mut s.stay, "Stay in scale", ACCENT, "Notes you draw or move land on keys of the scale");
+            }
+            ui.separator();
+            toggle(ui, &mut s.ghosts, "Ghosts", ACCENT, "Show the notes of the other channels in grey");
+        });
+        if !ui.ctx().egui_wants_keyboard_input() {
+            let (cmd, shift) = (Modifiers::COMMAND, Modifiers::SHIFT);
+            for (m, k, t) in [
+                (cmd, Key::Q, Tool::Quantize { grid: snap, strength: 1.0 }),
+                (cmd, Key::L, Tool::Legato),
+                (cmd, Key::ArrowUp, Tool::Transpose(12)),
+                (cmd, Key::ArrowDown, Tool::Transpose(-12)),
+                (shift, Key::ArrowUp, Tool::Transpose(1)),
+                (shift, Key::ArrowDown, Tool::Transpose(-1)),
+            ] {
+                if ui.input_mut(|i| i.consume_key(m, k)) {
+                    tool = Some(t);
+                }
+            }
+        }
+        tool
+    }
+
     pub fn piano(&mut self, ui: &mut Ui) {
+        let tool = self.note_tools(ui);
         let (full, r) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
         let ch = self.channel;
         if ch >= self.project.channels.len() {
@@ -93,6 +222,21 @@ impl App {
         let sel = &mut self.piano.selection;
         let mut notes = std::mem::take(&mut self.project.patterns[self.pattern].notes[ch]);
         sel.retain(|i| *i < notes.len());
+        if let Some(t) = tool
+            && !notes.is_empty()
+        {
+            let some = std::mem::take(sel);
+            let now = t.apply(&mut notes, |i| some.is_empty() || some.contains(&i));
+            if !some.is_empty() {
+                *sel = now.collect();
+            }
+        }
+        let scale = self.piano.scale.map(|i| (self.piano.root, notes::SCALES[i].1));
+        let stay = |notes: &mut [Note]| {
+            if let Some((root, scale)) = scale.filter(|_| self.piano.stay) {
+                notes.copy_from_slice(&Tool::Fit { root, scale }.run(notes));
+            }
+        };
         let hit = |notes: &[Note], p: Pos2| {
             notes.iter().rposition(|n| {
                 let x0 = x_of(n.start as f32);
@@ -110,9 +254,21 @@ impl App {
                 } else {
                     let i = hit(&notes, p).unwrap_or_else(|| {
                         let start = ((tick_at(p.x) / snap as f32).floor() * snap as f32).max(0.0) as u32;
-                        notes.push(Note::new(start, self.piano.last_len, key_at(p.y) as u8, 0.8));
+                        let mut n = [Note::new(start, self.piano.last_len, key_at(p.y) as u8, 0.8)];
+                        n[0].slide = self.piano.slide;
+                        stay(&mut n);
+                        let base = notes.len();
                         sel.clear();
-                        notes.len() - 1
+                        match self.piano.chord {
+                            Some(c) => {
+                                let mut c = Tool::Chord(notes::CHORDS[c].1).run(&n);
+                                stay(&mut c);
+                                notes.extend(c);
+                                sel.extend(base..notes.len());
+                            }
+                            None => notes.extend(n),
+                        }
+                        base
                     });
                     if !sel.contains(&i) {
                         sel.clear();
@@ -154,6 +310,9 @@ impl App {
                     for (i, o) in orig.iter() {
                         notes[*i].start = (o.start as i64 + dt) as u32;
                         notes[*i].key = (o.key as i32 + dk) as u8;
+                        if dk != 0 {
+                            stay(&mut notes[*i..=*i]);
+                        }
                     }
                     let k = notes[orig[0].0].key;
                     let k = if orig.len() == 1 { k } else { *s };
@@ -285,11 +444,12 @@ impl App {
         let keys = key_at(grid.bottom())..=key_at(grid.top());
         for k in keys.clone() {
             let row = Rect::from_min_size(pos2(grid.left(), y_of(k)), vec2(grid.width(), ROW));
-            g.rect_filled(
-                row,
-                0.0,
-                if black(k) { Color32::from_rgb(33, 37, 43) } else { Color32::from_rgb(41, 46, 53) },
-            );
+            let dark = scale.map_or(black(k), |(root, s)| !notes::in_scale(k as u8, root, s));
+            let mut c = if dark { Color32::from_rgb(33, 37, 43) } else { Color32::from_rgb(41, 46, 53) };
+            if scale.is_some_and(|s| s.0 as i32 == k % 12) {
+                c = c.lerp_to_gamma(ACCENT, 0.16);
+            }
+            g.rect_filled(row, 0.0, c);
             if k % 12 == 0 {
                 g.hline(grid.x_range(), row.bottom(), Stroke::new(1.0, LINE_BAR));
             }
@@ -301,6 +461,17 @@ impl App {
         g.rect_filled(Rect::from_min_max(pos2(end, grid.top()), grid.max), 0.0, Color32::from_black_alpha(110));
         let vp = ui.painter_at(vel);
         vp.rect_filled(vel, 0.0, Color32::from_rgb(33, 37, 43));
+        if self.piano.ghosts {
+            // Drums all sit on one key and say nothing about harmony, so they stay out.
+            let others = self.project.patterns[self.pattern].notes.iter().zip(&self.project.channels).enumerate();
+            for (_, (v, _)) in others.filter(|(i, (_, c))| *i != ch && !matches!(c.instrument, Instrument::Drum(_))) {
+                for n in v {
+                    let x = x_of(n.start as f32)..=x_of((n.start + n.len) as f32).max(x_of(n.start as f32) + 3.0);
+                    let b = Rect::from_x_y_ranges(x, y_of(n.key as i32) + 3.0..=y_of(n.key as i32) + ROW - 3.0);
+                    g.rect_filled(b, 2.0, Color32::from_white_alpha(28));
+                }
+            }
+        }
         for (i, n) in notes.iter().enumerate() {
             let y = y_of(n.key as i32);
             let x0 = x_of(n.start as f32);
@@ -314,8 +485,14 @@ impl App {
             } else {
                 BG.lerp_to_gamma(color, 0.4 + 0.6 * n.vel)
             };
-            g.rect_filled(b, 2.0, fill);
-            if b.width() > 26.0 {
+            if n.slide {
+                // A wedge, since it bends another note instead of sounding.
+                let at = [b.left_bottom(), b.right_top(), b.right_bottom()];
+                g.add(Shape::convex_polygon(at.to_vec(), fill, Stroke::new(1.0, Color32::WHITE)));
+            } else {
+                g.rect_filled(b, 2.0, fill);
+            }
+            if b.width() > 26.0 && !n.slide {
                 g.with_clip_rect(b).text(
                     b.left_center() + vec2(3.0, 0.0),
                     Align2::LEFT_CENTER,

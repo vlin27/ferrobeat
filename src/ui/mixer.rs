@@ -95,41 +95,25 @@ impl App {
         let owner = Owner::Insert(insert);
         ui.horizontal_top(|ui| {
             ui.vertical(|ui| {
-                ui.set_width(150.0);
-                ui.spacing_mut().item_spacing.y = 0.0;
-                let title = format!("Effects on {}", self.project.inserts[insert].name);
+                ui.set_width(282.0);
+                let title = format!("Effects on {}, in this order", self.project.inserts[insert].name);
                 ui.add(Label::new(RichText::new(title).strong()).truncate());
-                ui.add_space(2.0);
                 let f = &mut self.project.inserts[insert].fx;
-                let last = f.order.len() - 1;
+                let order = f.order.clone();
                 let mut swap = None;
-                for (n, k) in f.order.clone().into_iter().enumerate() {
-                    ui.horizontal(|ui| {
-                        ui.set_height(15.5);
-                        ui.spacing_mut().item_spacing.x = 2.0;
-                        ui.spacing_mut().interact_size.y = 14.0;
-                        ui.spacing_mut().button_padding.y = 0.0;
-                        let on = f.on(k);
-                        let (r, dot) = ui.allocate_exact_size(vec2(16.0, 15.0), Sense::click());
-                        ui.painter().circle_filled(r.center(), 4.5, if *on { GREEN } else { BG });
-                        ui.painter().circle_stroke(r.center(), 4.5, Stroke::new(1.0, LINE_BAR));
-                        if dot.on_hover_text("On or off").clicked() {
-                            *on = !*on;
-                            self.fx_shown = k;
-                        }
-                        let text = RichText::new(k.label()).size(12.0).color(if *on { TEXT } else { DIM });
-                        if ui.add_sized([84.0, 15.0], Button::selectable(self.fx_shown == k, text)).clicked() {
-                            self.fx_shown = k;
-                        }
-                        let small = |t: &str| Button::new(RichText::new(t).size(9.0)).frame(false);
-                        if ui.add_enabled(n > 0, small("⏶")).on_hover_text("Run earlier").clicked() {
-                            swap = Some((n - 1, n));
-                        }
-                        if ui.add_enabled(n < last, small("⏷")).on_hover_text("Run later").clicked() {
-                            swap = Some((n, n + 1));
-                        }
-                    });
-                }
+                ui.horizontal_top(|ui| {
+                    for (c, half) in order.chunks(order.len().div_ceil(2)).enumerate() {
+                        ui.vertical(|ui| {
+                            ui.spacing_mut().item_spacing.y = 3.0;
+                            for (r, k) in half.iter().enumerate() {
+                                let n = c * order.len().div_ceil(2) + r;
+                                if let Some(m) = effect_row(ui, f, *k, &mut self.fx_shown, n, order.len()) {
+                                    swap = Some((n, m));
+                                }
+                            }
+                        });
+                    }
+                });
                 if let Some((a, b)) = swap {
                     f.order.swap(a, b);
                 }
@@ -209,6 +193,43 @@ impl App {
             }
         }
     }
+}
+
+/// One line of the effect list. Returns the place it should move to.
+fn effect_row(ui: &mut Ui, f: &mut Fx, k: FxKind, shown: &mut FxKind, n: usize, len: usize) -> Option<usize> {
+    let mut to = None;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 1.0;
+        let on = f.on(k);
+        let (r, dot) = ui.allocate_exact_size(vec2(18.0, 22.0), Sense::click());
+        ui.painter().circle(r.center(), 5.0, if *on { GREEN } else { BG }, Stroke::new(1.0, LINE_BAR));
+        if dot.on_hover_text("On or off").clicked() {
+            *on = !*on;
+            *shown = k;
+        }
+        let text = RichText::new(k.label()).size(12.0).color(if *on { TEXT } else { DIM });
+        if ui.add_sized([84.0, 22.0], Button::selectable(*shown == k, text)).clicked() {
+            *shown = k;
+        }
+        for (up, tip) in [(true, "Run earlier"), (false, "Run later")] {
+            let can = if up { n > 0 } else { n + 1 < len };
+            let (r, a) = ui.allocate_exact_size(vec2(13.0, 22.0), Sense::click());
+            let c = if !can {
+                LINE
+            } else if a.hovered() {
+                ACCENT
+            } else {
+                DIM
+            };
+            let (m, y) = (r.center(), if up { -3.0 } else { 3.0 });
+            let tri = vec![m + vec2(0.0, y), m + vec2(4.0, -y), m + vec2(-4.0, -y)];
+            ui.painter().add(Shape::convex_polygon(tri, c, Stroke::NONE));
+            if a.on_hover_text(tip).clicked() && can {
+                to = Some(if up { n - 1 } else { n + 1 });
+            }
+        }
+    });
+    to
 }
 
 fn effect(ui: &mut Ui, owner: Owner, k: FxKind, f: &mut Fx, names: &[String]) {
