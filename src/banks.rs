@@ -131,7 +131,9 @@ impl Font {
         let general = if all.first().is_some_and(|z| !z.contains_key(&names)) { all.remove(0) } else { Zone::new() };
         all.retain(|z| z.contains_key(&names));
         for z in &mut all {
-            general.iter().for_each(|(k, v)| drop(z.entry(*k).or_insert(*v)));
+            for (k, v) in &general {
+                z.entry(*k).or_insert(*v);
+            }
         }
         all
     }

@@ -37,7 +37,7 @@ impl Preset {
                 **new = kept;
             }
             // A way to play a recording also suits the one of the simple sampler.
-            (Instrument::Sampler(old), Instrument::SuperSampler(new)) if new.recs.is_empty() => {
+            (Instrument::Sampler(old), Instrument::SuperSampler(new)) if !old.path.is_empty() && new.recs.iter().all(|r| r.set.stand_in) => {
                 let mut kept = SuperSampler::from_old(&old);
                 kept.replace(new);
                 **new = kept;
@@ -765,7 +765,7 @@ mod tests {
         s.put_on(&mut p.channels[0]);
         p.patterns[0].notes[0] = vec![Note::new(0, BAR, key, 0.8)];
         p.sanitize();
-        let r = engine::render_part(engine::Song::compile(&p, vec![None], 0), false, 48000, None, true);
+        let r = engine::render_part(engine::Song::compile(&p, vec![None], 0).with_recs(crate::dsp::super_sampler::load_all(&p).unwrap()), false, 48000, None, true);
         (p, r)
     }
 
@@ -777,7 +777,8 @@ mod tests {
         }
         let check = |s: &Preset| {
             // Measured instruments are judged where the real one plays.
-            let key = s.instrument.range().map_or(48, |(lo, hi)| (lo + hi) / 2);
+            let middle = if matches!(s.instrument, Instrument::SuperSampler(_)) { STEP_KEY } else { 48 };
+            let key = s.instrument.range().map_or(middle, |(lo, hi)| (lo + hi) / 2);
             let (_, r) = hear(s, key);
             let top = r.master.iter().flatten().fold(0f32, |a, v| a.max(v.abs()));
             assert!(r.master.iter().flatten().all(|v| v.is_finite()), "{}", s.name);

@@ -106,6 +106,34 @@ impl Rec {
     }
 }
 
+/// The recordings of every channel of a song, for playing it without a window.
+pub fn load_all(p: &Project) -> Result<Vec<Vec<Option<Arc<Rec>>>>, String> {
+    let mut known = std::collections::HashMap::<&str, Arc<Rec>>::new();
+    let mut all = vec![];
+    for c in &p.channels {
+        let mut own = vec![];
+        if let Instrument::SuperSampler(s) = &c.instrument {
+            for r in &s.recs {
+                let path = r.set.path.as_str();
+                if !path.is_empty() && !known.contains_key(path) {
+                    known.insert(path, Arc::new(Rec::new(Arc::new(crate::files::load_audio(std::path::Path::new(path))?))));
+                }
+                own.push(known.get(path).cloned());
+            }
+        }
+        all.push(own);
+    }
+    Ok(all)
+}
+
+/// The same recording played faster, and so higher, or slower.
+pub fn at_speed(x: &Sample, speed: f64) -> Sample {
+    let r = Rec::new(Arc::new(Sample { rate: x.rate, frames: x.frames.clone() }));
+    let eye = Eye::new(&r, speed, Read::Fine);
+    let n = (x.frames.len() as f64 / speed).round() as usize;
+    Sample { rate: x.rate, frames: (0..n).map(|i| eye.read(i as f64 * speed)).collect() }
+}
+
 /// How a recording is read at some speed.
 #[derive(Clone, Copy)]
 struct Eye<'a> {

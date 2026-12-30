@@ -286,7 +286,8 @@ impl App {
             });
             ui.menu_button("Sampler", |ui| {
                 if ui.button("Empty sampler").on_hover_text("To record or load a sound into").clicked() {
-                    self.new_track("Sampler", Instrument::Sampler(Sampler::default()));
+                    self.new_track("Sampler", Instrument::SuperSampler(Box::default()));
+                    self.editor = Editor::Sampler;
                 }
                 self.grab_song_menu(ui);
             });

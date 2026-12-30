@@ -303,6 +303,7 @@ impl App {
             } else {
                 self.bass(ui);
                 self.super_synth(ui);
+                self.super_sampler(ui);
             }
             self.test_sound(ui, preview);
             return;

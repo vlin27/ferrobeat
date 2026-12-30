@@ -69,6 +69,7 @@ settings!(
     /// One recording, and where on the keys it is.
     RecSettings {
         on: bool = true, "Whether it plays at all";
+        stand_in: bool = false, "Only there until a recording of the person's own is loaded, which takes its place";
         path: String = String::new(), "The sound file: WAV, FLAC, MP3 or OGG. A sound made by Ferrobeat is written ferrobeat:Name, see made_recordings in get_sounds";
         name: String = String::new(), "What it is called";
         reverse: bool = false, "Play it backwards";
@@ -679,9 +680,33 @@ impl SuperSampler {
             Some(_) => self.motion.put(name, v),
         }
     }
-    /// Another sound on top of this one, which keeps what is to stay. Ready-made sounds that have no recording
-    /// are ways to play the ones that are there.
+    /// Plays a recording the way another was played: everything but what and where it is.
+    pub fn play_like(r: &mut Recording, way: &RecSettings) {
+        let what = ["path", "name", "stand_in", "root", "low", "high", "bpm", "level"];
+        for (k, v) in changed(way, &RecSettings::default()).as_object().into_iter().flatten().filter(|x| !what.contains(&x.0.as_str())) {
+            match (r.set.knob(k), v.as_f64()) {
+                (Some((x, _)), Some(new)) => *x = new as f32,
+                _ => drop(within(&mut r.set, k, k, v)),
+            }
+        }
+    }
+    /// Another sound on top of this one, which keeps what is to stay. Sounds that have no recording, or only one
+    /// that stands in for the person's, are ways to play those that are there.
     pub fn replace(&mut self, new: &SuperSampler) {
+        if let [r] = &new.recs[..]
+            && r.set.stand_in
+            && !self.recs.is_empty()
+            && !self.keep.contains(&Part::Recordings)
+        {
+            let mut way = new.clone();
+            way.recs.clear();
+            // Another stand-in may suit this way better.
+            if self.recs.iter().all(|r| r.set.stand_in) {
+                self.recs = new.recs.clone();
+            }
+            self.recs.iter_mut().for_each(|x| Self::play_like(x, &r.set));
+            return self.replace(&way);
+        }
         let old = std::mem::replace(self, new.clone());
         let stays = |p| old.keep.contains(&p);
         if new.recs.is_empty() || stays(Part::Recordings) {

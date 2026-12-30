@@ -26,6 +26,8 @@ pub struct State {
     pub take: Option<(usize, record::Take)>,
     /// What of the song to sample: from which bar, and how many.
     bars: (u32, u32),
+    /// A SoundFont to pick a sound from: for which channel, the file and its sounds.
+    pub bank: Option<(usize, PathBuf, Vec<(u16, u16, String)>)>,
 }
 impl Default for State {
     fn default() -> Self {
@@ -37,6 +39,7 @@ impl Default for State {
             sensitivity: 0.5,
             take: None,
             bars: (1, 4),
+            bank: None,
         }
     }
 }
@@ -51,6 +54,7 @@ enum Ask {
     Level,
     Key,
     Fit,
+    Upgrade,
 }
 
 impl App {
@@ -61,6 +65,7 @@ impl App {
                 ScrollArea::vertical().id_salt("large bass").auto_shrink([false, false]).show(ui, |ui| {
                     self.bass(ui);
                     self.super_synth(ui);
+                    self.super_sampler(ui);
                 });
                 return;
             }
@@ -141,6 +146,10 @@ impl App {
                         }
                     });
                 });
+                let tip = "Turns it into the large Sampler, which can also stretch, scatter, scratch and hold many recordings. It sounds nearly the same";
+                if ui.button("More...").on_hover_text(tip).clicked() {
+                    ask = Some(Ask::Upgrade);
+                }
                 match smp {
                     Some(Err(e)) => ui.colored_label(RED, e),
                     _ if s.path.is_empty() => ui.label(RichText::new("Choose a file or record one").color(DIM)),
@@ -247,6 +256,13 @@ impl App {
                 });
             }
             Ask::Record => return self.sampler_record(),
+            Ask::Upgrade => {
+                let i = &mut self.project.channels[ch].instrument;
+                if let Instrument::Sampler(s) = i {
+                    *i = Instrument::SuperSampler(Box::new(crate::super_sampler::SuperSampler::from_old(s)));
+                }
+                return self.say("This is the large Sampler now. Ctrl+Z goes back.");
+            }
             _ => {}
         }
         let Instrument::Sampler(s) = &self.project.channels[ch].instrument else { return };
@@ -287,12 +303,12 @@ impl App {
                 let own = s.file_bpm;
                 self.say(format!("Its own tempo looks like {own:.1} BPM. Correct it if that is wrong."));
             }
-            Ask::File | Ask::Record => {}
+            Ask::File | Ask::Record | Ask::Upgrade => {}
         }
     }
 
     /// Starts recording into the selected sampler, or ends it and puts the recording there.
-    fn sampler_record(&mut self) {
+    pub fn sampler_record(&mut self) {
         let Some((ch, mut t)) = self.sampler.take.take() else {
             if self.take.is_some() {
                 return self.fail("Stop the other recording first.");
@@ -329,6 +345,12 @@ impl App {
                             loop_from: 0.0,
                             file_bpm: 0.0,
                             ..old.clone()
+                        }
+                    }
+                    Some(Instrument::SuperSampler(old)) => {
+                        let added = crate::recordings::add(old, &[t.path.clone()], None, STEP_KEY);
+                        if let (Ok(_), Some(r)) = (added, old.recs.last_mut()) {
+                            (r.set.start, r.set.end) = (s.start, s.end);
                         }
                     }
                     _ => self.new_track("Recording", Instrument::Sampler(s)),

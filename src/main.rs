@@ -6,6 +6,7 @@ mod banks;
 mod bass;
 mod basses;
 mod dsp;
+mod editing;
 mod engine;
 mod files;
 mod flac;
@@ -22,6 +23,7 @@ mod overtones;
 mod plugins;
 mod presets;
 mod record;
+mod recordings;
 mod roll;
 mod sampling;
 mod sections;
@@ -37,29 +39,14 @@ mod tracks;
 mod ui;
 
 use eframe::egui;
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 /// Loads a song with everything it uses. The plugins must outlive the song.
 fn ready(project: &Path) -> Result<(engine::Song, Vec<plugins::Live>), String> {
     let p = files::load(project)?;
     let mut samples = vec![];
-    let mut recs = vec![];
-    let mut known = HashMap::<&str, Arc<dsp::super_sampler::Rec>>::new();
+    let recs = dsp::super_sampler::load_all(&p)?;
     for c in &p.channels {
-        let mut own = vec![];
-        if let model::Instrument::SuperSampler(s) = &c.instrument {
-            for r in &s.recs {
-                let path = r.set.path.as_str();
-                if !path.is_empty() && !known.contains_key(path) {
-                    let x = files::load_audio(Path::new(path))?;
-                    known.insert(path, Arc::new(dsp::super_sampler::Rec::new(Arc::new(x))));
-                }
-                own.push(known.get(path).cloned());
-            }
-        }
-        recs.push(own);
         samples.push(match &c.instrument {
             model::Instrument::Sampler(s) if !s.path.is_empty() => {
                 let x = files::load_audio(Path::new(&s.path))?;

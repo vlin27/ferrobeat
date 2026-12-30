@@ -1,6 +1,7 @@
 mod ai;
 mod bass;
 mod shared;
+mod super_sampler;
 mod super_synth;
 mod browser;
 mod curve;
@@ -68,6 +69,8 @@ enum Job {
     MidiIn(PathBuf),
     MidiOut(PathBuf),
     Relink(usize, PathBuf),
+    /// Recordings for a Sampler, how to spread them, and whether those that are there go.
+    Recordings(usize, Vec<PathBuf>, Option<crate::recordings::Spread>, bool),
     /// A recording or picture for a set of overtones: channel, layer and which set.
     Frames(usize, usize, usize, PathBuf, bool),
     Export(PathBuf, bool, bool),
@@ -916,7 +919,18 @@ impl App {
             Err(e) => self.fail(e),
         }
     }
-    fn add_samples(&mut self, paths: Vec<PathBuf>) {
+    fn add_samples(&mut self, mut paths: Vec<PathBuf>) {
+        // Sets of recordings need the large Sampler.
+        let sets: Vec<PathBuf> = paths.extract_if(.., |p| crate::banks::is_font(p) || crate::banks::is_sfz(p)).collect();
+        for p in sets {
+            let name = p.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+            let before = self.project.channels.len();
+            self.new_track(&name, Instrument::SuperSampler(Box::default()));
+            if self.project.channels.len() > before {
+                self.editor = Editor::Sampler;
+                self.take_recordings(self.channel, vec![p], None, false);
+            }
+        }
         for p in paths {
             if self.project.channels.len() >= MAX_CHANNELS {
                 self.fail(format!("The limit is {MAX_CHANNELS} channels."));
@@ -959,6 +973,7 @@ impl App {
                 Job::Heard(b, all) => self.heard(b, all),
                 Job::Grabbed(g, made, reply) => self.grabbed(g, made, reply),
                 Job::Frames(ch, layer, over, p, picture) => self.take_frames(ch, layer, over, &p, picture),
+                Job::Recordings(ch, v, how, replace) => self.take_recordings(ch, v, how, replace),
                 Job::Relink(ch, p) => match files::load_audio(&p) {
                     Ok(s) => {
                         let path = p.to_string_lossy().into_owned();
@@ -1546,6 +1561,13 @@ impl eframe::App for App {
         let playlist = self.playlist.area;
         match (playlist, ctx.input(|i| i.pointer.latest_pos())) {
             (Some(r), Some(p)) if r.contains(p) => wavs.iter().for_each(|w| self.add_audio(w, None, 0)),
+            // Into the Sampler that is open.
+            _ if !wavs.is_empty()
+                && self.editor == Editor::Sampler
+                && matches!(self.project.channels.get(self.channel).map(|c| &c.instrument), Some(Instrument::SuperSampler(_))) =>
+            {
+                self.take_recordings(self.channel, wavs, None, false);
+            }
             _ => self.add_samples(wavs),
         }
         if let Some(p) = projects.into_iter().next() {
