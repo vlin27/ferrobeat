@@ -89,7 +89,7 @@ pub fn list() -> Value {
         tool("get_pattern", "All notes of one pattern, by channel.", json!({"pattern": int}), &["pattern"]),
         tool(
             "listen",
-            "Renders part of the song and measures it, since you cannot hear it: peak, loudness, energy per frequency band, stereo width, the level of every channel and insert, loudness bar by bar, the strongest notes, and warnings. Does not play aloud.",
+            "Renders part of the song and measures it, since you cannot hear it: peak, loudness, energy per frequency band, stereo width, the level of every channel and insert, loudness bar by bar, the strongest notes apart from drums, and warnings. Does not play aloud.",
             json!({"bar": {"type": "number", "minimum": 0, "description": "Start. Default 0"},
                 "bars": {"type": "number", "description": "How many bars. Default the rest of the song, 64 at most"},
                 "pattern": {"type": "integer", "minimum": 0, "description": "Measure this pattern alone instead of the song"},

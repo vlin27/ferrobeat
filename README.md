@@ -2,7 +2,7 @@
 
 A pattern-based music studio for Linux and Windows, written in Rust.
 
-![The demo song playing](docs/screenshot.png)
+![A synthwave beat made through the AI tools, playing](docs/screenshot.png)
 
 ## Run it
 

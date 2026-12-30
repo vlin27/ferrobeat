@@ -268,8 +268,21 @@ pub fn report(p: &Project, r: &Rendered, rate: u32, bars: &[usize], from: u32) -
         })
         .collect();
     const N: [&str; 12] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
-    let strong: Vec<_> =
-        notes(&spec, hz).into_iter().filter(|n| n.1 > 0.12).take(8).map(|(k, s)| json!([N[k], s])).collect();
+    // Drums ring at pitches that say nothing about the key.
+    let mut tuned = vec![[0.0f32; 2]; x.len()];
+    for (v, _) in
+        (r.taps.channels.iter().zip(&p.channels)).filter(|(_, c)| !matches!(c.instrument, Instrument::Drum(_)))
+    {
+        for (o, f) in tuned.iter_mut().zip(v) {
+            (o[0], o[1]) = (o[0] + f[0], o[1] + f[1]);
+        }
+    }
+    let strong: Vec<_> = notes(&spectrum(&tuned), hz)
+        .into_iter()
+        .filter(|n| n.1 > 0.12)
+        .take(8)
+        .map(|(k, s)| json!([N[k], s]))
+        .collect();
     json!({
         "seconds": (x.len() as f64 / rate as f64 * 100.0).round() / 100.0,
         "loudness_lufs": whole,
