@@ -162,7 +162,12 @@ fn write_flac(path: &Path, frames: &[[f32; 2]], rate: u32) -> Result<(), String>
         .map_err(|e| format!("Could not export: {e}"))?;
     let mut sink = flacenc::bitsink::ByteSink::new();
     stream.write(&mut sink).map_err(|_| "Could not export: the file could not be put together.")?;
-    std::fs::write(path, sink.as_slice()).map_err(|e| format!("Could not export: {e}"))
+    let mut bytes = sink.as_slice().to_vec();
+    // The header must give the size of the full blocks. The encoder counts the short last one as
+    // well, and then some players find no sound in the file.
+    let size = (config.block_size as u16).to_be_bytes();
+    bytes[8..12].copy_from_slice(&[size[0], size[1], size[0], size[1]]);
+    std::fs::write(path, bytes).map_err(|e| format!("Could not export: {e}"))
 }
 
 /// Writes the song, and with `tracks` each mixer insert beside it, as "name - 3 Bass.wav".
@@ -231,5 +236,18 @@ mod tests {
         assert_eq!(s.rate, 48000.0);
         assert!((s.frames[0][0] - 0.5).abs() < 1e-5 && (s.frames[1][1] + 1.0).abs() < 1e-5);
         std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn flac_comes_back_as_it_was() {
+        let x: Vec<[f32; 2]> =
+            (0..30_000).map(|i| [(i as f32 * 0.05).sin() * 0.5, (i as f32 * 0.31).sin() * 0.9]).collect();
+        let dir = std::env::temp_dir();
+        let p = dir.join(format!("fb-{}.flac", std::process::id()));
+        write_audio(&p, &x, 48000).unwrap();
+        let s = load_audio(&p).unwrap();
+        std::fs::remove_file(&p).unwrap();
+        assert_eq!((s.rate, s.frames.len()), (48000.0, x.len()));
+        assert!(s.frames.iter().zip(&x).all(|(a, b)| (a[0] - b[0]).abs() < 1e-6 && (a[1] - b[1]).abs() < 1e-6));
     }
 }

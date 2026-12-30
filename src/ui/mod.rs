@@ -83,6 +83,8 @@ pub struct App {
     settings_saved: files::Settings,
     /// A recording in progress, and the tick it starts at once playback runs.
     take: Option<(record::Take, Option<f64>)>,
+    /// The microphone, when it plays through the mixer.
+    monitor: Option<record::Monitor>,
     inputs: Vec<String>,
     devices: Vec<String>,
 
@@ -153,6 +155,7 @@ impl App {
             settings: files::Settings::load(),
             settings_saved: files::Settings::load(),
             take: None,
+            monitor: None,
             inputs: vec![],
             devices: vec![],
             channel: 4,
@@ -210,6 +213,7 @@ impl App {
 
     fn connect(&mut self) {
         self.playing = false;
+        let listening = self.monitor.take().is_some();
         self.audio = Err(String::new()); // closes the old device before opening the next
         let song = self.compile(false);
         self.audio = audio::open(&self.settings.output, self.settings.buffer, song, self.shared.clone());
@@ -219,6 +223,16 @@ impl App {
         self.send(Cmd::Metronome(self.metronome));
         if let Err(e) = &self.audio {
             self.status = (format!("No sound: {e}"), true);
+        } else if listening {
+            self.start_monitor();
+        }
+    }
+    /// Plays the microphone through the mixer.
+    fn start_monitor(&mut self) {
+        let Ok(a) = &self.audio else { return };
+        match record::Monitor::start(&self.settings.input, a.remote.mic.clone(), self.shared.clone()) {
+            Ok(m) => self.monitor = Some(m),
+            Err(e) => self.fail(e),
         }
     }
 
@@ -1038,6 +1052,18 @@ impl App {
             if toggle(ui, &mut mic, "Mic", RED, "Record a microphone or instrument onto the playlist").clicked() {
                 if mic { self.begin_take() } else { self.set_playing(false) }
             }
+            let mut on = self.monitor.is_some();
+            let tip = "Hear the microphone through the selected mixer insert and its effects. Use headphones, or it will howl.";
+            if toggle(ui, &mut on, "Listen", ACCENT, tip).clicked() {
+                self.monitor = None;
+                if on {
+                    self.start_monitor();
+                    let to = self.project.inserts[self.insert].name.clone();
+                    if self.monitor.is_some() {
+                        self.say(format!("The microphone plays through {to}. Select another insert to move it."));
+                    }
+                }
+            }
             if toggle(ui, &mut self.metronome, "Click", ACCENT, "Metronome").clicked() {
                 self.send(Cmd::Metronome(self.metronome));
             }
@@ -1186,12 +1212,16 @@ impl App {
                 ui.end_row();
                 ui.label("Input");
                 let name = |s: &str| if s.is_empty() { "System default".to_string() } else { s.to_string() };
+                let old = self.settings.input.clone();
                 ComboBox::from_id_salt("in").width(280.0).selected_text(name(&self.settings.input)).show_ui(ui, |ui| {
                     ui.selectable_value(&mut self.settings.input, String::new(), "System default");
                     for d in &self.inputs {
                         ui.selectable_value(&mut self.settings.input, d.clone(), d);
                     }
                 });
+                if self.settings.input != old && self.monitor.take().is_some() {
+                    self.start_monitor();
+                }
                 ui.end_row();
                 ui.label("Buffer");
                 let name = |b: Option<u32>| b.map_or("Automatic".into(), |b| format!("{b} samples"));
@@ -1306,6 +1336,11 @@ impl eframe::App for App {
         self.jobs(ctx);
         self.take_recording();
         self.watch_take();
+        self.shared.mic_insert.store(self.insert, Relaxed);
+        if self.monitor.as_ref().is_some_and(|m| m.gone.load(Relaxed)) {
+            self.monitor = None;
+            self.fail("The microphone went away.");
+        }
         if self.settings != self.settings_saved {
             self.settings_saved = self.settings.clone();
             if let Err(e) = self.settings.save() {

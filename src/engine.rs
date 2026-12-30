@@ -7,8 +7,8 @@ use crate::dsp::*;
 use crate::model::*;
 use crate::plugins::{Moment, Node, Nodes};
 use rtrb::{Consumer, Producer, RingBuffer};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering::Relaxed};
+use std::sync::{Arc, Mutex};
 
 const CHUNK: usize = crate::plugins::BLOCK;
 const VOICES: usize = 512;
@@ -331,6 +331,9 @@ pub struct Shared {
     pub midi_channel: AtomicUsize,
     /// When the first sound after the last Play reaches the speakers, on the clock of `record::clock`.
     pub started: AtomicU64,
+    /// The sample rate of an input to play through the mixer, or zero, and the insert it goes to.
+    pub mic_rate: AtomicU32,
+    pub mic_insert: AtomicUsize,
 }
 impl Default for Shared {
     fn default() -> Self {
@@ -342,6 +345,8 @@ impl Default for Shared {
             voices: Default::default(),
             midi_channel: Default::default(),
             started: Default::default(),
+            mic_rate: Default::default(),
+            mic_insert: Default::default(),
         }
     }
 }
@@ -364,6 +369,57 @@ pub struct Remote {
     pub cmds: Producer<Cmd>,
     pub trash: Consumer<Box<Song>>,
     pub recorded: Consumer<Recorded>,
+    pub mic: Arc<Mutex<Producer<[f32; 2]>>>,
+}
+
+/// Sound from an input on its way to the mixer. The input runs on a clock of its own.
+struct Mic {
+    rx: Consumer<[f32; 2]>,
+    on: bool,
+    /// How far between the last two frames, and those frames.
+    part: f64,
+    two: [[f32; 2]; 2],
+    /// How many frames are waiting, on average.
+    fill: f32,
+}
+impl Mic {
+    /// Enough to bridge the time between two deliveries of a usual sound card.
+    const WAITING: usize = 1024;
+
+    fn add(&mut self, out: &mut [[f32; 2]], ratio: f64) {
+        let mut have = self.rx.slots();
+        if have > Self::WAITING * 4 {
+            // It got far behind, so skip to what is being played now.
+            for _ in 0..have - Self::WAITING {
+                let _ = self.rx.pop();
+            }
+            have = Self::WAITING;
+            self.fill = have as f32;
+        }
+        if !self.on {
+            self.on = have >= Self::WAITING;
+            self.fill = have as f32;
+        }
+        if !self.on {
+            return;
+        }
+        self.fill += (have as f32 - self.fill) * 0.002;
+        let drift = (self.fill as f64 / Self::WAITING as f64 - 0.75).clamp(-1.0, 1.0) * 0.002;
+        for o in out {
+            self.part += ratio * (1.0 + drift);
+            while self.part >= 1.0 {
+                let Ok(v) = self.rx.pop() else {
+                    self.on = false;
+                    return;
+                };
+                self.two = [self.two[1], v];
+                self.part -= 1.0;
+            }
+            for s in 0..2 {
+                o[s] += self.two[0][s] + (self.two[1][s] - self.two[0][s]) * self.part as f32;
+            }
+        }
+    }
 }
 
 /// Sound by channel, and by insert after its fader.
@@ -380,6 +436,7 @@ pub struct Engine {
     midi: Consumer<Cmd>,
     trash: Producer<Box<Song>>,
     recorded: Producer<Recorded>,
+    mic: Mic,
     shared: Arc<Shared>,
     voices: Vec<Voice>,
     /// Ticks per frame, as of the last chunk.
@@ -466,6 +523,7 @@ impl Engine {
         let (midi, midi_rx) = RingBuffer::new(256);
         let (trash_tx, trash) = RingBuffer::new(256);
         let (rec_tx, recorded) = RingBuffer::new(1024);
+        let (mic_tx, mic_rx) = RingBuffer::new(1 << 14);
         // Start with the faders where they are, so the first note is not faded in.
         let mut ch_gain = vec![[0.0; 2]; MAX_CHANNELS];
         let mut in_gain = [[0.0; 2]; INSERTS];
@@ -487,6 +545,7 @@ impl Engine {
             midi: midi_rx,
             trash: trash_tx,
             recorded: rec_tx,
+            mic: Mic { rx: mic_rx, on: false, part: 0.0, two: [[0.0; 2]; 2], fill: 0.0 },
             shared,
             voices: (0..VOICES).map(|_| Voice::ready()).collect(),
             tick_frames: 0.004,
@@ -523,7 +582,7 @@ impl Engine {
             preview: None,
             preview_pos: 0.0,
         };
-        (e, Remote { cmds, trash, recorded }, midi)
+        (e, Remote { cmds, trash, recorded, mic: Arc::new(Mutex::new(mic_tx)) }, midi)
     }
 
     pub fn late(&self) -> usize {
@@ -795,6 +854,13 @@ impl Engine {
         // So far the mixer inputs hold only audio clips.
         for ((b, l), w) in self.buses.iter_mut().zip(&mut self.clip_lines).zip(&song.graph.clips) {
             l.run(&mut b[..n], *w);
+        }
+        let mic = self.shared.mic_rate.load(Relaxed);
+        if mic > 0 {
+            let to = self.shared.mic_insert.load(Relaxed).min(INSERTS - 1);
+            self.mic.add(&mut self.buses[to][..n], mic as f64 / rate as f64);
+        } else {
+            self.mic.on = false;
         }
         // Most channels have few voices, so count first and stop looking once all are found.
         let mut sounding = [0usize; MAX_CHANNELS];
@@ -1339,5 +1405,131 @@ mod tests {
         p.inserts.truncate(2);
         p.sanitize();
         render(song(&p), true, 22050);
+    }
+
+    #[test]
+    fn the_microphone_plays_through_an_insert() {
+        let mut p = Project::empty();
+        p.inserts[3].volume = 1.0;
+        let (mut e, r, _m) = Engine::new(48000.0, song(&p), Arc::default());
+        e.shared.mic_rate.store(44100, Relaxed);
+        e.shared.mic_insert.store(3, Relaxed);
+        let (mut heard, mut fed) = (vec![], 0.0f64);
+        let mut b = vec![[0.0; 2]; 512];
+        // The microphone's clock runs a little fast, as another device's would.
+        let step = std::f64::consts::TAU * 440.0 / 44100.0;
+        for i in 0..2000 {
+            let due = ((i + 1) as f64 * 512.0 * 44120.0 / 48000.0) as usize;
+            let mut to = r.mic.lock().unwrap();
+            while (fed as usize) < due {
+                let v = (fed * step).sin() as f32 * 0.3;
+                to.push([v; 2]).unwrap();
+                fed += 1.0;
+            }
+            drop(to);
+            b.fill([0.0; 2]);
+            e.process(&mut b);
+            heard.extend(b.iter().map(|f| f[0]));
+        }
+        let tail = &heard[48000..];
+        let turns = tail.windows(2).filter(|w| w[0] <= 0.0 && w[1] > 0.0).count() as f32;
+        let secs = tail.len() as f32 / 48000.0;
+        assert!((turns / secs - 440.0).abs() < 1.5, "{}", turns / secs);
+        let jump = tail.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0, f32::max);
+        assert!(jump < 0.02, "a click: {jump}");
+    }
+
+    /// Notes for one synth channel, rendered.
+    fn synth(notes: Vec<Note>, change: impl FnOnce(&mut Project)) -> Vec<[f32; 2]> {
+        let mut p = Project::empty();
+        p.channels.truncate(1);
+        p.patterns[0].notes.truncate(1);
+        let sine =
+            Synth { wave_a: Wave::Sine, mix: 0.0, attack: 0.002, release: 0.01, sustain: 1.0, ..Synth::default() };
+        p.channels[0].instrument = Instrument::Synth(Synth { cutoff: 18000.0, env_amount: 0.0, ..sine });
+        p.patterns[0].notes[0] = notes;
+        change(&mut p);
+        p.sanitize();
+        render(song(&p), false, 48000)
+    }
+    fn pitch(b: &[[f32; 2]]) -> f32 {
+        let n = b.windows(2).filter(|w| w[0][0] <= 0.0 && w[1][0] > 0.0).count();
+        n as f32 * 48000.0 / b.len() as f32
+    }
+
+    #[test]
+    fn slides_bend_the_note_that_sounds() {
+        let slide = Note { slide: true, ..Note::new(PPQ, PPQ, 69, 0.8) };
+        let b = synth(vec![Note::new(0, PPQ * 4, 57, 0.8), slide], |_| {});
+        let beat = 24000;
+        assert!((pitch(&b[2000..beat - 500]) - 220.0).abs() < 5.0);
+        let mid = pitch(&b[beat + beat / 3..beat + beat * 2 / 3]);
+        assert!((260.0..380.0).contains(&mid), "{mid}");
+        assert!((pitch(&b[beat * 2 + 500..beat * 4 - 1000]) - 440.0).abs() < 5.0);
+        // A slide with nothing to bend is silent.
+        let b = synth(vec![slide], |_| {});
+        assert!(b.iter().all(|f| f[0].abs() < 1e-4));
+    }
+
+    #[test]
+    fn mono_channels_and_cut_groups_silence_each_other() {
+        let two = || vec![Note::new(0, PPQ * 4, 57, 0.8), Note::new(PPQ, PPQ, 69, 0.8)];
+        let b = synth(two(), |p| p.channels[0].mono = true);
+        assert!((pitch(&b[26000..46000]) - 440.0).abs() < 5.0, "{}", pitch(&b[26000..46000]));
+        assert!(b[50000..].iter().all(|f| f[0].abs() < 1e-3), "the first note must not come back");
+        let b = synth(vec![Note::new(0, PPQ * 4, 57, 0.8)], |p| {
+            let i = p.add_channel("Hat", Instrument::Drum(Drum::new(DrumKind::Hat)));
+            p.channels[0].cut = 1;
+            p.channels[i].cut = 1;
+            p.channels[i].volume = 0.0;
+            p.patterns[0].notes[i] = vec![Note::new(PPQ, STEP, 60, 0.8)];
+        });
+        assert!(b[20000][0].abs() + b[20050][0].abs() > 0.01);
+        assert!(b[25000..].iter().all(|f| f[0].abs() < 1e-3));
+    }
+
+    #[test]
+    fn groups_sends_and_ducking() {
+        let note = || vec![Note::new(0, PPQ * 4, 57, 0.8)];
+        let level = |b: &[[f32; 2]]| (b.iter().map(|f| f[0] * f[0]).sum::<f32>() / b.len() as f32).sqrt();
+        let at = |b: &[[f32; 2]]| level(&b[10000..40000]);
+        let plain = at(&synth(note(), |_| {}));
+        let grouped = at(&synth(note(), |p| {
+            p.inserts[1].output = 5;
+            p.inserts[5].volume = 0.4; // a quarter of the gain at 0.8
+        }));
+        let sent = at(&synth(note(), |p| {
+            p.inserts[1].sends.push(Feed { to: 5, amount: 1.0 });
+            p.inserts[5].volume = 1.0;
+        }));
+        assert!((grouped / plain - 0.16).abs() < 0.02, "{}", grouped / plain);
+        assert!((sent / plain - 2.0).abs() < 0.1, "{}", sent / plain);
+        let kick = |p: &mut Project, on: bool| {
+            let i = p.add_channel("Kick", Instrument::Drum(Drum::new(DrumKind::Kick)));
+            p.channels[i].insert = 2;
+            p.inserts[2].volume = 0.0;
+            p.patterns[0].notes[i] = vec![Note::new(PPQ, STEP, 60, 1.0)];
+            let fx = &mut p.inserts[1].fx;
+            (fx.duck_on, fx.duck_from, fx.duck) = (on, 2, 1.0);
+        };
+        let b = synth(note(), |p| kick(p, true));
+        let ducked = level(&b[24500..26000]) / level(&b[10000..20000]);
+        assert!(ducked < 0.4, "{ducked}");
+        assert!((level(&b[80000..90000]) / level(&b[10000..20000]) - 1.0).abs() < 0.1);
+    }
+
+    #[test]
+    fn separate_tracks_add_up_to_the_song() {
+        let mut p = Project::demo();
+        p.inserts[0].volume = 0.3; // well below where the limiter starts
+        let r = render_part(song(&p), false, 48000, None, true);
+        assert!(r.master.iter().any(|f| f[0].abs() > 0.01));
+        for i in (0..r.master.len()).step_by(97) {
+            let sum: f32 = r.taps.inserts[1..].iter().map(|t| t[i][0]).sum();
+            let whole = r.master[i][0];
+            // The master fader comes after them.
+            let gain = pan_gain(p.inserts[0].volume, 0.0)[0];
+            assert!((sum * gain - whole).abs() < 1e-3, "{i}: {sum} {whole}");
+        }
     }
 }
