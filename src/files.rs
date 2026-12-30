@@ -42,7 +42,13 @@ pub fn is_audio(p: &Path) -> bool {
 }
 
 pub fn load_audio(path: &Path) -> Result<Sample, String> {
+    if let Some(p) = path.to_str().filter(|p| p.starts_with(crate::made::HEAD)) {
+        return crate::made::load(p);
+    }
     let name = path.file_name().unwrap_or_default().to_string_lossy();
+    if let Some((file, left, right)) = path.to_str().and_then(crate::banks::in_font) {
+        return crate::banks::font_sound(file, left, right).map_err(|e| format!("Could not read {name}: {e}"));
+    }
     let r = if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("wav")) { load_wav(path) } else { decode(path) };
     r.map_err(|e| format!("Could not read {name}: {e}"))
 }

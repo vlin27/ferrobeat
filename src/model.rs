@@ -5,6 +5,7 @@ pub use crate::bass::Bass;
 pub use crate::drums::Drums;
 pub use crate::sounds::*;
 pub use crate::strings_keys::StringsKeys;
+pub use crate::super_sampler::SuperSampler;
 pub use crate::super_synth::SuperSynth;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::sync::Arc;
@@ -16,7 +17,7 @@ pub const INSERTS: usize = 33; // 0 is the master
 pub const LANES: usize = 24;
 pub const STEP_KEY: u8 = 60;
 pub const MAX_CHANNELS: usize = 128;
-pub const FORMAT_VERSION: u32 = 13;
+pub const FORMAT_VERSION: u32 = 14;
 pub const MAX_TICK: u32 = BAR * 2000;
 
 /// A plugin's own settings, as the plugin wrote them. Shared, so copies of a project stay cheap.
@@ -70,6 +71,7 @@ pub enum Instrument {
     Bass(Box<Bass>),
     SuperSynth(Box<SuperSynth>),
     StringsKeys(Box<StringsKeys>),
+    SuperSampler(Box<SuperSampler>),
     Drums(Box<Drums>),
     Fm(Fm),
     Pluck(Pluck),
@@ -95,12 +97,13 @@ impl Instrument {
             Instrument::Drums(d) => f(&mut d.fx),
             Instrument::StringsKeys(s) => f(&mut s.fx),
             Instrument::SuperSynth(s) => s.chains(f),
+            Instrument::SuperSampler(s) => f(&mut s.fx),
             _ => {}
         }
     }
     /// Plays its notes itself, with effects and pages of its own.
     pub fn is_large(&self) -> bool {
-        matches!(self, Instrument::Bass(_) | Instrument::SuperSynth(_) | Instrument::Drums(_) | Instrument::StringsKeys(_))
+        matches!(self, Instrument::Bass(_) | Instrument::SuperSynth(_) | Instrument::Drums(_) | Instrument::StringsKeys(_) | Instrument::SuperSampler(_))
     }
     /// The sound file of every sample of every pad, `LAYERS` for each pad, empty where there is none.
     pub fn pad_files(&self) -> impl Iterator<Item = &str> {
@@ -682,6 +685,7 @@ impl Project {
                 Instrument::Bass(s) => s.tame(),
                 Instrument::SuperSynth(s) => s.tame(),
                 Instrument::StringsKeys(s) => s.tame(),
+                Instrument::SuperSampler(s) => s.tame(),
                 Instrument::Drums(s) => s.tame(),
                 Instrument::Fm(s) => s.tame(),
                 Instrument::Pluck(s) => s.tame(),

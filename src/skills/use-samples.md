@@ -18,4 +18,19 @@ Good first uses:
 - A chopped choir or voice for drill, garage and future bass: resample one held note, slice it into 4 parts, play it as a rhythm.
 - A reversed swell before a drop: resample a chord, set `reverse`, end it on the first beat.
 
+## The large Sampler
+
+Kind "sample" plays one recording simply. Kind "super_sampler" does much more. `upgrade_sampler` turns the first into the second and keeps its sound.
+
+- Load: `load_recording` takes sound files, a SoundFont (.sf2) or an SFZ instrument (sets of recordings), and spreads them over the keys. For a SoundFont with several sounds it first lists them: call it again with `patch` and `bank`. Without files, take one that Ferrobeat makes, from the list made_recordings in get_sounds, such as "ferrobeat:Cellar break".
+- `play` says what the keys do: "Whole" (the recording at the pitch of the key), "Slices" (a piece on each key), "Grains" (a cloud of tiny pieces) or "Scratch" (like a record under a hand).
+- Slices: `slice_sample` with `rec` cuts, and with `order` also writes the notes. Turn one piece with names such as `rec1.slice3.tune`.
+- Time: `rec1.time` "Stretch" with `rec1.bpm` keeps a loop on the song's tempo. If the playing speeds up and slows down, `time_recording` finds every beat first.
+- Freeze a moment into a pad: `play` "Grains", `grain.speed` 0, `grain.place` where, `grain.size` near 0.2, `attack` near 0.5.
+- Slow a phrase down without changing its pitch: `play` "Grains", `grain.speed` near 0.2.
+- Dusty old sampler: `character` "Vintage", `rate` near 26000, `bits` 12.
+- Several takes of one sound: load them with `spread` "Turns", so that repeated notes differ, or "Touch", from soft to hard.
+- Clean or cut the recording itself with `edit_recording`. It writes a new file and never touches the old one.
+- The presets under "Sampler: ways to play yours" keep the person's recording and only change how it is played.
+
 Use only recordings the person owns or may use. You cannot record from a microphone. That is left to the person.

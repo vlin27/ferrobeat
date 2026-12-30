@@ -8,6 +8,7 @@ use std::sync::Arc;
 mod acoustic;
 pub mod bass;
 pub mod strings_keys;
+pub mod super_sampler;
 pub mod super_synth;
 pub mod drums;
 #[cfg(test)]
@@ -376,7 +377,7 @@ impl Voice {
             match play.ins {
                 Instrument::Synth(s) => self.synth(part, s, key, play),
                 // Has a player of its own, see `bass`.
-                Instrument::Bass(_) | Instrument::SuperSynth(_) | Instrument::Drums(_) | Instrument::StringsKeys(_) => self.active = false,
+                Instrument::Bass(_) | Instrument::SuperSynth(_) | Instrument::Drums(_) | Instrument::StringsKeys(_) | Instrument::SuperSampler(_) => self.active = false,
                 Instrument::Fm(s) => self.fm(part, s, key, play),
                 Instrument::Pluck(s) => self.pluck(part, s, key, play),
                 Instrument::Drum(s) => self.drum(part, s, key, play),

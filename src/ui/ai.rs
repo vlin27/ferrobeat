@@ -491,7 +491,7 @@ impl App {
                     if deep < 12 && !p.is_symlink() {
                         dirs.push((p, deep + 1));
                     }
-                } else if files::is_audio(&p) {
+                } else if files::is_audio(&p) || crate::banks::is_font(&p) || crate::banks::is_sfz(&p) {
                     let text = p.to_string_lossy().to_lowercase();
                     if want.iter().all(|w| text.contains(w)) {
                         out.push(p);

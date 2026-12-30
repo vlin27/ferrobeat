@@ -29,6 +29,16 @@ impl Plan {
         let at = (0..(secs / GRID) as usize + 2).map(|i| i as f64 * GRID / (slower * faster)).collect();
         Some(Plan { at, secs, faster, reverse: false })
     }
+    /// The whole of a sound, so many times as long and so many semitones higher. None if that changes nothing.
+    pub fn even(sound: &Sample, times: f64, semitones: f32) -> Option<Plan> {
+        let faster = 2f64.powf(semitones as f64 / 12.0);
+        if faster == 1.0 && times == 1.0 || sound.frames.is_empty() {
+            return None;
+        }
+        let secs = sound.frames.len() as f64 / sound.rate as f64 * times * faster;
+        let at = (0..(secs / GRID) as usize + 2).map(|i| i as f64 * GRID / (times * faster)).collect();
+        Some(Plan { at, secs, faster, reverse: false })
+    }
     pub fn new(c: &AudioClip, tempo: &Tempo) -> Plan {
         let begin = tempo.secs(c.start as f64);
         let faster = 2f64.powf(c.pitch as f64 / 12.0);
@@ -285,13 +295,11 @@ pub enum Cuts {
     At(Vec<f32>),
 }
 
-impl Project {
-    /// Cuts the part of a channel's sample between its start and end. Returns how many slices it has.
-    pub fn slice(&mut self, channel: usize, sound: &Sample, cuts: Cuts) -> usize {
-        let Some(Instrument::Sampler(s)) = self.channels.get_mut(channel).map(|c| &mut c.instrument) else { return 0 };
+impl Cuts {
+    /// The moments, in seconds, between two others.
+    pub fn find(self, sound: &Sample, from: f32, to: f32) -> Vec<f32> {
         let secs = sound.frames.len() as f32 / sound.rate;
-        let (from, to) = (s.start * secs, s.end * secs);
-        let mut v = match cuts {
+        let mut v = match self {
             Cuts::Parts(n) => (0..n).map(|i| from + (to - from) * i as f32 / n as f32).collect(),
             Cuts::Every(gap) => {
                 let gap = gap.max(SHORTEST);
@@ -317,7 +325,17 @@ impl Project {
             }
         };
         v.truncate(MAX_SLICES);
-        s.slices = v;
+        v
+    }
+}
+
+impl Project {
+    /// Cuts the part of a channel's sample between its start and end. Returns how many slices it has.
+    pub fn slice(&mut self, channel: usize, sound: &Sample, cuts: Cuts) -> usize {
+        let Some(Instrument::Sampler(s)) = self.channels.get_mut(channel).map(|c| &mut c.instrument) else { return 0 };
+        let secs = sound.frames.len() as f32 / sound.rate;
+        let (from, to) = (s.start * secs, s.end * secs);
+        s.slices = cuts.find(sound, from, to);
         s.pads.clear();
         (s.root, s.one_shot, s.looped) = (STEP_KEY, true, false);
         s.slices.len()

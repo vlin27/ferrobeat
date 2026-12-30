@@ -37,6 +37,17 @@ impl Preset {
                 kept.replace(new);
                 **new = kept;
             }
+            (Instrument::SuperSampler(old), Instrument::SuperSampler(new)) => {
+                let mut kept = *old;
+                kept.replace(new);
+                **new = kept;
+            }
+            // A way to play a recording also suits the one of the simple sampler.
+            (Instrument::Sampler(old), Instrument::SuperSampler(new)) if !old.path.is_empty() && new.recs.iter().all(|r| r.set.stand_in) => {
+                let mut kept = SuperSampler::from_old(&old);
+                kept.replace(new);
+                **new = kept;
+            }
             _ => {}
         }
         (c.mono, c.glide) = (self.mono, self.glide);
@@ -91,6 +102,7 @@ pub fn all() -> &'static [Preset] {
         v.extend(crate::basses::sounds());
         v.extend(crate::super_synths::sounds());
         v.extend(crate::strings_keys_presets::sounds());
+        v.extend(crate::super_samplers::sounds());
         v.extend(crate::drumkits::sounds());
         v.extend(synthetic());
         v
@@ -761,7 +773,7 @@ mod tests {
         s.put_on(&mut p.channels[0]);
         p.patterns[0].notes[0] = vec![Note::new(0, BAR, key, 0.8)];
         p.sanitize();
-        let r = engine::render_part(engine::Song::compile(&p, vec![None], 0), false, 48000, None, true);
+        let r = engine::render_part(engine::Song::compile(&p, vec![None], 0).with_recs(crate::dsp::super_sampler::load_all(&p).unwrap()), false, 48000, None, true);
         (p, r)
     }
 
@@ -776,6 +788,7 @@ mod tests {
             let key = match &s.instrument {
                 // Not every kit fills every pad.
                 Instrument::Drums(d) => d.pads.iter().find(|p| p.sounds()).unwrap().key,
+                Instrument::SuperSampler(_) => STEP_KEY,
                 i => i.range().map_or(48, |(lo, hi)| (lo + hi) / 2),
             };
             let (_, r) = hear(s, key);

@@ -5,6 +5,7 @@
 use crate::auto::{self, Curve, Target, Tempo};
 use crate::dsp::bass::{Beat, Hit, Player};
 use crate::dsp::strings_keys::StringsPlayer;
+use crate::dsp::super_sampler::{Rec, SamplerPlayer};
 use crate::dsp::super_synth::SuperPlayer;
 use crate::dsp::drums::{self, Out};
 use crate::dsp::*;
@@ -37,6 +38,8 @@ pub struct Event {
 pub struct Song {
     pub project: Project,
     pub samples: Vec<Option<Arc<Sample>>>,
+    /// The recordings of each channel that is a Sampler.
+    recs: Vec<Vec<Option<Arc<Rec>>>>,
     /// The samples of each channel that plays Drums, pad by pad, `LAYERS` for each. Empty for all others.
     pub layers: Vec<Vec<Option<Arc<Sample>>>>,
     pub pattern: (Vec<Event>, f64),
@@ -62,6 +65,7 @@ struct Own {
     player: Option<Box<Player>>,
     synth: Option<Box<SuperPlayer>>,
     strings: Option<Box<StringsPlayer>>,
+    sampler: Option<Box<SamplerPlayer>>,
     kit: Option<Box<drums::Player>>,
     /// The inserts that single pads of a kit go to, each with a line that keeps it in time.
     outs: Vec<Out>,
@@ -313,6 +317,7 @@ impl Song {
         Song {
             layers: vec![vec![]; samples.len()],
             samples,
+            recs: vec![],
             autos,
             audio: vec![None; project.audio.len()],
             tempo: [Tempo::flat(project.bpm), Tempo::new(&project)],
@@ -331,6 +336,12 @@ impl Song {
     pub fn with_audio(mut self, list: Vec<Option<Arc<Sample>>>) -> Song {
         self.audio = list;
         self.audio.resize(self.project.audio.len(), None);
+        self
+    }
+
+    /// Gives each Sampler its recordings, in the order it lists them.
+    pub fn with_recs(mut self, list: Vec<Vec<Option<Arc<Rec>>>>) -> Song {
+        self.recs = list;
         self
     }
 
@@ -358,6 +369,7 @@ impl Song {
             },
             Instrument::SuperSynth(s) => Own { synth: Some(Box::new(SuperPlayer::new(s, rate))), ..Own::default() },
             Instrument::StringsKeys(s) => Own { strings: Some(Box::new(StringsPlayer::new(s, rate))), ..Own::default() },
+            Instrument::SuperSampler(s) => Own { sampler: Some(Box::new(SamplerPlayer::new(s, rate))), ..Own::default() },
             Instrument::Drums(d) => {
                 let mut to: Vec<usize> = d.pads.iter().flat_map(|p| [p.output, p.send_to]).flatten().collect();
                 to.sort_unstable();
@@ -800,6 +812,13 @@ impl Engine {
             }
             return;
         }
+        if let Instrument::SuperSampler(_) = &c.instrument {
+            if let Some(p) = self.own.get_mut(ev.channel).and_then(|o| o.sampler.as_mut()) {
+                self.born += !ev.slide as u64;
+                p.play(Hit { key: ev.key, vel: ev.vel, gate: ev.len, slide: ev.slide, feel: ev.feel }, delay);
+            }
+            return;
+        }
         if let Instrument::Drums(d) = &c.instrument {
             if let Some(p) = self.own.get_mut(ev.channel).and_then(|o| o.kit.as_mut()) {
                 p.play(Hit { key: ev.key, vel: ev.vel, gate: ev.len, slide: ev.slide, feel: ev.feel }, delay, d, self.rate);
@@ -856,11 +875,15 @@ impl Engine {
         self.voices.iter_mut().for_each(Voice::release);
         self.players().for_each(Player::let_go_all);
         self.synths().for_each(SuperPlayer::let_go_all);
+        self.samplers().for_each(SamplerPlayer::let_go_all);
         self.kits().for_each(drums::Player::let_go_all);
         self.strings().for_each(StringsPlayer::let_go_all);
     }
     fn strings(&mut self) -> impl Iterator<Item = &mut StringsPlayer> {
         self.own.iter_mut().filter_map(|o| o.strings.as_deref_mut())
+    }
+    fn samplers(&mut self) -> impl Iterator<Item = &mut SamplerPlayer> {
+        self.own.iter_mut().filter_map(|o| o.sampler.as_deref_mut())
     }
     fn synths(&mut self) -> impl Iterator<Item = &mut SuperPlayer> {
         self.own.iter_mut().filter_map(|o| o.synth.as_deref_mut())
@@ -901,6 +924,9 @@ impl Engine {
                         n.go_on(o);
                     }
                     if let (Some(n), Some(o)) = (&mut n.strings, &mut o.strings) {
+                        n.go_on(o);
+                    }
+                    if let (Some(n), Some(o)) = (&mut n.sampler, &mut o.sampler) {
                         n.go_on(o);
                     }
                     if n.kit.is_some() && o.kit.is_some() {
@@ -993,6 +1019,9 @@ impl Engine {
                 if let Some(p) = self.own.get_mut(channel).and_then(|o| o.strings.as_mut()) {
                     p.let_go(key);
                 }
+                if let Some(p) = self.own.get_mut(channel).and_then(|o| o.sampler.as_mut()) {
+                    p.let_go(key);
+                }
                 if let Some(p) = self.own.get_mut(channel).and_then(|o| o.kit.as_mut()) {
                     p.let_go(key);
                 }
@@ -1004,6 +1033,7 @@ impl Engine {
                 self.players().for_each(Player::silence);
                 self.synths().for_each(SuperPlayer::silence);
                 self.strings().for_each(StringsPlayer::silence);
+                self.samplers().for_each(SamplerPlayer::silence);
                 self.kits().for_each(drums::Player::silence);
                 self.own.iter_mut().flat_map(|o| &mut o.fx).for_each(FxState::clear);
                 self.fx.iter_mut().flatten().for_each(FxState::clear);
@@ -1035,6 +1065,7 @@ impl Engine {
         s.playing.store(self.playing, Relaxed);
         let playing = self.own.iter().filter(|o| o.player.as_ref().is_some_and(|p| p.sounding)).count();
         let more: usize = self.own.iter().filter_map(|o| o.synth.as_ref()).map(|p| p.sounding()).sum();
+        let more = more + self.own.iter().filter_map(|o| o.sampler.as_ref()).map(|p| p.sounding()).sum::<usize>();
         let hits: usize = self.own.iter().filter_map(|o| o.kit.as_ref()).map(|k| k.sounding()).sum();
         let more = more + self.own.iter().filter_map(|o| o.strings.as_ref()).map(|p| p.sounding()).sum::<usize>();
         s.voices.store(self.voices.iter().filter(|v| v.active).count() + playing + more + hits, Relaxed);
@@ -1227,6 +1258,14 @@ impl Engine {
                 let pos = self.playing.then_some(self.at);
                 let scene = Scene { rate, bpm, pos, ticks: tps, key: &[] };
                 player.render(&mut tmp[..n], s, &Beat { rate, ticks: tps, pitch: c.pitch }, &scene);
+                any |= player.busy();
+            } else if let Instrument::SuperSampler(s) = &c.instrument {
+                let Some(player) = self.own.get_mut(ci).and_then(|o| o.sampler.as_mut()) else { continue };
+                any = player.busy();
+                let pos = self.playing.then_some(self.at);
+                let scene = Scene { rate, bpm, pos, ticks: tps, key: &[] };
+                let recs = song.recs.get(ci).map_or(&[][..], |v| v);
+                player.render(&mut tmp[..n], s, recs, &Beat { rate, ticks: tps, pitch: c.pitch }, &scene);
                 any |= player.busy();
             } else if let Instrument::Drums(d) = &c.instrument {
                 let Some(own) = self.own.get_mut(ci) else { continue };
@@ -1549,7 +1588,7 @@ mod tests {
     use super::*;
 
     fn song(p: &Project) -> Song {
-        Song::compile(p, vec![None; p.channels.len()], 0)
+        Song::compile(p, vec![None; p.channels.len()], 0).with_recs(crate::dsp::super_sampler::load_all(p).unwrap())
     }
     fn one_kick(step: u32) -> Project {
         let mut p = Project::empty();
@@ -2363,23 +2402,19 @@ mod tests {
             }
             e
         };
-        for (i, name) in ["Bass: held low", "Synth: leads", "Drum kits in one", "Played: guitars"].iter().enumerate() {
+        for (i, name) in ["Bass: held low", "Synth: leads", "Drum kits in one", "Played: guitars", "Sampler: pads and textures"].iter().enumerate() {
             let preset = crate::presets::all().iter().find(|q| q.group == *name).unwrap_or_else(|| panic!("{name}"));
             let mut c = Project::empty().channels[0].clone();
             (c.name, c.insert) = (name.to_string(), i + 1);
             preset.put_on(&mut c);
             c.instrument.chains(|fx| *fx = large.iter().enumerate().map(|(n, k)| Slot { id: n as u32 + 1, on: true, effect: wet(*k) }).collect());
             p.channels.push(c);
-            let key = [36, 60, 36, 52][i];
+            let key = [36, 60, 36, 52, 60][i];
             p.patterns[0].notes.push((0..4).map(|n| Note::new(n * 4 * STEP, 3 * STEP, key, 0.9)).collect());
             p.inserts[i + 1].fx = large.iter().enumerate().map(|(n, k)| Slot { id: n as u32 + 1, on: true, effect: Effect::new(*k) }).collect();
         }
         p.sanitize();
         let back: Project = serde_json::from_str(&serde_json::to_string(&p).unwrap()).unwrap();
-for (a, b) in back.channels.iter().zip(&p.channels) {
-            let (a, b) = (serde_json::to_value(&a.instrument).unwrap(), serde_json::to_value(&b.instrument).unwrap());
-            for (x, y) in a.to_string().split(',').zip(b.to_string().split(',')).filter(|(x, y)| x != y).take(5) { eprintln!("DIFFER {x} | {y}"); }
-        }
         for (a, b) in back.channels.iter().zip(&p.channels) {
             assert!(a.instrument == b.instrument, "{} is not saved whole", a.name);
         }
@@ -2387,7 +2422,7 @@ for (a, b) in back.channels.iter().zip(&p.channels) {
         let y = play(&back);
         assert!(y.iter().flatten().all(|v| v.is_finite()) && top(&y) <= 1.01, "{}", top(&y));
         // Each is heard on its own, also through a room inside it, which has to be made ready before it plays.
-        for i in 0..4 {
+        for i in 0..5 {
             let mut q = back.clone();
             q.channels.iter_mut().enumerate().for_each(|(n, c)| c.mute = n != i);
             q.inserts[i + 1].fx.clear();

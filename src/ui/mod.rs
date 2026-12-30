@@ -2,6 +2,7 @@ mod ai;
 mod bass;
 mod shared;
 mod strings_keys;
+mod super_sampler;
 mod super_synth;
 mod browser;
 mod curve;
@@ -32,6 +33,7 @@ mod widgets;
 use crate::audio::{self, Audio};
 use crate::auto::{self, Owner, Target};
 use crate::dsp::Sample;
+use crate::dsp::super_sampler::Rec;
 use crate::engine::{self, Cmd, Shared, Song};
 use crate::files;
 use crate::mcp;
@@ -78,6 +80,8 @@ enum Job {
     MidiIn(PathBuf),
     MidiOut(PathBuf),
     Relink(usize, PathBuf),
+    /// Recordings for a Sampler, how to spread them, and whether those that are there go.
+    Recordings(usize, Vec<PathBuf>, Option<crate::recordings::Spread>, bool),
     /// A recording or picture for a set of overtones: channel, layer and which set.
     Frames(usize, usize, usize, PathBuf, bool),
     /// Sound files for a pad of a Drums channel.
@@ -105,6 +109,8 @@ pub struct App {
     /// What the engine last received.
     sent: Option<(Project, usize)>,
     samples: HashMap<String, Result<Arc<Sample>, String>>,
+    /// The same made ready for the large Sampler. None is a file that could not be read.
+    recs: HashMap<String, Option<Arc<Rec>>>,
     /// The pad of a Drums channel that is picked, whether it waits for its key, and which one the pointer is on.
     pad: usize,
     learn: bool,
@@ -202,6 +208,7 @@ impl App {
             path: None,
             sent: None,
             samples: HashMap::new(),
+            recs: HashMap::new(),
             pad: 0,
             learn: false,
             over_pad: None,
@@ -358,6 +365,35 @@ impl App {
         }
         last
     }
+    /// The recordings that all Samplers play, made ready to be read at any speed. Those not known yet are loaded side by side.
+    fn recordings(&mut self) -> Vec<Vec<Option<Arc<Rec>>>> {
+        let paths = |c: &Channel| match &c.instrument {
+            Instrument::SuperSampler(s) => s.recs.iter().map(|r| r.set.path.clone()).collect(),
+            _ => vec![],
+        };
+        let all: Vec<Vec<String>> = self.project.channels.iter().map(paths).collect();
+        let used: std::collections::HashSet<&String> = all.iter().flatten().filter(|p| !p.is_empty()).collect();
+        self.recs.retain(|p, _| used.contains(p));
+        let new: Vec<&String> = used.into_iter().filter(|p| !self.recs.contains_key(*p)).collect();
+        let many = std::thread::available_parallelism().map_or(2, |n| n.get());
+        let made: Vec<_> = std::thread::scope(|t| {
+            let samples = &self.samples;
+            let one = move |p: &String| {
+                // The file may have been read already, or have failed.
+                let s = samples.get(p).cloned().unwrap_or_else(|| files::load_audio(Path::new(p)).map(Arc::new));
+                (p.clone(), s.map(|s| Arc::new(Rec::new(s))))
+            };
+            let runs: Vec<_> = new.chunks(new.len().div_ceil(many).max(1)).map(|l| t.spawn(move || l.iter().map(|p| one(p)).collect::<Vec<_>>())).collect();
+            runs.into_iter().flat_map(|r| r.join().unwrap_or_default()).collect()
+        });
+        for (p, r) in made {
+            if let Err(e) = &r {
+                self.fail(e.clone());
+            }
+            self.recs.insert(p, r.ok());
+        }
+        all.iter().map(|v| v.iter().map(|p| self.recs.get(p).cloned().flatten()).collect()).collect()
+    }
     /// Gets the song ready to play. `whole` waits for anything that still has to be worked out.
     fn compile(&mut self, whole: bool) -> Song {
         let sampler = |c: &Channel| match &c.instrument {
@@ -391,7 +427,8 @@ impl App {
             self.project.channels.iter().map(|c| c.instrument.pad_files().map(String::from).collect()).collect();
         let layers = files.iter().map(|l| l.iter().map(|f| self.sound(f)).collect()).collect();
         self.stretched.retain(|k, _| used.contains(k));
-        Song::compile(&self.project, list, self.pattern).with_layers(layers).with_plugins(&self.nodes()).with_audio(audio)
+        let recs = self.recordings();
+        Song::compile(&self.project, list, self.pattern).with_layers(layers).with_recs(recs).with_plugins(&self.nodes()).with_audio(audio)
     }
 
     fn sync_engine(&mut self) {
@@ -804,6 +841,7 @@ impl App {
         self.undo.clear();
         self.redo.clear();
         self.samples.clear();
+        self.recs.clear();
         self.piano = Default::default();
         self.playlist = Default::default();
         self.table = Default::default();
@@ -916,7 +954,18 @@ impl App {
             Err(e) => self.fail(e),
         }
     }
-    fn add_samples(&mut self, paths: Vec<PathBuf>) {
+    fn add_samples(&mut self, mut paths: Vec<PathBuf>) {
+        // Sets of recordings need the large Sampler.
+        let sets: Vec<PathBuf> = paths.extract_if(.., |p| crate::banks::is_font(p) || crate::banks::is_sfz(p)).collect();
+        for p in sets {
+            let name = p.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+            let before = self.project.channels.len();
+            self.new_track(&name, Instrument::SuperSampler(Box::default()));
+            if self.project.channels.len() > before {
+                self.editor = Editor::Sampler;
+                self.take_recordings(self.channel, vec![p], None, false);
+            }
+        }
         for p in paths {
             if self.project.channels.len() >= MAX_CHANNELS {
                 self.fail(format!("The limit is {MAX_CHANNELS} channels."));
@@ -960,6 +1009,7 @@ impl App {
                 Job::Toned(t, curve) => self.toned(*t, curve),
                 Job::Grabbed(g, made, reply) => self.grabbed(g, made, reply),
                 Job::Frames(ch, layer, over, p, picture) => self.take_frames(ch, layer, over, &p, picture),
+                Job::Recordings(ch, v, how, replace) => self.take_recordings(ch, v, how, replace),
                 Job::PadSamples(ch, pad, v) => self.pad_samples(ch, pad, v),
                 Job::Relink(ch, p) => match files::load_audio(&p) {
                     Ok(s) => {
@@ -1548,6 +1598,13 @@ impl eframe::App for App {
         let playlist = self.playlist.area;
         match (playlist, ctx.input(|i| i.pointer.latest_pos())) {
             (Some(r), Some(p)) if r.contains(p) => wavs.iter().for_each(|w| self.add_audio(w, None, 0)),
+            // Into the Sampler that is open.
+            _ if !wavs.is_empty()
+                && self.editor == Editor::Sampler
+                && matches!(self.project.channels.get(self.channel).map(|c| &c.instrument), Some(Instrument::SuperSampler(_))) =>
+            {
+                self.take_recordings(self.channel, wavs, None, false);
+            }
             _ if self.over_pad.is_some() => self.pad_samples(self.channel, self.over_pad.unwrap_or(0), wavs),
             _ => self.add_samples(wavs),
         }

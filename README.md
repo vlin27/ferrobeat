@@ -69,7 +69,12 @@ Press F1 in the app for the shortcuts.
   note, from palm-muted to harmonics, and the noises of the hands. Then a pickup, a wooden body, strings that ring along, a
   wah, nine amplifiers with eight loudspeakers, a turning speaker, and the same Character switch and movement as Bass. 44
   sounds and 12 rhythms come with it
-- Sampler: record or load a sound, trim it, loop it, and play it in tune from the keys. It can find the note by itself
+- Sampler: up to 256 recordings, spread over the keys and over how hard you play, from sound files, SoundFonts (SF2) or
+  SFZ instruments. It plays them whole, in slices, as a cloud of grains, or like a record under a hand along paths you
+  draw. It loops, stretches to the tempo, follows playing that speeds up and slows down, and has an editor to cut, clean,
+  fade and stretch the recording itself. Two filters, movement, effects and the same Character switch. 37 sounds, 18
+  recordings that the app makes by itself, and 12 scratching movements come with it
+- Simple sampler: record or load one sound, trim it, loop it, and play it in tune from the keys. It can become a Sampler
 - Slice a recording at every hit, by beats or by hand, and give each slice its own loudness, panning, pitch and direction
 - Stretch a sample to the song's tempo, or move its pitch and leave its speed alone
 - Resample: turn a note, a pattern or part of the song into a new sample. Files go to `Music/Ferrobeat/Samples`
@@ -187,7 +192,7 @@ The type is [IBM Plex](https://github.com/IBM/plex), under the SIL Open Font Lic
 ## Not there yet
 
 VST2 and CLAP plugins, ASIO, MP3 export, time signatures other than 4/4. Pan, fine tuning, filter and release for each
-note only reach the built-in instruments, not VST3 ones. A sampler plays one recording, not a different one for each key. VST3 effects always come after the built-in ones on a track.
+note only reach the built-in instruments, not VST3 ones. VST3 effects always come after the built-in ones on a track.
 
 ## How the code is laid out
 
@@ -221,6 +226,11 @@ note only reach the built-in instruments, not VST3 ones. A sampler plays one rec
 | `src/files.rs` | Projects, reading and writing sound files |
 | `src/midi.rs` | MIDI files |
 | `src/stretch.rs` | Fitting recordings to the tempo, and slicing them |
+| `src/super_sampler.rs`, `src/dsp/super_sampler.rs` | The Sampler: its settings, and its sound |
+| `src/super_samplers.rs`, `src/super_samplers.json` | Its ready-made sounds and scratching movements |
+| `src/recordings.rs`, `src/editing.rs` | Spreading recordings over the keys, cutting them and finding their beats; the editor |
+| `src/banks.rs` | Reading SoundFonts and SFZ instruments |
+| `src/made.rs` | The recordings the app makes by itself |
 | `src/sampling.rs` | What is in a recording, and making samples of the song's own sounds |
 | `src/listen.rs` | Measuring a mix |
 | `src/sections.rs` | Song sections, and moving the music along with them |
