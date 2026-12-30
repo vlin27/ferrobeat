@@ -61,6 +61,8 @@ impl Default for Tools {
 struct Look {
     tab: Tab,
     rec: usize,
+    /// How many recordings there were a moment ago.
+    count: usize,
     slice: usize,
     path: usize,
     view: (f32, f32),
@@ -76,7 +78,7 @@ struct Look {
 impl Default for Look {
     fn default() -> Self {
         Look {
-            tab: Tab::Sample, rec: 0, slice: 0, path: 0, view: (0.0, 1.0), held: None, faint: 0.5, snap: true,
+            tab: Tab::Sample, rec: 0, count: 0, slice: 0, path: 0, view: (0.0, 1.0), held: None, faint: 0.5, snap: true,
             tools: Tools::default(), edge: None, point: None,
         }
     }
@@ -373,7 +375,12 @@ impl App {
         let Some(Instrument::SuperSampler(s)) = self.project.channels.get_mut(ch).map(|c| &mut c.instrument) else { return };
         let id = Id::unique(("sampler look", ch));
         let mut look = ui.data(|d| d.get_temp::<Look>(id)).unwrap_or_default();
-        look.rec = look.rec.min(s.recs.len().saturating_sub(1));
+        // Show what was just loaded or recorded.
+        if look.count > 0 && s.recs.len() > look.count {
+            look.rec = look.count;
+        }
+        look.count = s.recs.len();
+        look.rec = look.rec.min(look.count.saturating_sub(1));
         let sound = s.recs.get(look.rec).and_then(|r| self.recs.get(&r.set.path).cloned().flatten());
         let taking = self.sampler.take.is_some();
         let (mut ask, mut play) = (None, None);
@@ -416,14 +423,16 @@ impl App {
         if let Some((_, path, all)) = self.sampler.bank.as_ref().filter(|b| b.0 == ch) {
             let mut close = false;
             section(ui, "This SoundFont holds several sounds. Pick one", |ui| {
-                ScrollArea::vertical().id_salt("patches").max_height(150.0).show_rows(ui, 20.0, all.len(), |ui, rows| {
-                    for (b, n, name) in &all[rows] {
-                        if ui.selectable_label(false, format!("{b}:{n}  {name}")).clicked() {
-                            ask = Some(Ask::Patch(path.clone(), *b, *n));
+                ui.vertical(|ui| {
+                    ScrollArea::vertical().id_salt("patches").max_height(170.0).min_scrolled_height(170.0).show_rows(ui, 20.0, all.len(), |ui, rows| {
+                        for (b, n, name) in &all[rows] {
+                            if ui.selectable_label(false, format!("{b}:{n}  {name}")).clicked() {
+                                ask = Some(Ask::Patch(path.clone(), *b, *n));
+                            }
                         }
-                    }
+                    });
+                    close = ui.button("Close").clicked();
                 });
-                close = ui.button("Close").clicked();
             });
             if close {
                 self.sampler.bank = None;
@@ -1120,7 +1129,7 @@ fn keys(ui: &mut Ui, ch: usize, s: &mut SuperSampler, look: &mut Look, ask: &mut
     });
     if let Some(i) = copy.filter(|_| s.recs.len() < MAX_RECS) {
         s.recs.insert(i + 1, s.recs[i].clone());
-        look.rec = i + 1;
+        (look.rec, look.count) = (i + 1, s.recs.len());
     }
     if let Some(i) = gone {
         s.recs.remove(i);

@@ -545,11 +545,14 @@ impl App {
     pub fn large(&mut self, ui: &mut Ui) {
         // Something wider above it must not make it wider than what can be seen.
         let seen = ui.clip_rect().right() - ui.cursor().left() - 6.0;
-        ui.set_max_width(ui.available_width().min(seen.max(240.0)));
-        self.bass(ui);
-        self.super_synth(ui);
-        self.drums(ui);
-        self.super_sampler(ui);
+        let mut space = ui.available_rect_before_wrap();
+        space.set_width(space.width().min(seen.max(240.0)));
+        ui.scope_builder(UiBuilder::new().max_rect(space), |ui| {
+            self.bass(ui);
+            self.super_synth(ui);
+            self.drums(ui);
+            self.super_sampler(ui);
+        });
     }
     pub fn test_hit(&mut self, ui: &Ui, key: u8, vel: f32) {
         // On and off together would cancel out, so let the note ring for a moment.
