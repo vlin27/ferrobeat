@@ -45,6 +45,7 @@ impl App {
         let mut change = None;
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
+            ui.style_mut().wrap_mode = Some(TextWrapMode::Extend);
             let n = ins.fx.len();
             let (mut middles, mut held) = (vec![], None);
             for i in 0..n {

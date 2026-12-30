@@ -107,7 +107,7 @@ enum Drag {
 }
 
 pub struct State {
-    view: View,
+    pub view: View,
     drag: Option<Drag>,
     /// The audio clip whose settings show above.
     pub chosen: Option<usize>,
