@@ -74,6 +74,9 @@ pub enum Instrument {
 }
 
 impl Instrument {
+    pub fn is_sampler(&self) -> bool {
+        matches!(self, Instrument::Sampler(_))
+    }
     /// The keys on which a measured instrument sounds like the real one. None for the rest, and for drums.
     pub fn range(&self) -> Option<(u8, u8)> {
         let (r, tune) = match self {
@@ -220,8 +223,22 @@ fn is_zero(v: &u32) -> bool {
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Lane {
+    /// Empty when it is called after what it plays, as with the icon and the color.
     pub name: String,
     pub mute: bool,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub icon: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub color: Option<[u8; 3]>,
+    /// Left out of the track list. It still plays.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub hidden: bool,
+    /// How tall it is drawn, or 0 for the usual size.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub height: u32,
+    /// The channel it was made for, which matters while it has no notes to go by.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub channel: Option<usize>,
 }
 
 /// A sound file placed on the playlist.
@@ -398,9 +415,27 @@ pub struct Project {
     pub inserts: Vec<Insert>,
     #[serde(default)]
     pub lanes: Vec<Lane>,
+    /// From the start of the song, end to end. Empty until someone sets them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sections: Vec<crate::sections::Section>,
 }
 
-pub const PALETTE: [[u8; 3]; 8] = [
+pub const PALETTE: [[u8; 3]; 12] = [
+    [201, 105, 92],
+    [78, 156, 163],
+    [205, 177, 78],
+    [108, 143, 203],
+    [185, 117, 149],
+    [168, 156, 124],
+    [184, 80, 90],
+    [142, 128, 194],
+    [134, 183, 208],
+    [156, 114, 86],
+    [141, 149, 158],
+    [165, 165, 87],
+];
+/// The colors that channels were given before the redesign, in the order of their replacements.
+const OLD_PALETTE: [[u8; 3]; 8] = [
     [240, 138, 75],
     [94, 184, 172],
     [231, 196, 84],
@@ -423,6 +458,7 @@ impl Project {
             clips: vec![],
             curves: vec![],
             lanes: vec![],
+            sections: vec![],
             audio: vec![],
             inserts,
         };
@@ -434,9 +470,6 @@ impl Project {
 
     pub fn lane_mute(&self, i: usize) -> bool {
         self.lanes.get(i).is_some_and(|l| l.mute)
-    }
-    pub fn lane_name(&self, i: usize) -> String {
-        self.lanes.get(i).filter(|l| !l.name.is_empty()).map_or(format!("Track {}", i + 1), |l| l.name.clone())
     }
     pub fn lane_mut(&mut self, i: usize) -> &mut Lane {
         if self.lanes.len() <= i {
@@ -495,6 +528,9 @@ impl Project {
         }
         for p in &mut self.patterns {
             p.notes.remove(i);
+        }
+        for l in &mut self.lanes {
+            l.channel = l.channel.filter(|c| *c != i).map(|c| c - (c > i) as usize);
         }
         self.curves.retain_mut(|c| match &mut c.target {
             Target::Channel { channel, .. } if *channel == i => false,
@@ -559,6 +595,11 @@ impl Project {
     /// Makes a project loaded from disk safe to play: every index in range, every number finite.
     pub fn sanitize(&mut self) {
         use crate::sounds::tame as fix;
+        for c in &mut self.channels {
+            if let Some(i) = OLD_PALETTE.iter().position(|o| *o == c.color) {
+                c.color = PALETTE[i];
+            }
+        }
         fix(&mut self.bpm, 20.0, 400.0);
         fix(&mut self.swing, 0.0, 1.0);
         let base = Project::empty().inserts;
@@ -630,6 +671,12 @@ impl Project {
             c.offset %= self.patterns[c.pattern].len();
         }
         self.lanes.truncate(LANES);
+        let channels = self.channels.len();
+        for l in &mut self.lanes {
+            l.channel = l.channel.filter(|c| *c < channels);
+            l.height = l.height.min(400);
+        }
+        self.tame_sections();
         self.audio.retain(|c| c.lane < LANES && c.start <= MAX_TICK);
         for c in &mut self.audio {
             c.len = c.len.clamp(STEP, MAX_TICK);

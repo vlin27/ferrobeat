@@ -9,9 +9,9 @@ use crate::presets::{self, Preset};
 const MINE: &str = "My sounds";
 
 /// Setting, name and how it is written, for the knobs of Easy mode.
-type Plain = (&'static str, &'static str, fn(f32) -> String);
+pub type Plain = (&'static str, &'static str, fn(f32) -> String);
 
-fn plain_knobs(i: &Instrument) -> &'static [Plain] {
+pub fn plain_knobs(i: &Instrument) -> &'static [Plain] {
     match i {
         Instrument::Struck(s) if !s.body.pitched() => &[
             ("tune", "Pitch", semis),
@@ -84,30 +84,40 @@ pub fn has_easy(i: &Instrument) -> bool {
     !plain_knobs(i).is_empty()
 }
 
-/// An effect of the channel's insert as a single knob. Turning it up from nothing adds the effect or switches it on.
-fn wet_knob(ui: &mut Ui, insert: &mut Insert, k: FxKind, name: &str) {
-    fn mix(e: &mut Effect) -> Option<&mut f32> {
-        match e {
-            Effect::Reverb(r) => Some(&mut r.reverb_mix),
-            Effect::Delay(d) => Some(&mut d.delay_mix),
-            _ => None,
-        }
+fn mix(e: &mut Effect) -> Option<&mut f32> {
+    match e {
+        Effect::Reverb(r) => Some(&mut r.reverb_mix),
+        Effect::Delay(d) => Some(&mut d.delay_mix),
+        _ => None,
     }
+}
+/// How much of a reverb or echo an insert has.
+pub fn wet(insert: &mut Insert, k: FxKind) -> f32 {
     let found = insert.fx.iter_mut().find(|s| s.effect.kind() == k).filter(|s| s.on);
-    let mut v = found.and_then(|s| mix(&mut s.effect).copied()).unwrap_or(0.0);
+    found.and_then(|s| mix(&mut s.effect).copied()).unwrap_or(0.0)
+}
+/// Turning it up from nothing adds the effect or switches it on.
+pub fn set_wet(insert: &mut Insert, k: FxKind, v: f32) {
+    if insert.fx.len() >= MAX_SLOTS && !insert.fx.iter().any(|s| s.effect.kind() == k) {
+        return;
+    }
+    let s = insert.effect(k);
+    s.on = v > 0.0;
+    if let Some(m) = mix(&mut s.effect).filter(|_| v > 0.0) {
+        *m = v;
+    }
+}
+/// An effect of the insert as a single knob.
+pub fn wet_knob(ui: &mut Ui, insert: &mut Insert, k: FxKind, name: &str, size: f32) {
+    let mut v = wet(insert, k);
     let room = insert.fx.len() < MAX_SLOTS || insert.fx.iter().any(|s| s.effect.kind() == k);
-    let knob = Knob::new(&mut v, 0.0..=0.7, 0.0, name).size(36.0).fmt(pct);
-    if ui.add_enabled(room, knob).changed() {
-        let s = insert.effect(k);
-        s.on = v > 0.0;
-        if let Some(m) = mix(&mut s.effect).filter(|_| v > 0.0) {
-            *m = v;
-        }
+    if ui.add_enabled(room, Knob::new(&mut v, 0.0..=0.7, 0.0, name).size(size).fmt(pct)).changed() {
+        set_wet(insert, k, v);
     }
 }
 
 fn row(ui: &mut Ui, on: bool, text: &str) -> Response {
-    let t = RichText::new(text).color(if on { Color32::BLACK } else { TEXT });
+    let t = RichText::new(text).color(if on { INK } else { TEXT });
     let b = Button::new(t).fill(if on { ACCENT } else { Color32::TRANSPARENT }).stroke(Stroke::NONE).truncate();
     ui.add(b)
 }
@@ -179,38 +189,42 @@ impl App {
                     });
                 });
             };
-            list(ui, "families", 148.0, &mut |ui| {
-                if !self.settings.presets.is_empty() && row(ui, self.browsing.1 == MINE, MINE).clicked() {
-                    self.browsing.1 = MINE.into();
-                }
-                for g in all.chunk_by(|a, b| a.group == b.group) {
-                    if row(ui, self.browsing.1 == g[0].group, &g[0].group).clicked() {
-                        self.browsing.1 = g[0].group.clone();
+            // The browser at the left lists the same sounds.
+            let lists = !self.browser.open || self.browser.tab != browser::Tab::Sounds;
+            if lists {
+                list(ui, "families", 148.0, &mut |ui| {
+                    if !self.settings.presets.is_empty() && row(ui, self.browsing.1 == MINE, MINE).clicked() {
+                        self.browsing.1 = MINE.into();
                     }
-                }
-            });
-            list(ui, "sounds", 146.0, &mut |ui| {
-                if self.browsing.1 == MINE {
-                    for (i, p) in self.settings.presets.iter().enumerate() {
-                        let r = row(ui, p.name == now, &p.name).on_hover_text("Right-click to delete");
+                    for g in all.chunk_by(|a, b| a.group == b.group) {
+                        if row(ui, self.browsing.1 == g[0].group, &g[0].group).clicked() {
+                            self.browsing.1 = g[0].group.clone();
+                        }
+                    }
+                });
+                list(ui, "sounds", 146.0, &mut |ui| {
+                    if self.browsing.1 == MINE {
+                        for (i, p) in self.settings.presets.iter().enumerate() {
+                            let r = row(ui, p.name == now, &p.name).on_hover_text("Right-click to delete");
+                            if r.clicked() {
+                                pick = Some(p.clone());
+                            }
+                            r.context_menu(|ui| {
+                                if ui.button("Delete this sound").clicked() {
+                                    gone = Some(i);
+                                }
+                            });
+                        }
+                    }
+                    for p in all.iter().filter(|p| p.group == self.browsing.1) {
+                        let r = row(ui, p.name == now, &p.name);
+                        let r = if p.about.is_empty() { r } else { r.on_hover_text(&p.about) };
                         if r.clicked() {
                             pick = Some(p.clone());
                         }
-                        r.context_menu(|ui| {
-                            if ui.button("Delete this sound").clicked() {
-                                gone = Some(i);
-                            }
-                        });
                     }
-                }
-                for p in all.iter().filter(|p| p.group == self.browsing.1) {
-                    let r = row(ui, p.name == now, &p.name);
-                    let r = if p.about.is_empty() { r } else { r.on_hover_text(&p.about) };
-                    if r.clicked() {
-                        pick = Some(p.clone());
-                    }
-                }
-            });
+                });
+            }
             ui.vertical(|ui| {
                 let about = all.iter().find(|p| p.name == now).map_or("", |p| &p.about);
                 let c = &mut self.project.channels[self.channel];
@@ -246,8 +260,8 @@ impl App {
                     }
                     if c.insert > 0 {
                         let insert = &mut self.project.inserts[c.insert];
-                        wet_knob(ui, insert, FxKind::Reverb, "Reverb");
-                        wet_knob(ui, insert, FxKind::Delay, "Echo");
+                        wet_knob(ui, insert, FxKind::Reverb, "Reverb", 36.0);
+                        wet_knob(ui, insert, FxKind::Delay, "Echo", 36.0);
                     }
                 });
                 if let Instrument::Organ(s) = &mut c.instrument {

@@ -1,7 +1,11 @@
 mod ai;
 mod browser;
 mod curve;
+mod easy;
+mod heads;
+mod icons;
 mod mixer;
+mod panels;
 mod piano;
 mod playlist;
 mod plugins;
@@ -32,9 +36,11 @@ use widgets::*;
 
 #[derive(PartialEq, Clone, Copy)]
 enum Editor {
-    Playlist,
+    Steps,
     Piano,
     Curve,
+    Audio,
+    Sampler,
 }
 
 /// Something that would discard unsaved work.
@@ -100,7 +106,14 @@ pub struct App {
     pattern: usize,
     insert: usize,
     editor: Editor,
+    /// The mixer controls at the end of each track.
     show_mixer: bool,
+    show_sound: bool,
+    show_fx: bool,
+    /// The steps of every channel show, not only those of the track.
+    all_steps: bool,
+    /// The panel that last changed its size.
+    sized: Option<(String, f32)>,
     show_audio: bool,
     show_help: bool,
     show_ai: bool,
@@ -123,6 +136,7 @@ pub struct App {
     browser: browser::State,
     sampler: sampler::State,
     curve: curve::State,
+    table: easy::State,
     plug: plugins::State,
     /// The effect plugin whose settings list is showing.
     fx_panel: Option<u64>,
@@ -178,8 +192,12 @@ impl App {
             channel: 4,
             pattern: 0,
             insert: 0,
-            editor: Editor::Playlist,
+            editor: Editor::Steps,
             show_mixer: true,
+            show_sound: true,
+            show_fx: true,
+            all_steps: false,
+            sized: None,
             show_audio: false,
             show_help: false,
             show_ai: false,
@@ -195,9 +213,10 @@ impl App {
             snap: STEP,
             piano: Default::default(),
             playlist: Default::default(),
-            browser: Default::default(),
+            browser: browser::State::new(),
             sampler: Default::default(),
             curve: Default::default(),
+            table: Default::default(),
             plug: Default::default(),
             fx_panel: None,
             recovered: plugins::recovery_file().and_then(|p| files::load(&p).ok()),
@@ -219,6 +238,8 @@ impl App {
         };
         if let Some(p) = open {
             a.open(&p);
+        } else {
+            a.pick_track(0);
         }
         a.connect();
         a
@@ -745,8 +766,9 @@ impl App {
         self.samples.clear();
         self.piano = Default::default();
         self.playlist = Default::default();
-        self.pattern = 0;
-        self.channel = 0;
+        self.table = Default::default();
+        (self.pattern, self.channel, self.insert) = (0, 0, 0);
+        self.pick_track((0..LANES).find(|l| self.project.lane_used(*l)).unwrap_or(0));
         self.send(Cmd::Seek(0.0));
         self.send(Cmd::Panic);
     }
@@ -866,7 +888,7 @@ impl App {
                     self.samples.insert(path.clone(), Ok(Arc::new(s)));
                     let name = p.file_stem().unwrap_or_default().to_string_lossy().into_owned();
                     let s = Sampler { path, ..Sampler::default() };
-                    self.channel = self.project.add_channel(&name, Instrument::Sampler(s));
+                    self.new_track(&name, Instrument::Sampler(s));
                     self.say(format!("Added {name}."));
                 }
                 Err(e) => self.fail(e),
@@ -979,7 +1001,7 @@ impl App {
             self.set_playing(!self.playing);
         }
         if key(Key::F5) {
-            self.editor = Editor::Playlist;
+            self.editor = Editor::Steps;
         }
         if key(Key::F6) {
             self.browser.open = !self.browser.open;
@@ -1027,212 +1049,231 @@ impl App {
 
     // ---- top level layout ----
 
-    fn toolbar(&mut self, ui: &mut Ui) {
+    fn menus(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
-        ui.horizontal(|ui| {
-            ui.menu_button("File", |ui| {
-                if ui.button("New  (Ctrl+N)").clicked() {
-                    self.leave(Leave::New, &ctx);
-                }
-                if ui.button("Open...  (Ctrl+O)").clicked() {
-                    self.leave(Leave::OpenDialog, &ctx);
-                }
-                if ui.button("Open demo song").clicked() {
-                    self.leave(Leave::Demo, &ctx);
-                }
-                ui.separator();
-                if ui.button("Save  (Ctrl+S)").clicked() {
-                    self.save(&ctx);
-                }
-                if ui.button("Save as...  (Ctrl+Shift+S)").clicked() {
-                    self.save_dialog(&ctx);
-                }
-                ui.separator();
-                if ui.button("Import MIDI file...").clicked() {
-                    self.dialog(&ctx, |d| {
-                        d.add_filter("MIDI file", &["mid", "midi", "MID"]).pick_file().map(Job::MidiIn)
-                    });
-                }
-                ui.add_enabled_ui(!self.exporting, |ui| {
-                    if ui.button("Export song to WAV...").clicked() {
-                        self.export_dialog(&ctx, "wav", true, false);
-                    }
-                    if ui.button("Export song to FLAC...").clicked() {
-                        self.export_dialog(&ctx, "flac", true, false);
-                    }
-                    let r = ui.button("Export song and every track to WAV...");
-                    if r.on_hover_text("One more file for each mixer insert, to finish the mix elsewhere").clicked() {
-                        self.export_dialog(&ctx, "wav", true, true);
-                    }
-                    if ui.button("Export notes to MIDI...").clicked() {
-                        self.dialog(&ctx, |d| {
-                            let p = d.add_filter("MIDI file", &["mid"]).set_file_name("song.mid").save_file()?;
-                            Some(Job::MidiOut(with_ext(p, "mid")))
-                        });
-                    }
-                    if ui.button("Export pattern to WAV...").clicked() {
-                        self.export_dialog(&ctx, "wav", false, false);
-                    }
-                });
-                ui.separator();
-                if ui.button("Quit").clicked() {
-                    self.leave(Leave::Exit, &ctx);
-                }
-            });
-            ui.menu_button("Edit", |ui| {
-                if ui.add_enabled(!self.undo.is_empty(), Button::new("Undo  (Ctrl+Z)")).clicked() {
-                    self.undo(true);
-                }
-                if ui.add_enabled(!self.redo.is_empty(), Button::new("Redo  (Ctrl+Y)")).clicked() {
-                    self.undo(false);
-                }
-            });
-            ui.menu_button("Options", |ui| {
-                if ui.button("Audio settings...").clicked() {
-                    self.devices = audio::devices();
-                    self.inputs = record::devices();
-                    self.show_audio = true;
-                }
-                if ui.button("AI control (MCP)...").clicked() {
-                    self.show_ai = true;
-                }
-                if ui.button("Silence everything").clicked() {
-                    self.send(Cmd::Panic);
-                }
-                if ui.button("Shortcuts  (F1)").clicked() {
-                    self.show_help = true;
-                }
-            });
-            let r = ui.selectable_label(self.browser.open, "Sounds").on_hover_text("Browse your sample folders (F6)");
-            if r.clicked() {
-                self.browser.open = !self.browser.open;
+        ui.menu_button("File", |ui| {
+            if ui.button("New  (Ctrl+N)").clicked() {
+                self.leave(Leave::New, &ctx);
+            }
+            if ui.button("Open...  (Ctrl+O)").clicked() {
+                self.leave(Leave::OpenDialog, &ctx);
+            }
+            if ui.button("Open demo song").clicked() {
+                self.leave(Leave::Demo, &ctx);
             }
             ui.separator();
-
-            let mut song = self.song_mode;
-            if ui.selectable_label(!song, "Pattern").on_hover_text("Loop the current pattern").clicked() {
-                song = false;
+            if ui.button("Save  (Ctrl+S)").clicked() {
+                self.save(&ctx);
             }
-            if ui.selectable_label(song, "Song").on_hover_text("Play the playlist").clicked() {
-                song = true;
+            if ui.button("Save as...  (Ctrl+Shift+S)").clicked() {
+                self.save_dialog(&ctx);
             }
-            self.set_song_mode(song);
+            ui.separator();
+            if ui.button("Import MIDI file...").clicked() {
+                self.dialog(&ctx, |d| d.add_filter("MIDI file", &["mid", "midi", "MID"]).pick_file().map(Job::MidiIn));
+            }
+            ui.add_enabled_ui(!self.exporting, |ui| {
+                if ui.button("Export song to WAV...").clicked() {
+                    self.export_dialog(&ctx, "wav", true, false);
+                }
+                if ui.button("Export song to FLAC...").clicked() {
+                    self.export_dialog(&ctx, "flac", true, false);
+                }
+                let r = ui.button("Export song and every track to WAV...");
+                if r.on_hover_text("One more file for each mixer insert, to finish the mix elsewhere").clicked() {
+                    self.export_dialog(&ctx, "wav", true, true);
+                }
+                if ui.button("Export notes to MIDI...").clicked() {
+                    self.dialog(&ctx, |d| {
+                        let p = d.add_filter("MIDI file", &["mid"]).set_file_name("song.mid").save_file()?;
+                        Some(Job::MidiOut(with_ext(p, "mid")))
+                    });
+                }
+                if ui.button("Export pattern to WAV...").clicked() {
+                    self.export_dialog(&ctx, "wav", false, false);
+                }
+            });
+            ui.separator();
+            if ui.button("Quit").clicked() {
+                self.leave(Leave::Exit, &ctx);
+            }
+        });
+        ui.menu_button("Edit", |ui| {
+            if ui.add_enabled(!self.undo.is_empty(), Button::new("Undo  (Ctrl+Z)")).clicked() {
+                self.undo(true);
+            }
+            if ui.add_enabled(!self.redo.is_empty(), Button::new("Redo  (Ctrl+Y)")).clicked() {
+                self.undo(false);
+            }
+        });
+        ui.menu_button("Options", |ui| {
+            if ui.button("Audio settings...").clicked() {
+                self.devices = audio::devices();
+                self.inputs = record::devices();
+                self.show_audio = true;
+            }
+            if ui.button("AI control (MCP)...").clicked() {
+                self.show_ai = true;
+            }
+            if ui.button("Silence everything").clicked() {
+                self.send(Cmd::Panic);
+            }
+            if ui.button("Shortcuts  (F1)").clicked() {
+                self.show_help = true;
+            }
+        });
+    }
 
-            let (r, resp) = ui.allocate_exact_size(vec2(34.0, 26.0), Sense::click());
+    /// The switch between the two views.
+    fn view_switch(&mut self, ui: &mut Ui) {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        // From right to left.
+        for (full, name, tip) in [
+            (true, "Advanced", "The timeline with every control on the screen"),
+            (false, "Easy", "Sections and instruments in a table. It can do everything too"),
+        ] {
+            let on = self.settings.full_view == full;
+            let t = RichText::new(name).color(if on { INK } else { TEXT });
+            let b = Button::new(t).fill(if on { ACCENT } else { RAISED }).min_size(vec2(64.0, 24.0));
+            if ui.add(b).on_hover_text(tip).clicked() {
+                self.settings.full_view = full;
+            }
+        }
+        ui.add_space(8.0);
+        ui.spacing_mut().item_spacing.x = 6.0;
+    }
+
+    fn toolbar(&mut self, ui: &mut Ui) {
+        ui.horizontal(|ui| {
+            ui.set_height(26.0);
+            self.menus(ui);
+            let b = icons::button(ui, icons::BACK, false, vec2(28.0, 24.0), "Back to the start");
+            if b.clicked() {
+                self.send(Cmd::Seek(0.0));
+            }
+            let (r, resp) = ui.allocate_exact_size(vec2(34.0, 24.0), Sense::click());
             let p = ui.painter();
-            p.rect_filled(r, 4.0, if self.playing { ACCENT } else { RAISED });
+            let fill = if self.playing {
+                ACCENT
+            } else if resp.hovered() {
+                HOVER
+            } else {
+                RAISED
+            };
+            p.rect(r, 2.0, fill, Stroke::new(1.0, EDGE), StrokeKind::Inside);
             let c = r.center();
             if self.playing {
-                p.rect_filled(Rect::from_center_size(c, vec2(10.0, 10.0)), 1.0, Color32::BLACK);
+                p.rect_filled(Rect::from_center_size(c, vec2(9.0, 9.0)), 0.0, INK);
             } else {
-                let tri = vec![c + vec2(-4.0, -6.0), c + vec2(7.0, 0.0), c + vec2(-4.0, 6.0)];
-                p.add(Shape::convex_polygon(tri, GREEN, Stroke::NONE));
+                let tri = vec![c + vec2(-4.0, -5.5), c + vec2(6.0, 0.0), c + vec2(-4.0, 5.5)];
+                p.add(Shape::convex_polygon(tri, TEXT, Stroke::NONE));
             }
             if resp.on_hover_text("Play or stop (Space)").clicked() {
                 self.set_playing(!self.playing);
             }
-            let (r, resp) = ui.allocate_exact_size(vec2(30.0, 26.0), Sense::click());
-            ui.painter().rect_filled(r, 4.0, if self.recording { RED } else { RAISED });
-            ui.painter().circle_filled(r.center(), 5.5, if self.recording { Color32::WHITE } else { RED });
-            if resp.on_hover_text("Record notes you play into the current pattern").clicked() {
-                self.recording = !self.recording;
-                self.send(Cmd::Record(self.recording));
-                if self.recording {
-                    self.set_song_mode(false);
-                    self.say("Recording is armed. Press Space, then play notes on your keyboard.");
-                }
+            let (r, resp) = ui.allocate_exact_size(vec2(30.0, 24.0), Sense::click());
+            let fill = if self.recording {
+                RED
+            } else if resp.hovered() {
+                HOVER
+            } else {
+                RAISED
+            };
+            ui.painter().rect(r, 2.0, fill, Stroke::new(1.0, EDGE), StrokeKind::Inside);
+            ui.painter().circle_filled(r.center(), 5.0, if self.recording { INK } else { RED });
+            if resp.on_hover_text("Record notes you play into the pattern shown below").clicked() {
+                self.arm(!self.recording);
             }
             if self.recording && self.song_mode {
                 self.recording = false;
                 self.send(Cmd::Record(false));
             }
+            ui.add_space(4.0);
+            let mut song = self.song_mode;
+            let tip = "Loop only the pattern shown below";
+            if ui.selectable_label(!song, "Pattern").on_hover_text(tip).clicked() {
+                song = false;
+            }
+            if ui.selectable_label(song, "Song").on_hover_text("Play the whole timeline").clicked() {
+                song = true;
+            }
+            self.set_song_mode(song);
+            ui.separator();
+
+            let pos = self.shared.pos();
+            let bar = (pos / BAR as f64) as u32 + 1;
+            let step = (pos % BAR as f64 / STEP as f64) as u32 + 1;
+            ui.label(RichText::new(format!("{bar:>3}:{step:02}")).monospace().size(17.0).color(TEXT))
+                .on_hover_text("Bar and step");
+            let tempo = auto::Tempo::new(&self.project);
+            let secs = tempo.secs(pos);
+            let time = format!("{}:{:04.1}", (secs / 60.0) as u32, secs % 60.0);
+            ui.label(RichText::new(time).monospace().size(13.0).color(DIM)).on_hover_text("Minutes and seconds");
+            ui.separator();
+            let moving = self.project.curves.iter().any(|c| c.target == Target::Tempo);
+            if moving && self.playing && self.song_mode {
+                ui.add(Button::new(format!("{:.1} BPM", tempo.bpm(pos)))).on_hover_text("A curve controls the tempo");
+            } else {
+                let v = DragValue::new(&mut self.project.bpm);
+                let r = ui.add(v.range(20.0..=400.0).speed(0.2).max_decimals(2).suffix(" BPM"));
+                automate_menu(&r, || (Target::Tempo, None));
+                r.on_hover_text("Speed in beats per minute. Right-click to change it during the song");
+            }
+            let mut swing = self.project.swing * 100.0;
+            let v =
+                DragValue::new(&mut swing).range(0.0..=100.0).speed(0.5).max_decimals(0).prefix("Swing ").suffix("%");
+            if ui.add(v).on_hover_text("Plays every second step late, for a looser feel").changed() {
+                self.project.swing = swing / 100.0;
+            }
+            ui.separator();
+
+            if toggle(ui, &mut self.metronome, "Click", ACCENT, "A tick on every beat to play along to").clicked() {
+                self.send(Cmd::Metronome(self.metronome));
+            }
             let mut mic = self.take.is_some();
-            if toggle(ui, &mut mic, "Mic", RED, "Record a microphone or instrument onto the playlist").clicked() {
+            if toggle(ui, &mut mic, "Mic", RED, "Record a microphone or instrument onto the timeline").clicked() {
                 if mic { self.begin_take() } else { self.set_playing(false) }
             }
             let mut on = self.monitor.is_some();
-            let tip = "Hear the microphone through the selected mixer insert and its effects. Use headphones, or it will howl.";
+            let tip = "Hear the microphone through the chosen track's effects. Use headphones, or it will howl.";
             if toggle(ui, &mut on, "Listen", ACCENT, tip).clicked() {
                 self.monitor = None;
                 if on {
                     self.start_monitor();
                     let to = self.project.inserts[self.insert].name.clone();
                     if self.monitor.is_some() {
-                        self.say(format!("The microphone plays through {to}. Select another insert to move it."));
+                        self.say(format!("The microphone plays through {to}. Choose another track to move it."));
                     }
                 }
             }
-            if toggle(ui, &mut self.metronome, "Click", ACCENT, "Metronome").clicked() {
-                self.send(Cmd::Metronome(self.metronome));
-            }
-            ui.separator();
-            let moving = self.project.curves.iter().any(|c| c.target == Target::Tempo);
-            if moving && self.playing && self.song_mode {
-                let now = auto::Tempo::new(&self.project).bpm(self.shared.pos());
-                ui.add(Button::new(RichText::new(format!("{now:.1} BPM")).color(GREEN)))
-                    .on_hover_text("A curve controls the tempo");
-            } else {
-                let v = DragValue::new(&mut self.project.bpm);
-                let r = ui.add(v.range(20.0..=400.0).speed(0.2).max_decimals(2).suffix(" BPM"));
-                automate_menu(&r, || (Target::Tempo, None));
-                r.on_hover_text("Tempo. Right-click to change it during the song");
-            }
-            ui.add(Knob::new(&mut self.project.swing, 0.0..=1.0, 0.0, "Swing").size(24.0).fmt(pct));
-            ui.separator();
-
-            let pos = self.shared.pos();
-            let bar = (pos / BAR as f64) as u32 + 1;
-            let step = (pos % BAR as f64 / STEP as f64) as u32 + 1;
-            ui.label(RichText::new(format!("{bar:>3}:{step:02}")).monospace().size(18.0).color(ACCENT))
-                .on_hover_text("Bar and step");
-            ui.separator();
-
-            ComboBox::from_id_salt("pattern")
-                .width(150.0)
-                .selected_text(self.project.patterns[self.pattern].name.clone())
-                .show_ui(ui, |ui| {
-                    for (i, p) in self.project.patterns.iter().enumerate() {
-                        if ui.selectable_label(i == self.pattern, &p.name).clicked() {
-                            self.pattern = i;
-                            self.piano.selection.clear();
-                        }
-                    }
-                });
-            if ui.button("+").on_hover_text("New pattern").clicked() {
-                self.pattern = self.project.add_pattern();
-                self.piano.selection.clear();
-            }
-            ui.menu_button("Pattern...", |ui| {
-                ui.label("Name");
-                ui.text_edit_singleline(&mut self.project.patterns[self.pattern].name);
-                if ui.button("Duplicate").clicked() {
-                    let mut p = self.project.patterns[self.pattern].clone();
-                    p.name += " copy";
-                    self.project.patterns.push(p);
-                    self.pattern = self.project.patterns.len() - 1;
-                }
-                if ui.add_enabled(self.project.patterns.len() > 1, Button::new("Delete, with its clips")).clicked() {
-                    self.project.remove_pattern(self.pattern);
-                    self.piano.selection.clear();
-                    self.clamp();
-                }
-            });
 
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let (r, _) = ui.allocate_exact_size(vec2(14.0, 26.0), Sense::hover());
-                for s in 0..2 {
-                    let x = r.left() + s as f32 * 7.0;
-                    meter(ui.painter(), Rect::from_min_size(pos2(x, r.top()), vec2(6.0, 26.0)), self.levels[0][s]);
+                self.view_switch(ui);
+                // In a small window these would cover the buttons.
+                if ui.available_width() > 90.0 {
+                    let (r, resp) = ui.allocate_exact_size(vec2(84.0, 14.0), Sense::hover());
+                    for s in 0..2 {
+                        let at = pos2(r.left(), r.top() + 2.0 + s as f32 * 6.0);
+                        level(ui.painter(), Rect::from_min_size(at, vec2(84.0, 4.0)), self.levels[0][s]);
+                    }
+                    resp.on_hover_text("How loud the song is, left and right");
                 }
                 let load = f32::from_bits(self.shared.load.load(Relaxed));
-                // In a small window it would cover the buttons.
                 if ui.available_width() > 75.0 {
                     ui.label(RichText::new(format!("CPU {:.0}%", load * 100.0)).color(DIM))
                         .on_hover_text(format!("{} voices sounding", self.shared.voices.load(Relaxed)));
                 }
+                if ui.available_width() > 75.0
+                    && ui
+                        .selectable_label(self.browser.open, "Browse")
+                        .on_hover_text("Sounds, files and plugins (F6)")
+                        .clicked()
+                {
+                    self.browser.open = !self.browser.open;
+                }
                 if self.ai.is_some()
                     && ui
-                        .button(RichText::new("AI on").color(GREEN))
+                        .button("AI on")
                         .on_hover_text("An AI assistant can edit this song. Click for settings")
                         .clicked()
                 {
@@ -1387,7 +1428,7 @@ impl App {
             Grid::new("help").num_columns(2).striped(true).show(ui, |ui| {
                 for (k, d) in [
                     ("Space", "Play or stop"),
-                    ("F5 / F7 / F8 / F9", "Playlist / piano roll / automation / mixer"),
+                    ("F5 / F7 / F8 / F9", "Steps / notes / curve / mixer"),
                     ("Z to M, Q to I", "Play the selected channel"),
                     ("Left click", "Add a step, note or clip; drag to move it"),
                     ("Drag right edge", "Change length"),
@@ -1401,9 +1442,9 @@ impl App {
                     ("Alt while dragging", "Ignore the grid"),
                     ("Wheel, Shift + wheel", "Scroll"),
                     ("Ctrl + wheel", "Zoom"),
-                    ("Right click a knob", "Automate it on the playlist"),
-                    ("F6", "Browse your samples"),
-                    ("Drop sound files", "On the playlist: audio clips. Elsewhere: sampler channels"),
+                    ("Right click a knob", "Change it during the song"),
+                    ("F6", "Sounds, files and plugins"),
+                    ("Drop sound files", "On the timeline: as they are. Elsewhere: a track that plays them with notes"),
                 ] {
                     ui.label(RichText::new(k).strong());
                     ui.label(d);
@@ -1461,7 +1502,7 @@ impl eframe::App for App {
             wavs.into_iter().partition(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("mid")));
         midis.iter().for_each(|p| self.import_midi(p));
         // Where the pointer is decides what a dropped file becomes.
-        let playlist = self.playlist.area.filter(|_| self.editor == Editor::Playlist);
+        let playlist = self.playlist.area;
         match (playlist, ctx.input(|i| i.pointer.latest_pos())) {
             (Some(r), Some(p)) if r.contains(p) => wavs.iter().for_each(|w| self.add_audio(w, None, 0)),
             _ => self.add_samples(wavs),
@@ -1477,70 +1518,26 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut Ui, _: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.shortcuts(&ctx);
-        Panel::top("bar").show(ui, |ui| {
-            ui.add_space(3.0);
-            self.toolbar(ui);
-            ui.add_space(3.0);
-        });
+        if self.settings.full_view {
+            Panel::top("bar").show(ui, |ui| {
+                ui.add_space(3.0);
+                self.toolbar(ui);
+                ui.add_space(3.0);
+            });
+        } else {
+            Panel::top("easy bar").exact_size(48.0).frame(Frame::new().fill(PANEL)).show(ui, |ui| self.easy_top(ui));
+        }
         Panel::bottom("status").show(ui, |ui| {
             let c = if self.status.1 { RED } else { DIM };
             ui.label(RichText::new(&self.status.0).color(c));
         });
-        if self.show_mixer {
-            Panel::bottom("mixer").exact_size(226.0).resizable(false).show(ui, |ui| self.mixer(ui));
+        if self.settings.full_view {
+            self.advanced_view(ui);
+        } else {
+            self.easy_view(ui);
         }
-        if self.browser.open {
-            Panel::left("sounds").default_size(210.0).size_range(150.0..=420.0).show(ui, |ui| self.browser(ui));
-        }
-        Panel::left("rack").default_size(600.0).size_range(420.0..=900.0).show(ui, |ui| self.rack(ui));
-        CentralPanel::default().frame(Frame::new().fill(BG)).show(ui, |ui| {
-            Frame::new().fill(PANEL).inner_margin(5.0).show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                // Never wrap: a second row would shift the playlist under the mouse in mid-click.
-                ui.horizontal(|ui| {
-                    ui.selectable_value(&mut self.editor, Editor::Playlist, "Playlist");
-                    ui.selectable_value(&mut self.editor, Editor::Piano, "Piano roll");
-                    ui.selectable_value(&mut self.editor, Editor::Curve, "Automation");
-                    ui.separator();
-                    ui.label(RichText::new("Grid").color(DIM));
-                    let names = [
-                        (BAR, "Bar"),
-                        (PPQ, "Beat"),
-                        (STEP * 2, "1/8"),
-                        (STEP, "1/16"),
-                        (STEP / 2, "1/32"),
-                        (32, "1/8 triplet"),
-                        (16, "1/16 triplet"),
-                    ];
-                    let cur = names.iter().find(|n| n.0 == self.snap).map_or("", |n| n.1);
-                    ComboBox::from_id_salt("snap").width(90.0).selected_text(cur).show_ui(ui, |ui| {
-                        for (v, n) in names {
-                            ui.selectable_value(&mut self.snap, v, n);
-                        }
-                    });
-                    ui.separator();
-                    if self.editor == Editor::Curve {
-                        self.curve_header(ui);
-                        return;
-                    }
-                    if self.editor == Editor::Playlist && self.audio_header(ui) {
-                        return;
-                    }
-                    let t = match self.editor {
-                        Editor::Playlist => format!("Click to place: {}", self.project.patterns[self.pattern].name),
-                        _ => self.project.channels.get(self.channel).map_or("No channel".into(), |c| {
-                            format!("{} in {}", c.name, self.project.patterns[self.pattern].name)
-                        }),
-                    };
-                    ui.label(RichText::new(t).color(DIM));
-                });
-            });
-            match self.editor {
-                Editor::Playlist => self.playlist(ui),
-                Editor::Piano => self.piano(ui),
-                Editor::Curve => self.curve(ui),
-            }
-        });
+        // Ends a test note even when no panel with sounds is open.
+        self.test_sound(ui, false);
         self.windows(&ctx);
         self.knob_news(&ctx);
         self.track_undo(&ctx);

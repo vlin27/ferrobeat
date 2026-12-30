@@ -54,6 +54,18 @@ enum Ask {
 }
 
 impl App {
+    /// The recording over the whole space, for the panels where notes otherwise are.
+    pub fn sampler_page(&mut self, ui: &mut Ui) {
+        Frame::new().inner_margin(8.0).show(ui, |ui| {
+            if !self.project.channels.get(self.channel).is_some_and(|c| c.instrument.is_sampler()) {
+                let t = "This instrument is not a sampler. Make one of it with Sample it, in its sound settings.";
+                ui.label(RichText::new(t).color(DIM));
+                return;
+            }
+            let high = (ui.available_height() - 72.0).clamp(64.0, 360.0);
+            ScrollArea::vertical().id_salt("sampler").show(ui, |ui| self.sampler_wave(ui, high));
+        });
+    }
     /// The recording of the selected sampler as a wave `high` points tall, over the whole width, with what can be
     /// done to it above. Draws nothing for other channels.
     pub fn sampler_wave(&mut self, ui: &mut Ui, high: f32) {
@@ -312,7 +324,7 @@ impl App {
                             ..old.clone()
                         }
                     }
-                    _ => self.channel = self.project.add_channel("Recording", Instrument::Sampler(s)),
+                    _ => self.new_track("Recording", Instrument::Sampler(s)),
                 }
                 if whole {
                     self.say(format!("Recorded to {}.", t.path.display()));
@@ -328,7 +340,7 @@ impl App {
     pub fn grab_menu(&mut self, ui: &mut Ui) {
         let (ch, pattern) = (self.channel, self.pattern);
         let c = &self.project.channels[ch];
-        let name = c.name.clone();
+        let name = format!("{} sample", c.name);
         let key = c.instrument.range().map_or(STEP_KEY, |(lo, hi)| STEP_KEY.clamp(lo.min(hi), hi));
         let full = self.project.channels.len() >= MAX_CHANNELS || self.exporting;
         ui.add_enabled_ui(!full, |ui| {
@@ -410,11 +422,15 @@ impl App {
                 self.commit(); // the person's own work so far stays a separate undo step
                 let s = g.sampler(path.to_string_lossy().into_owned(), &self.project);
                 let (key, bpm) = (s.root, s.file_bpm);
-                let ch = self.project.add_channel(&g.name, Instrument::Sampler(s));
+                // An assistant writes its own parts; a person gets a track to play it on.
+                let track = reply.is_none() && self.project.next_lane().is_some();
+                let ch = if track {
+                    self.new_track(&g.name, Instrument::Sampler(s));
+                    self.channel
+                } else {
+                    self.project.add_channel(&g.name, Instrument::Sampler(s))
+                };
                 self.commit();
-                if reply.is_none() {
-                    self.channel = ch;
-                }
                 let who = if reply.is_some() { "AI: made" } else { "Made" };
                 self.say(format!("{who} the sample {}. Ctrl+Z takes it out again.", g.name));
                 Ok(serde_json::json!({"done": format!("Made the sample {}", g.name), "channel": ch,

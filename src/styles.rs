@@ -1168,9 +1168,15 @@ pub fn start(p: &mut Project, a: &Value, own: &[Preset]) -> Result<Value, String
         at += bars;
     }
     m.call("write_clips", json!({"clips": clips, "replace": true}))?;
+    let names: Vec<_> = sections.iter().map(|s| json!({"name": s["name"], "bars": s["bars"]})).collect();
+    m.call("set_sections", json!({"sections": names}))?;
     for (i, n) in ["Drums", "Bass", "Chords", "Pad", "Strings", "Pluck", "Lead", "Crash", "Riser"].iter().enumerate() {
-        m.call("set_track", json!({"lane": i, "name": n}))?;
+        // A style without this part leaves its track empty, and an unnamed empty track does not show.
+        if m.p.clips.iter().any(|c| c.lane == i) {
+            m.call("set_track", json!({"lane": i, "name": n}))?;
+        }
     }
+    m.call("set_track", json!({"lane": 0, "icon": "drum"}))?;
     if let (Some(ch), false) = (parts.get("pad"), sweep.is_empty()) {
         let i = insert(&m, *ch);
         m.call("write_automation", json!({"insert": i, "setting": "filter_freq", "points": sweep, "lane": 9}))?;

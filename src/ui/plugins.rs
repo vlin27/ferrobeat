@@ -400,8 +400,7 @@ impl App {
             let id = r.id;
             match pick {
                 Pick::Instrument if self.project.channels.len() < MAX_CHANNELS => {
-                    self.channel = self.project.add_channel(&f.name, Instrument::Plugin(r));
-                    self.piano.selection.clear();
+                    self.new_track(&f.name, Instrument::Plugin(r));
                 }
                 Pick::Instrument => self.fail(format!("The limit is {MAX_CHANNELS} channels.")),
                 Pick::Effect(i) => self.project.inserts[i].plugins.push(PluginSlot { plugin: r, on: true }),
