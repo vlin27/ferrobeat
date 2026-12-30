@@ -97,6 +97,8 @@ pub trait Extra {
     fn owns_own(_name: &str) -> bool {
         false
     }
+    /// What stays when a ready-made sound takes the place of `old`.
+    fn keep_own(&mut self, _old: &Self) {}
     /// Every part that has a character.
     fn characters(&mut self) -> Vec<&mut crate::bass::Character>;
 }
@@ -114,6 +116,9 @@ macro_rules! large {
             }
             fn motion(&mut self) -> &mut Moves {
                 &mut self.motion
+            }
+            fn keep(&mut self, old: &Self) {
+                $crate::parts::Extra::keep_own(self, old);
             }
             fn character(&self) -> Option<Character> {
                 let mut s = self.clone();

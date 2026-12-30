@@ -168,6 +168,39 @@
         {"name": "Shredder", "about": "Each echo is cut into pieces and roughened, more so every time", "settings": {"room.on": false, "echo1.steps": 4, "echo1.feedback": 0.6, "echo1.pieces": 8, "echo1.piece_shape": 0.9, "echo1.bits": 7, "echo1.rate": 9000, "echo1.way": "PingPong", "echo1.level": -5, "echo1.first": true, "level": -2.6}},
         {"name": "Lighthouse", "about": "A hall whose brightness turns slowly, once in four bars", "settings": {"echo1.on": false, "room.decay": 4, "room.level": -2, "low_cut": 180, "high_cut": 2500, "lfo1.steps": 64, "links": [{"from": "Lfo1", "to": "high_cut", "amount": 0.4}, {"from": "Lfo1", "to": "width", "amount": 0.3}], "level": -0.7}}
       ]}
+    ]},
+    {"kind": "Voice", "groups": [
+      {"name": "In tune", "sounds": [
+        {"name": "Nobody will notice", "about": "Slow and gentle. Keeps the trembling of the voice and only moves the middle of each note. For good singing", "settings": {"tune.on": true, "tune.speed": 0.14, "tune.natural": 0.95, "low_cut": 80, "soften": 0.3, "level": 0.1}},
+        {"name": "Steady hand", "about": "In tune after a twentieth of a second, with half of the trembling left. For most singing", "settings": {"tune.on": true, "tune.speed": 0.05, "tune.natural": 0.5, "tune.character": "Warm", "low_cut": 90, "soften": 0.4, "tune.throat": -0.5, "level": 0.2}},
+        {"name": "Hard edges", "about": "Jumps from note to note at once. The well-known robotic singing of modern pop and trap. Set the key and scale of the song first", "settings": {"tune.on": true, "tune.speed": 0, "tune.natural": 0, "tune.stick": 0.1, "low_cut": 90, "tune.throat": 0.6, "level": 0.2}},
+        {"name": "Museum piece", "about": "As the first machines did it: small steps, duller, with a slide between the notes", "settings": {"tune.on": true, "tune.character": "Vintage", "tune.speed": 0.02, "tune.natural": 0.1, "tune.glide": 0.06, "soften": 0.2, "level": 0.1}},
+        {"name": "Five wires", "about": "Only five notes are right, so everything becomes a tune, even speech. Buzzing and bright", "settings": {"tune.on": true, "tune.scale": "MinorPentatonic", "tune.character": "Aggressive", "tune.speed": 0, "tune.natural": 0, "tune.stick": 0.3, "level": 0.7}}
+      ]},
+      {"name": "Another person", "sounds": [
+        {"name": "Upstairs neighbour", "about": "A very large man, an octave lower", "settings": {"tune.on": true, "tune.amount": 0, "tune.transpose": -12, "tune.throat": -5, "level": 1.2}},
+        {"name": "Pocket size", "about": "A tiny creature, seven half notes higher", "settings": {"tune.on": true, "tune.amount": 0, "tune.transpose": 7, "tune.throat": 6, "level": -0.3}},
+        {"name": "Same song, older singer", "about": "The same notes from a larger, darker throat", "settings": {"tune.on": true, "tune.amount": 0.4, "tune.throat": -3.5, "tune.character": "Warm", "level": 0.7}}
+      ]},
+      {"name": "More voices", "sounds": [
+        {"name": "Sister and brother", "about": "One voice a third above and one below, in the key. Set the key of the song first", "settings": {"tune.on": true, "tune.scale": "Major", "tune.speed": 0.05, "voice1.on": true, "voice1.level": -7, "voice1.throat": 0.8, "voice2.on": true, "voice2.interval": -3, "voice2.level": -7, "voice2.throat": -1, "level": -0.8}},
+        {"name": "Four at the window", "about": "A small choir around the voice: third, fifth and octave above, and one below", "settings": {"tune.on": true, "tune.scale": "Major", "tune.speed": 0.03, "voice1.on": true, "voice2.on": true, "voice3.on": true, "voice4.on": true, "voice4.level": -10, "harmony.level": -2, "harmony.loose": 0.5, "harmony.breath": 0.2, "level": -0.8}},
+        {"name": "Said it four times", "about": "The same line sung four more times, never quite alike. Makes one voice wide", "settings": {"voice1.on": true, "voice1.by": "Halves", "voice1.interval": 0, "voice1.fine": 9, "voice1.pan": -1, "voice2.on": true, "voice2.by": "Halves", "voice2.interval": 0, "voice2.fine": -11, "voice2.pan": 1, "voice2.late": 0.012, "voice3.on": true, "voice3.by": "Halves", "voice3.interval": 0, "voice3.fine": -5, "voice3.late": 0.021, "voice4.on": true, "voice4.by": "Halves", "voice4.interval": 0, "voice4.fine": 6, "voice4.late": 0.028, "voice4.pan": 0.7, "harmony.loose": 0.7, "harmony.breath": 0.6, "level": -1.9}},
+        {"name": "Shadow below", "about": "A dark double an octave down. For a chorus or a drop", "settings": {"voice1.on": true, "voice1.by": "Halves", "voice1.interval": -12, "voice1.level": -3, "voice1.pan": 0, "voice1.throat": -3, "voice1.late": 0.008, "level": -1.2}},
+        {"name": "Sing my chords", "about": "The four voices sing the notes of a channel. Choose it under 'Notes come from'", "settings": {"voice1.on": true, "voice1.by": "Notes", "voice2.on": true, "voice2.by": "Notes", "voice3.on": true, "voice3.by": "Notes", "voice4.on": true, "voice4.by": "Notes", "harmony.level": 3, "harmony.breath": 0.15, "level": -2.6}}
+      ]},
+      {"name": "Robots", "sounds": [
+        {"name": "Tin toy", "about": "Ten bands and one note: a cheap robot from an old film", "settings": {"robot.on": true, "robot.bands": 10, "synth.play": "Fixed", "synth.note": 43, "synth.saw": 0, "synth.pulse": 1, "synth.pulse_width": 0.3, "robot.low": 180, "robot.high": 5500, "robot.character": "Vintage", "level": 0.2}},
+        {"name": "Sings with the machine", "about": "A thick synth on the note of the voice, easy to understand", "settings": {"tune.on": true, "tune.speed": 0, "tune.natural": 0, "robot.on": true, "robot.bands": 40, "synth.copies": 5, "synth.detune": 22, "synth.octave": -1, "robot.air": -14, "level": -0.1}},
+        {"name": "Chords that talk", "about": "The chords of a channel speak the words. Choose it under 'Notes come from'", "settings": {"robot.on": true, "robot.bands": 28, "synth.play": "Notes", "synth.copies": 3, "synth.detune": 14, "robot.character": "Warm", "robot.air": -18, "robot.release": 0.04, "level": 0.1}},
+        {"name": "Secret", "about": "Only breath: every word is whispered", "settings": {"robot.on": true, "robot.bands": 48, "synth.saw": 0, "synth.noise": 1, "robot.low": 250, "robot.full": 1, "level": -0.3}},
+        {"name": "Words turn to fog", "about": "Each word melts into a long cloud. For the space between two lines", "settings": {"robot.on": true, "robot.bands": 24, "robot.release": 1.6, "robot.attack": 0.05, "robot.consonants": -60, "synth.copies": 7, "synth.detune": 28, "synth.wide": 1, "synth.glide": 0.2, "level": -0.3}},
+        {"name": "Bees in a bottle", "about": "Thin, ringing bands, evenly spaced. Hardly words any more", "settings": {"robot.on": true, "robot.bands": 60, "robot.spacing": "Straight", "robot.width": 0.35, "synth.octave": 1, "robot.character": "Aggressive", "robot.low": 300, "robot.high": 7000, "level": -0.4}}
+      ]},
+      {"name": "In motion", "sounds": [
+        {"name": "Mouth like rubber", "about": "The throat grows and shrinks once a bar", "settings": {"tune.on": true, "tune.amount": 0, "lfo1.shape": "Triangle", "lfo1.steps": 16, "links": [{"from": "Lfo1", "to": "tune.throat", "amount": 0.3}], "level": 0.8}},
+        {"name": "Trapdoor", "about": "Macro 1 lets the voice fall two octaves. For the end of a line before the drop", "settings": {"tune.on": true, "tune.amount": 0, "tune.throat_follows": 0.4, "macro1": 0.25, "macro1.name": "Fall", "links": [{"from": "Macro1", "to": "tune.transpose", "amount": -0.5}], "level": 1.1}}
+      ]}
     ]}
   ],
   "patterns": [

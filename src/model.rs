@@ -15,7 +15,7 @@ pub const INSERTS: usize = 33; // 0 is the master
 pub const LANES: usize = 24;
 pub const STEP_KEY: u8 = 60;
 pub const MAX_CHANNELS: usize = 128;
-pub const FORMAT_VERSION: u32 = 12;
+pub const FORMAT_VERSION: u32 = 13;
 pub const MAX_TICK: u32 = BAR * 2000;
 
 /// A plugin's own settings, as the plugin wrote them. Shared, so copies of a project stay cheap.
@@ -567,6 +567,15 @@ impl Project {
                 b.dip_from = b.dip_from.filter(|c| *c != i).map(|c| c - (c > i) as usize);
             }
         }
+        let moved = |fx: &mut Vec<Slot>| {
+            for s in fx {
+                if let Effect::Voice(v) = &mut s.effect {
+                    v.from = v.from.filter(|c| *c != i).map(|c| c - (c > i) as usize);
+                }
+            }
+        };
+        self.inserts.iter_mut().for_each(|x| moved(&mut x.fx));
+        self.channels.iter_mut().for_each(|c| c.instrument.chains(moved));
         self.curves.retain_mut(|c| match &mut c.target {
             Target::Channel { channel, .. } if *channel == i => false,
             Target::Channel { channel, .. } => {

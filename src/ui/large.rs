@@ -47,7 +47,9 @@ pub fn header<T: Large>(ui: &mut Ui, x: &mut T, id: Id) {
                     }
                     if ui.button(&r.name).on_hover_text(&r.about).clicked() {
                         if let Some(e) = T::of(&r.effect) {
-                            *x = e.clone();
+                            let mut e = e.clone();
+                            e.keep(x);
+                            *x = e;
                         }
                         ui.close();
                     }

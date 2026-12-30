@@ -24,6 +24,7 @@ mod sampler;
 mod shape;
 mod sound;
 mod stereo;
+mod voice;
 mod widgets;
 
 use crate::audio::{self, Audio};
@@ -583,6 +584,12 @@ impl App {
             }
             if c.tool == "match_tone" {
                 if let Err(e) = self.ai_match_tone(&c) {
+                    let _ = c.reply.send(Err(e));
+                }
+                continue;
+            }
+            if c.tool == "write_down_melody" {
+                if let Err(e) = self.ai_melody(&c) {
                     let _ = c.reply.send(Err(e));
                 }
                 continue;
@@ -1555,6 +1562,8 @@ impl eframe::App for App {
         // For the effects that draw the sound they work on.
         ctx.data_mut(|d| d.insert_temp(Id::unique("shared"), self.shared.clone()));
         ctx.data_mut(|d| d.insert_temp(Id::unique("bpm"), self.project.bpm));
+        let names: Arc<Vec<String>> = Arc::new(self.project.channels.iter().map(|c| c.name.clone()).collect());
+        ctx.data_mut(|d| d.insert_temp(Id::unique("channels"), names));
         self.shortcuts(&ctx);
         if self.settings.full_view {
             Panel::top("bar").show(ui, |ui| {

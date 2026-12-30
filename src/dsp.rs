@@ -17,6 +17,8 @@ pub mod eqfilter;
 pub mod movement;
 pub mod moves;
 pub mod stereo;
+mod vocoder;
+pub mod voice;
 pub mod space;
 
 pub fn db(x: f32) -> f32 {
@@ -1101,6 +1103,7 @@ pub struct FxState {
     distortion: Option<Box<distortion::Player>>,
     movement: Option<Box<movement::Player>>,
     stereo: Option<Box<stereo::Player>>,
+    voice: Option<Box<voice::Player>>,
     echo_room: Option<Box<echoroom::Player>>,
     /// Something may still be sounding inside.
     used: bool,
@@ -1112,6 +1115,7 @@ pub fn lateness(e: &Effect) -> usize {
         Effect::Limiter(_) => AHEAD,
         Effect::EqFilter(x) => x.lateness(),
         Effect::Distortion(x) => x.lateness(),
+        Effect::Voice(x) => x.lateness(),
         _ => 0,
     }
 }
@@ -1172,6 +1176,7 @@ impl FxState {
             distortion: (kind == FxKind::Distortion).then(|| Box::new(distortion::Player::new(rate))),
             movement: (kind == FxKind::Movement).then(|| Box::new(movement::Player::new(rate))),
             stereo: (kind == FxKind::Stereo).then(|| Box::new(stereo::Player::new(rate))),
+            voice: (kind == FxKind::Voice).then(|| Box::new(voice::Player::new(rate))),
             echo_room: (kind == FxKind::EchoRoom).then(|| Box::new(echoroom::Player::new(rate))),
             used: false,
         }
@@ -1217,9 +1222,24 @@ impl FxState {
         if let Some(p) = &mut self.stereo {
             p.clear();
         }
+        if let Some(p) = &mut self.voice {
+            p.clear();
+        }
         if let Some(p) = &mut self.echo_room {
             p.clear();
         }
+    }
+
+    /// The notes that are down during the sound that comes next, for the effect that follows them.
+    pub fn hear(&mut self, notes: impl Iterator<Item = voice::Down>) {
+        if let Some(p) = &mut self.voice {
+            p.hear(notes);
+        }
+    }
+
+    /// The note that is sung now and the one that comes out.
+    pub fn notes(&self) -> [f32; 2] {
+        self.voice.as_ref().map_or([f32::NAN; 2], |p| p.notes())
     }
 
     pub fn run(&mut self, buf: &mut [[f32; 2]], effect: &Effect, s: &Scene) {
@@ -1233,6 +1253,7 @@ impl FxState {
             Effect::Distortion(x) => self.distortion.as_mut().is_some_and(|p| p.run(buf, x, s)),
             Effect::Movement(x) => self.movement.as_mut().is_some_and(|p| p.run(buf, x, s)),
             Effect::Stereo(x) => self.stereo.as_mut().is_some_and(|p| p.run(buf, x, s)),
+            Effect::Voice(x) => self.voice.as_mut().is_some_and(|p| p.run(buf, x, s)),
             Effect::Comp(x) => self.comp(buf, x, s.rate),
             Effect::Shaper(x) => self.shaper(buf, x, s.rate),
             Effect::Chorus(x) => self.chorus(buf, x, s.rate),

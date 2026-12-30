@@ -38,7 +38,7 @@ fn tool(name: &str, about: &str, props: Value, required: &[&str]) -> Value {
     })
 }
 
-const KINDS: [&str; 17] = ["synth", "super_synth", "bass", "drums", "fm", "pluck", "drum", "struck", "held", "organ", "sample", "effects", "EqFilter", "EchoRoom", "Distortion", "Movement", "Stereo"];
+const KINDS: [&str; 18] = ["synth", "super_synth", "bass", "drums", "fm", "pluck", "drum", "struck", "held", "organ", "sample", "effects", "EqFilter", "EchoRoom", "Distortion", "Movement", "Stereo", "Voice"];
 
 pub fn list() -> Value {
     let int = json!({"type": "integer", "minimum": 0});
@@ -360,6 +360,7 @@ pub fn list() -> Value {
              So does Distortion, for warmth, grit, digital damage, pedals and amplifiers: {\"Distortion\": {\"drive1.kind\": \"Tape\", \"drive1.drive\": 12}}. \
              So does Movement, for chorus, flanger, phaser, chopped volume, half speed, tape stops and stutters: {\"Movement\": {\"chop.on\": true, \"chop.slot\": 7}}. \
              So does Stereo, for place, width and volume: {\"Stereo\": {\"wide.width\": 1.4, \"wide.centre_below\": 120}}. \
+             So does Voice, for singing: tuning, harmony, robot voices: {\"Voice\": {\"tune.on\": true, \"tune.key\": \"A\", \"tune.scale\": \"Minor\"}}. \
              For sidechain ducking, set duck_on and duck_from to the kick's insert. For a loud finished song, put a Limiter last on the master.",
             json!({"insert": int, "name": text, "volume": {"type": "number", "minimum": 0, "maximum": 1.25, "description": "Fader. 1 leaves it as it is. A change in dB is 40*log10(new/old): multiply by 0.89 for 2 dB quieter, 0.84 for 3, 0.71 for 6"}, "pan": num, "mute": flag, "solo": flag, "fx": object, "effects": {"type": "array", "items": effect},
                 "output": {"type": "integer", "minimum": 0, "description": "Where it goes: 0 for the master, or another insert to group them"},
@@ -375,6 +376,12 @@ pub fn list() -> Value {
                 "bank": {"type": "integer", "minimum": 1, "maximum": 8, "description": "Which drawn curve to change, 1 unless given"},
                 "most": {"type": "number", "minimum": 1, "maximum": 24, "description": "The most it may raise or lower, in dB. 9 unless given"},
                 "bar": num, "bars": num}),
+            &["insert"]
+        ),
+        tool(
+            "write_down_melody",
+            "Listens to one voice or instrument that sings or plays single notes on an insert, such as a recording in an audio clip, and returns its notes in steps, ready for write_notes. A Voice effect on the insert is left out, so it is what was really sung. Changes nothing. To correct singing by hand, write the notes to a muted channel, change them, and let Voice follow that channel with tune.by Notes. Takes a few seconds.",
+            json!({"insert": int, "bar": num, "bars": num, "lowest": {"type": "string", "enum": ["High", "Middle", "Low"], "description": "The lowest note to expect: about 150, 75 (default) or 40 Hz"}}),
             &["insert"]
         ),
         tool(
@@ -444,7 +451,7 @@ pub fn list() -> Value {
         ),
         tool(
             "batch",
-            "Run several editing tools in order as one undo step. If one fails, none of them count. Not for listen, balance, match_tone, resample, transport, undo, plugins, files or export. A start_song in here is not balanced.",
+            "Run several editing tools in order as one undo step. If one fails, none of them count. Not for listen, balance, match_tone, write_down_melody, resample, transport, undo, plugins, files or export. A start_song in here is not balanced.",
             json!({"calls": {"type": "array", "items": {"type": "object", "properties": {"tool": text, "args": object}, "required": ["tool", "args"], "additionalProperties": false}}}),
             &["calls"]
         ),
@@ -2375,6 +2382,7 @@ mod tests {
             "set_plugin",
             "balance",
             "match_tone",
+            "write_down_melody",
             "get_app",
             "set_app",
             "find_samples",
