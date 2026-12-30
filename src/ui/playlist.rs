@@ -64,6 +64,7 @@ impl Default for State {
 impl App {
     /// Settings of the chosen audio clip, or the button to add one. True if a clip is chosen.
     pub fn audio_header(&mut self, ui: &mut Ui) -> bool {
+        let tempo = auto::Tempo::new(&self.project);
         let Some(c) = self.playlist.chosen.and_then(|i| self.project.audio.get_mut(i)) else {
             if ui.button("Add audio...").on_hover_text("Place sound files on the playlist").clicked() {
                 self.dialog(ui.ctx(), |d| d.add_filter("Sound files", &files::AUDIO).pick_files().map(Job::Audio));
@@ -81,6 +82,24 @@ impl App {
             DragValue::new(&mut c.offset).range(0.0..=36000.0).speed(0.01).max_decimals(3).prefix("Skip ").suffix(" s"),
         )
         .on_hover_text("How much of the file's start to leave out");
+        let mut on = c.bpm > 0.0;
+        let tip = "Stretch the recording to the song's tempo, without changing its pitch";
+        if toggle(ui, &mut on, "Fit tempo", ACCENT, tip).clicked() {
+            let secs = self
+                .samples
+                .get(&c.path)
+                .and_then(|s| s.as_ref().ok())
+                .map_or(1.0, |s| s.frames.len() as f64 / s.rate as f64);
+            let bpm = if on { crate::stretch::guess(&c.name, secs, self.project.bpm) } else { 0.0 };
+            c.fit(bpm, &tempo);
+        }
+        if c.bpm > 0.0 {
+            let mut bpm = c.bpm;
+            let v = DragValue::new(&mut bpm).range(20.0..=400.0).speed(0.1).max_decimals(2).suffix(" BPM");
+            if ui.add(v).on_hover_text("The recording's own tempo").changed() {
+                c.fit(bpm, &tempo);
+            }
+        }
         ui.label(RichText::new(&c.name).color(DIM));
         true
     }
@@ -312,8 +331,12 @@ impl App {
                 Some(Ok(s)) => {
                     let begin = tempo.secs(c.start as f64);
                     let frame = |x: f32| {
-                        let secs = tempo.secs(c.start as f64 + ((x - b.left()) / zx) as f64) - begin;
-                        ((secs + c.offset as f64) * s.rate as f64).max(0.0) as usize
+                        let ticks = ((x - b.left()) / zx) as f64;
+                        let secs = match c.bpm > 0.0 {
+                            true => c.file_secs(ticks),
+                            false => tempo.secs(c.start as f64 + ticks) - begin + c.offset as f64,
+                        };
+                        (secs * s.rate as f64).max(0.0) as usize
                     };
                     for px in seen.left() as i32..seen.right() as i32 {
                         let from = frame(px as f32);

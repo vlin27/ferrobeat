@@ -10,6 +10,7 @@ mod midi;
 mod model;
 mod plugins;
 mod record;
+mod stretch;
 mod tools;
 mod ui;
 
@@ -33,7 +34,11 @@ fn ready(project: &Path) -> Result<(engine::Song, Vec<plugins::Live>), String> {
         nodes.insert(r.id, l.node.clone());
         loaded.push(l);
     }
-    let audio = p.audio.iter().map(|c| Ok(Some(files::load_audio(Path::new(&c.path))?.into())));
+    let tempo = auto::Tempo::new(&p);
+    let audio = p.audio.iter().map(|c| {
+        let s = files::load_audio(Path::new(&c.path))?;
+        Ok(Some(if c.bpm > 0.0 { stretch::Plan::new(c, &tempo).run(&s) } else { s }.into()))
+    });
     let audio = audio.collect::<Result<_, String>>()?;
     let t = std::time::Instant::now();
     let song = engine::Song::compile(&p, samples, 0).with_plugins(&nodes).with_audio(audio);

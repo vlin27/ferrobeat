@@ -748,7 +748,9 @@ fn play_audio(
         let [start, end] = [start, end].map(|t| tempo.secs(t) * rate as f64);
         let gain = c.volume * c.volume;
         let edge = 0.002 * rate as f64;
-        let skip = c.offset as f64 * s.rate as f64;
+        // A stretched clip comes ready cut.
+        let offset = if c.bpm > 0.0 { 0.0 } else { c.offset as f64 };
+        let skip = offset * s.rate as f64;
         let step = (s.rate / rate) as f64;
         let bus = &mut buses[c.insert.min(INSERTS - 1)][done..done + n];
         for (i, o) in bus.iter_mut().enumerate() {
@@ -893,6 +895,7 @@ mod tests {
             offset: 0.0,
             volume: 1.0,
             insert: 1,
+            bpm: 0.0,
         };
         p.audio.push(clip);
         let frames: Vec<_> = (0..60000).map(|i| [(i as f32 * 0.05).sin() * 0.3; 2]).collect();
@@ -1029,7 +1032,7 @@ mod tests {
         let s = Sample { frames: (0..400_000).map(|i| [tone(i); 2]).collect(), rate: 48000.0 };
         let (path, name) = (String::new(), String::new());
         let (start, len) = (BAR, BAR * 7);
-        p.audio.push(AudioClip { path, name, lane: 1, start, len, offset: 0.0, volume: 1.0, insert: 0 });
+        p.audio.push(AudioClip { path, name, lane: 1, start, len, offset: 0.0, volume: 1.0, insert: 0, bpm: 0.0 });
         let out = render(song(&p).with_audio(vec![Some(Arc::new(s))]), true, 48000);
         let at = (tempo.secs(BAR as f64) * 48000.0).ceil() as usize;
         for i in (200..390_000).step_by(997) {

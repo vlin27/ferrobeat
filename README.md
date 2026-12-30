@@ -29,6 +29,7 @@ Press F1 in the app for the shortcuts.
 
 - Channel rack with step buttons, any pattern length up to 256 steps, swing
 - Two-oscillator synth, four synthesised drums, sampler
+- Fit tempo: stretches a recording to the song's tempo without changing its pitch
 - Tracks stay in time when a plugin delays its sound
 - Piano roll with move, resize, select, copy and paste, velocity
 - Playlist with 12 lanes
@@ -64,7 +65,7 @@ Linux. Then use Add channel, VST3 instrument, or "+ VST3 effect" in the mixer.
 
 ## Not there yet
 
-VST2 and CLAP plugins, time stretching, hearing the microphone through the app, ASIO.
+VST2 and CLAP plugins, hearing the microphone through the app, ASIO.
 
 ## How the code is laid out
 
@@ -79,6 +80,7 @@ VST2 and CLAP plugins, time stretching, hearing the microphone through the app, 
 | `src/audio.rs` | Sound card and MIDI input |
 | `src/files.rs` | Projects, WAV reading and writing |
 | `src/midi.rs` | MIDI files |
+| `src/stretch.rs` | Fitting recordings to the tempo |
 | `src/tools.rs` | The edits an AI assistant can make |
 | `src/mcp.rs` | The MCP server and its link to the open app |
 | `src/ui/` | The window |
