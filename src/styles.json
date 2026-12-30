@@ -169,7 +169,7 @@
    "progressions": ["minor_soul", "minor_vamp", "major_soul"],
    "bars_per_chord": 2,
    "scales": ["minor"],
-   "kit": "Drum and bass",
+   "kit": "Studio drums",
    "beats": [
     {"Kick": "X---------X-----", "Snare": "----X-------X---", "Ghost snare": "-------o-o-------------o-o----o-", "Hat": "xoxoxoxoxoxoxoxo", "Shaker": "x-x-x-xox-x-x-xo"},
     {"Kick": "X---------X-----X--x------X-----", "Snare": "----X-------X---", "Ghost snare": "--o----o-o---o----o----o-oo---o-", "Hat": "xoXoxoXoxoXoxoXo", "Ride": "--o---o---o---o-"},
@@ -328,7 +328,7 @@
    "progressions": ["minor_soul", "major_soul"],
    "bars_per_chord": 1,
    "scales": ["minor"],
-   "kit": "Lo-fi",
+   "kit": "Jazz drums",
    "beats": [
     {"Kick": "X----x----X-----X------x--X-----", "Snare": "----X-------X---", "Hat": "x-o-x-o-x-o-x-oo", "Shaker": "--x---x---x---x-", "Vinyl": "x==============="},
     {"Kick": "X------x--X--x--", "Snare": "----X-------X-o-", "Hat": "x-x-o-x-x-x-o-x-", "Rim": "-----------x---------------x-x--", "Vinyl": "x==============="},
@@ -398,7 +398,7 @@
     "bass": {"sounds": ["House bass", "Finger bass", "Funk bass"], "rows": ["--1=--1=--1=--5=", "1=-1--1=--1-5=n-", "--1=-1--8=--1=n="], "low": 31, "mono": true},
     "chords": {"sounds": ["House piano", "Electric piano", "House organ", "Suitcase piano"], "rows": ["x=-x=-x=--x=-x=-", "X==---x==---x=--", "--x=--x=-x=---x="], "center": 64},
     "pad": {"sounds": ["Warm pad", "Strings"], "rows": ["X==============="], "center": 62},
-    "strings": {"sounds": ["Strings", "Synth strings"], "rows": ["X==============="], "center": 72},
+    "strings": {"sounds": ["Strings", "Slow strings"], "rows": ["X==============="], "center": 72},
     "pluck": {"sounds": ["Synth pluck", "Marimba", "Clavinet"], "rows": ["1-32-1-3-2-31-4-", "--1--2--3--1-2--"], "center": 72},
     "lead": {"sounds": ["Vocal chops", "Vibraphone", "Square lead", "Flute"], "rows": ["x=-x=-x===------x=-x=-x=x===----", "------x=x=x=--------x=x===x====="], "center": 72}
    },
@@ -753,7 +753,7 @@
    "progressions": ["minor_pop", "major_pop", "major_groove"],
    "bars_per_chord": 1,
    "scales": ["minor"],
-   "kit": "Rock",
+   "kit": "Studio drums",
    "beats": [
     {"Kick": "X-------X-X-----", "Snare": "----X-------X---", "Hat": "x-x-x-x-x-x-x-x-"},
     {"Kick": "X-----X-X-------X--X----X-X-----", "Snare": "----X-------X---", "Ride": "x-x-x-x-x-x-x-x-"},
@@ -818,7 +818,7 @@
    "progressions": ["minor_vamp", "major_soul"],
    "bars_per_chord": 1,
    "scales": ["minor"],
-   "kit": "House",
+   "kit": "Studio drums",
    "beats": [
     {"Kick": "X---X---X---X---", "Clap": "----X-------X---", "Open hat": "--X---X---X---X-", "Hat": "xxxxxxxxxxxxxxxx"},
     {"Kick": "X-----X---X-----X-X---X---X--X--", "Clap": "----X-------X---", "Hat": "x-xxx-xxx-xxx-xx", "Conga": "--xx--x---xx--x-"}

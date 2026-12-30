@@ -571,6 +571,24 @@ impl Maker<'_> {
     }
 }
 
+/// A sound for a drum the kit does not have.
+fn spare(drum: &str, kit: &str) -> String {
+    match (drum, kit.to_lowercase().as_str()) {
+        ("Rim" | "Perc", _) => "Rimshot",
+        ("Snap", _) => "Finger snap",
+        // Real kits get real cymbals, and soft hits on their own snare.
+        ("Crash", "studio drums") => "Studio crash",
+        ("Crash", "jazz drums") => "Jazz crash",
+        ("Crash", _) => "Crash cymbal",
+        ("Ghost snare", "studio drums") => "Studio snare",
+        ("Ghost snare", "jazz drums") => "Jazz snare",
+        ("Vinyl", _) => "Vinyl noise",
+        ("Clap", _) => "Wide clap",
+        (n, _) => n,
+    }
+    .into()
+}
+
 /// Sounds that are installed, in the style's order.
 fn installed(names: &[String], own: &[Preset]) -> Vec<String> {
     names.iter().filter(|n| presets::find(n, own).is_some()).cloned().collect()
@@ -728,6 +746,13 @@ pub fn start(p: &mut Project, a: &Value, own: &[Preset]) -> Result<Value, String
                 drums.insert(n.to_string(), i as usize);
             }
         }
+        // Kits of real drums use other names for the same jobs.
+        for (ours, theirs) in [("Rim", "Side stick"), ("Tom", "Low tom")] {
+            if let (false, Some(i)) = (drums.contains_key(ours), drums.get(theirs).copied()) {
+                drums.remove(theirs);
+                drums.insert(ours.into(), i);
+            }
+        }
     }
     // A small one every eight bars, and another into the next section.
     let fills: Vec<&Beat> = if style.fills.is_empty() {
@@ -740,16 +765,6 @@ pub fn start(p: &mut Project, a: &Value, own: &[Preset]) -> Result<Value, String
         .flat_map(|b| b.keys().cloned())
         .filter(|n| !without.contains(&n.to_lowercase()))
         .collect();
-    let spare = |n: &str| {
-        match n {
-            "Rim" | "Perc" => "Rimshot",
-            "Snap" => "Finger snap",
-            "Crash" => "Crash cymbal",
-            "Ghost snare" => "Ghost snare",
-            n => n,
-        }
-        .to_string()
-    };
     let mut wanted_drums = used.clone();
     wanted_drums.extend(from_kit.iter().filter(|n| drums.contains_key(**n)).map(|n| n.to_string()));
     if !no_drums {
@@ -762,7 +777,7 @@ pub fn start(p: &mut Project, a: &Value, own: &[Preset]) -> Result<Value, String
             drums.values_mut().filter(|v| **v > *i).for_each(|v| *v -= 1);
         }
         for n in used.iter().filter(|n| !drums.contains_key(*n)).cloned().collect::<Vec<_>>() {
-            let preset = style.add.get(&n).cloned().unwrap_or_else(|| spare(&n));
+            let preset = style.add.get(&n).cloned().unwrap_or_else(|| spare(&n, &kit));
             if presets::find(&preset, own).is_none() {
                 continue;
             }
@@ -827,7 +842,7 @@ pub fn start(p: &mut Project, a: &Value, own: &[Preset]) -> Result<Value, String
         if !no_drums && !without.contains(&n.to_lowercase()) && !without.contains("effects") {
             let i = match drums.get(n) {
                 Some(i) => *i,
-                None => m.call("add_channel", json!({"name": n, "preset": spare(n), "volume": vol}))?["channel"]
+                None => m.call("add_channel", json!({"name": n, "preset": spare(n, &kit), "volume": vol}))?["channel"]
                     .as_u64()
                     .unwrap_or(0) as usize,
             };
@@ -882,6 +897,17 @@ pub fn start(p: &mut Project, a: &Value, own: &[Preset]) -> Result<Value, String
         if let Some(v) = style.send.get(n).or(BOOK.sends.get(n)) {
             let i = insert(&m, ch);
             m.call("set_mixer", json!({"insert": i, "sends": [{"to": verb, "amount": v}]}))?;
+        }
+    }
+
+    // Real drums peak far above their body, so the peaks are rounded off the way a mix engineer would.
+    if ["studio drums", "jazz drums"].contains(&kit.to_lowercase().as_str()) {
+        for (n, gain, ceiling) in [("Kick", 8.0, -9.0), ("Snare", 7.0, -9.0), ("Ghost snare", 4.0, -14.0)] {
+            if let Some(ch) = drums.get(n) {
+                let i = insert(&m, *ch);
+                let fx = json!({"clipper_on": true, "clipper_gain": gain, "clipper_ceiling": ceiling});
+                m.call("set_mixer", json!({"insert": i, "fx": fx}))?;
+            }
         }
     }
 
@@ -1283,11 +1309,9 @@ mod tests {
             for b in s.beats.iter().chain(&s.fills) {
                 for (n, row) in b {
                     assert!([16, 32].contains(&row.len()), "{} {n}: {row}", s.name);
-                    let extra = s.add.get(n).map_or(n.as_str(), |x| x);
-                    let known = kit.parts.iter().any(|p| p.0 == n)
-                        || presets::find(extra, &[]).is_some()
-                        || n == "Rim"
-                        || n == "Perc";
+                    let extra = s.add.get(n).cloned().unwrap_or_else(|| spare(n, &s.kit));
+                    let same = |x: &str| x == n || (n == "Tom" && x == "Low tom");
+                    let known = kit.parts.iter().any(|p| same(p.0)) || presets::find(&extra, &[]).is_some();
                     assert!(known, "{} has no {n}", s.name);
                 }
             }
