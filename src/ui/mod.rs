@@ -4,6 +4,7 @@ mod shared;
 mod super_synth;
 mod browser;
 mod curve;
+mod drums;
 mod easy;
 mod heads;
 mod icons;
@@ -69,6 +70,8 @@ enum Job {
     Relink(usize, PathBuf),
     /// A recording or picture for a set of overtones: channel, layer and which set.
     Frames(usize, usize, usize, PathBuf, bool),
+    /// Sound files for a pad of a Drums channel.
+    PadSamples(usize, usize, Vec<PathBuf>),
     Export(PathBuf, bool, bool),
     Exported(Result<PathBuf, String>),
     Stretched(u64, String, Arc<Sample>),
@@ -90,6 +93,10 @@ pub struct App {
     /// What the engine last received.
     sent: Option<(Project, usize)>,
     samples: HashMap<String, Result<Arc<Sample>, String>>,
+    /// The pad of a Drums channel that is picked, whether it waits for its key, and which one the pointer is on.
+    pad: usize,
+    learn: bool,
+    over_pad: Option<usize>,
     /// Recordings stretched to the tempo, by `Plan::key`.
     stretched: HashMap<u64, Arc<Sample>>,
     /// The newest stretched version of each file, to play while a better one is made.
@@ -183,6 +190,9 @@ impl App {
             path: None,
             sent: None,
             samples: HashMap::new(),
+            pad: 0,
+            learn: false,
+            over_pad: None,
             stretched: HashMap::new(),
             latest: HashMap::new(),
             stretching: false,
@@ -365,8 +375,11 @@ impl App {
                 self.made(Plan::new(c, &tempo), &c.path, c.path.clone(), s, whole, &mut used)
             })
             .collect();
+        let files: Vec<Vec<String>> =
+            self.project.channels.iter().map(|c| c.instrument.pad_files().map(String::from).collect()).collect();
+        let layers = files.iter().map(|l| l.iter().map(|f| self.sound(f)).collect()).collect();
         self.stretched.retain(|k, _| used.contains(k));
-        Song::compile(&self.project, list, self.pattern).with_plugins(&self.nodes()).with_audio(audio)
+        Song::compile(&self.project, list, self.pattern).with_layers(layers).with_plugins(&self.nodes()).with_audio(audio)
     }
 
     fn sync_engine(&mut self) {
@@ -924,6 +937,7 @@ impl App {
                 Job::Heard(b, all) => self.heard(b, all),
                 Job::Grabbed(g, made, reply) => self.grabbed(g, made, reply),
                 Job::Frames(ch, layer, over, p, picture) => self.take_frames(ch, layer, over, &p, picture),
+                Job::PadSamples(ch, pad, v) => self.pad_samples(ch, pad, v),
                 Job::Relink(ch, p) => match files::load_audio(&p) {
                     Ok(s) => {
                         let path = p.to_string_lossy().into_owned();
@@ -1511,6 +1525,7 @@ impl eframe::App for App {
         let playlist = self.playlist.area;
         match (playlist, ctx.input(|i| i.pointer.latest_pos())) {
             (Some(r), Some(p)) if r.contains(p) => wavs.iter().for_each(|w| self.add_audio(w, None, 0)),
+            _ if self.over_pad.is_some() => self.pad_samples(self.channel, self.over_pad.unwrap_or(0), wavs),
             _ => self.add_samples(wavs),
         }
         if let Some(p) = projects.into_iter().next() {

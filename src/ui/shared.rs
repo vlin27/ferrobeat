@@ -29,6 +29,24 @@ pub const MOVES: &[(&str, &str)] = &[
     ("env3.decay", "Envelope 3: decay"),
 ];
 
+/// The list of knobs a link can turn, by the names people see. An empty name becomes that of the first choice for a new
+/// link.
+pub fn pick_knob(ui: &mut Ui, i: usize, to: &mut String, knobs: &[&[(&str, &str)]]) {
+    if to.is_empty() {
+        *to = "cutoff".into();
+        return;
+    }
+    let all = || knobs.iter().flat_map(|k| k.iter());
+    let name = all().find(|x| x.0 == *to).map_or_else(|| to.replace(['_', '.'], " "), |x| x.1.into());
+    ComboBox::from_id_salt(("to", i)).width(150.0).selected_text(name).show_ui(ui, |ui| {
+        for (k, n) in all() {
+            if ui.selectable_label(to == k, *n).clicked() {
+                *to = (*k).into();
+            }
+        }
+    });
+}
+
 pub fn level_db(v: f32) -> String {
     if v <= SILENT { "off".into() } else { dbs(v) }
 }
@@ -110,8 +128,8 @@ pub fn drawing(ui: &mut Ui, f: impl Fn(f32) -> f32) {
 }
 
 /// Wobbles, envelopes, macro knobs, the pad and the links. `first` adds what wobble 1 turns by itself, and `to`
-/// lets the person pick a knob for a link, or names the one that a new link starts with.
-pub fn movement(ui: &mut Ui, at: Place, m: &mut Links, first: impl FnOnce(&mut Ui), to: impl Fn(&mut Ui, usize, &mut String)) {
+/// lets the person pick a knob for a link, or names the one that a new link starts with. `tip` stands under the links.
+pub fn movement(ui: &mut Ui, at: Place, m: &mut Links, tip: &str, first: impl FnOnce(&mut Ui), to: impl Fn(&mut Ui, usize, &mut String)) {
     let id = Id::unique(("moves", at.head.len()));
     let (mut lfo, mut env) = ui.data(|d| d.get_temp::<(usize, usize)>(id)).unwrap_or_default();
     flow(ui, |ui| {
@@ -179,7 +197,7 @@ pub fn movement(ui: &mut Ui, at: Place, m: &mut Links, first: impl FnOnce(&mut U
             }
         });
         section(ui, "Pad", |ui| pad(ui, at, m));
-        section(ui, "Links: what turns which knob", |ui| links(ui, m, to));
+        section(ui, "Links: what turns which knob", |ui| links(ui, &mut m.links, MAX_LINKS, tip, to));
     });
     ui.data_mut(|d| d.insert_temp(id, (lfo, env)));
 }
@@ -238,7 +256,8 @@ fn pad(ui: &mut Ui, place: Place, m: &mut Links) {
     });
 }
 
-fn links(ui: &mut Ui, m: &mut Links, to: impl Fn(&mut Ui, usize, &mut String)) {
+/// The list of links: what turns which knob, and how far. No more than `most` of them.
+pub fn links(ui: &mut Ui, all: &mut Vec<Link>, most: usize, tip: &str, to: impl Fn(&mut Ui, usize, &mut String)) {
     let pick = |ui: &mut Ui, id: (&str, usize), s: &mut Source, none: &str| {
         let name = |s: Source| if s == Source::Always { none.to_string() } else { s.label().to_string() };
         ComboBox::from_id_salt(id).width(110.0).selected_text(name(*s)).show_ui(ui, |ui| {
@@ -251,13 +270,13 @@ fn links(ui: &mut Ui, m: &mut Links, to: impl Fn(&mut Ui, usize, &mut String)) {
     to(ui, 0, &mut first);
     ui.vertical(|ui| {
         let mut gone = None;
-        if !m.links.is_empty() {
+        if !all.is_empty() {
             Grid::new("links").num_columns(5).spacing(vec2(6.0, 3.0)).show(ui, |ui| {
                 for t in ["This", "turns this", "by", "scaled by", ""] {
                     ui.label(RichText::new(t).size(11.0).color(DIM));
                 }
                 ui.end_row();
-                for (i, l) in m.links.iter_mut().enumerate() {
+                for (i, l) in all.iter_mut().enumerate() {
                     pick(ui, ("from", i), &mut l.from, "Always");
                     to(ui, i, &mut l.to);
                     let mut v = l.amount * 100.0;
@@ -273,13 +292,13 @@ fn links(ui: &mut Ui, m: &mut Links, to: impl Fn(&mut Ui, usize, &mut String)) {
             });
         }
         if let Some(i) = gone {
-            m.links.remove(i);
+            all.remove(i);
         }
         ui.horizontal(|ui| {
-            if ui.add_enabled(m.links.len() < MAX_LINKS, Button::new("+ Link")).clicked() {
-                m.links.push(Link { from: Source::Lfo1, by: Source::Always, to: first.clone(), amount: 0.2 });
+            if ui.add_enabled(all.len() < most, Button::new("+ Link")).clicked() {
+                all.push(Link { from: Source::Lfo1, by: Source::Always, to: first.clone(), amount: 0.2 });
             }
-            ui.label(RichText::new("Or right-click a knob to link it").size(11.0).color(DIM));
+            ui.label(RichText::new(tip).size(11.0).color(DIM));
         });
     });
 }
@@ -497,5 +516,17 @@ fn grid(ui: &mut Ui, slot: usize, patterns: &mut Vec<Riff>) {
     }
     if riff != old {
         *riff_mut(patterns, slot) = riff;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_movement_is_a_knob() {
+        for (k, _) in MOVES {
+            assert!(Links::default().moves(k), "{k}");
+        }
     }
 }

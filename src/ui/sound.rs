@@ -65,6 +65,16 @@ pub fn plain_knobs(i: &Instrument) -> &'static [Plain] {
             ("bend_all", "Metal", times),
             ("glide", "Slide", secs),
         ],
+        Instrument::Drums(_) => &[
+            ("kicks", "Kicks", dbs),
+            ("snares", "Snares", dbs),
+            ("hats", "Hi-hats", dbs),
+            ("cymbals", "Cymbals", dbs),
+            ("tune", "Pitch", semis),
+            ("decay", "Length", times),
+            ("tone", "Brightness", dbs),
+            ("drive", "Drive", dbs),
+        ],
         Instrument::Synth(_) => &[
             ("cutoff", "Brightness", hz),
             ("attack", "Slow start", secs),
@@ -190,6 +200,7 @@ impl App {
                     Instrument::Synth(_) => "Synth leads",
                     Instrument::Bass(_) => "Bass: held low",
                     Instrument::SuperSynth(_) => "Synth: leads",
+                    Instrument::Drums(_) => "Drum kits in one",
                     Instrument::Fm(_) => "Synth keys",
                     Instrument::Pluck(_) => "Synth plucks",
                     _ => all[0].group.as_str(),
@@ -275,6 +286,7 @@ impl App {
                             Instrument::Synth(s) => big_dial(ui, owner, s, name, label, *fmt),
                             Instrument::Bass(s) => big_dial(ui, owner, &mut **s, name, label, *fmt),
                             Instrument::SuperSynth(s) => big_dial(ui, owner, &mut **s, name, label, *fmt),
+                            Instrument::Drums(s) => big_dial(ui, owner, &mut **s, name, label, *fmt),
                             Instrument::Fm(s) => big_dial(ui, owner, s, name, label, *fmt),
                             Instrument::Pluck(s) => big_dial(ui, owner, s, name, label, *fmt),
                             Instrument::Drum(s) => big_dial(ui, owner, s, name, label, *fmt),
@@ -286,6 +298,7 @@ impl App {
                     let fx = match &mut c.instrument {
                         Instrument::Bass(b) => Some(&mut b.fx),
                         Instrument::SuperSynth(s) => Some(&mut s.core.fx),
+                        Instrument::Drums(d) => Some(&mut d.fx),
                         _ if c.insert > 0 => Some(&mut self.project.inserts[c.insert].fx),
                         _ => None,
                     };
@@ -463,6 +476,7 @@ mod tests {
                     Instrument::Synth(s) => s.knob(name).is_some(),
                     Instrument::Bass(s) => s.knob(name).is_some(),
                     Instrument::SuperSynth(s) => s.knob(name).is_some(),
+                    Instrument::Drums(s) => s.knob(name).is_some(),
                     Instrument::Fm(s) => s.knob(name).is_some(),
                     Instrument::Pluck(s) => s.knob(name).is_some(),
                     Instrument::Drum(s) => s.knob(name).is_some(),

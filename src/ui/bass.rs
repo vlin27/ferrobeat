@@ -62,23 +62,6 @@ const KNOBS: &[(&str, &str)] = &[
     ("glide", "Notes: slide"),
     ("level", "Volume"),
 ];
-/// The list of knobs a link can turn. An empty name becomes that of the first choice for a new link.
-fn pick_knob(ui: &mut Ui, i: usize, to: &mut String) {
-    if to.is_empty() {
-        *to = "cutoff".into();
-        return;
-    }
-    ComboBox::from_id_salt(("to", i)).width(150.0).selected_text(knob_name(to)).show_ui(ui, |ui| {
-        for (k, n) in KNOBS.iter().chain(MOVES) {
-            if ui.selectable_label(to == k, *n).clicked() {
-                *to = (*k).into();
-            }
-        }
-    });
-}
-fn knob_name(k: &str) -> String {
-    MOVES.iter().chain(KNOBS).find(|x| x.0 == k).map_or_else(|| k.replace(['_', '.'], " "), |x| x.1.into())
-}
 
 /// A knob of the sound, which can be linked.
 fn knob(ui: &mut Ui, ch: usize, b: &mut Bass, name: &str, label: &str, fmt: fn(f32) -> String) -> Response {
@@ -143,7 +126,7 @@ impl App {
                         ui.add(Knob::new(v, r.lo..=r.hi, 0.0, "Moves filter").auto(Owner::Channel(ch), "wobble").links(linked).fmt(octaves));
                     }
                 };
-                movement(ui, Place { ch, head: "" }, &mut b.motion, wobble, pick_knob);
+                movement(ui, Place { ch, head: "" }, &mut b.motion, "Or right-click a knob to link it", wobble, |ui, i, to| pick_knob(ui, i, to, &[KNOBS, MOVES]));
             }
             Tab::Pattern => {
                 let ready = || crate::basses::riffs().iter().map(|r| (r.name.as_str(), r.about.as_str(), &r.riff)).collect();

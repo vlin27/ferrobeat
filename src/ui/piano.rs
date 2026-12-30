@@ -545,6 +545,13 @@ impl App {
                 }
             }
         }
+        // The keys of a drum kit are its pads.
+        let pads: HashMap<u8, String> = match self.project.channels.get(ch).map(|c| &c.instrument) {
+            Some(Instrument::Drums(d)) => {
+                d.pads.iter().enumerate().filter(|(_, p)| p.sounds()).map(|(i, p)| (p.key, p.title(i))).collect()
+            }
+            _ => HashMap::new(),
+        };
         for (i, n) in notes.iter().enumerate() {
             let y = y_of(n.key as i32);
             let x0 = x_of(n.start as f32);
@@ -569,7 +576,7 @@ impl App {
                 g.with_clip_rect(b).text(
                     b.left_center() + vec2(3.0, 0.0),
                     Align2::LEFT_CENTER,
-                    key_name(n.key),
+                    pads.get(&n.key).cloned().unwrap_or_else(|| key_name(n.key)),
                     FontId::proportional(10.0),
                     Color32::BLACK,
                 );
@@ -625,7 +632,10 @@ impl App {
                     ACCENT
                 },
             );
-            if k % 12 == 0 {
+            if let Some(name) = pads.get(&(k as u8)) {
+                let c = if black(k) && !lit { TEXT } else { Color32::BLACK };
+                kp.with_clip_rect(b).text(b.left_center() + vec2(3.0, 0.0), Align2::LEFT_CENTER, name, FontId::proportional(10.0), c);
+            } else if k % 12 == 0 {
                 kp.text(
                     b.right_center() - vec2(3.0, 0.0),
                     Align2::RIGHT_CENTER,
