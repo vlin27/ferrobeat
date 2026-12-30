@@ -240,6 +240,15 @@ impl Tool {
     }
 }
 
+pub fn note_name(k: u8) -> &'static str {
+    const N: [&str; 12] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+    N[k as usize % 12]
+}
+/// The name of a key, such as C5 for 60.
+pub fn key_name(k: u8) -> String {
+    format!("{}{}", note_name(k), k / 12)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

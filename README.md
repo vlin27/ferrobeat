@@ -23,15 +23,23 @@ Export without opening the window: `ferrobeat --render song.fbeat out.wav`
 
 Measure how hard a song is on the processor: `ferrobeat --bench song.fbeat`
 
+List the built-in sounds, or write one note of a sound to a file:
+
+    ferrobeat --sound
+    ferrobeat --sound "Grand piano" 60 0.8 1.5 3 note.wav   # key, velocity, seconds held, seconds in all
+
 Press F1 in the app for the shortcuts.
 
 ## What works
 
 **Sounds**
 
+- 224 real instruments: pianos, organs, mallets, guitars, basses, strings, brass, woodwinds, choirs, instruments from
+  around the world, drums and percussion. All generated as you play, from measurements of real ones. No recordings inside
+- 64 synth sounds and drum machines, and 17 drum kits, from trap and drill to house, amapiano, rock and jazz. Save your own
+- Easy mode: pick a family and a sound, and turn a few plain knobs. Advanced mode shows every setting of the same sound
 - Synth with unison, sub, noise, pitch drop, filter and wobble; FM synth; plucked strings; 14 synthesised drums; sampler
 - Samples have a filter, and an envelope and wobble each for volume, pan, filter and pitch
-- 80 ready-made sounds and 12 drum kits, from trap and drill to house, techno, amapiano and rock. Save your own
 - 808s with slide notes, mono channels with glide, cut groups for hats
 - Slice a loop at every hit and play the slices from the keys
 - VST3 instruments and effects, with their own windows
@@ -97,6 +105,21 @@ Linux. Then use Add channel, VST3 instrument, or "+ VST3 effect" in the mixer.
 - A song can only load plugins from the standard folders, never from a path hidden in the file.
 - On Wayland, plugin windows need XWayland.
 
+## Where the instruments come from
+
+Each real instrument is a small table of numbers: how loud each overtone is, how fast it fades, how much breath or
+hammer noise there is. The scripts in `measure/` worked them out from free recordings. No recording is in this
+repository or in the app. Thanks to the people who made them:
+
+- Greg Sullivan, [E-Pianos](https://github.com/sfzinstruments/GregSullivan.E-Pianos) (CC BY 3.0)
+- Jeff Learman, [jRhodes3c](https://github.com/sfzinstruments/jlearman.jRhodes3c) (CC BY 4.0) and SteelDrum (public domain)
+- Lars Muldjord, [MuldjordKit](https://github.com/freepats/muldjordkit) (CC BY 4.0)
+- Public domain (CC0): Versilian Studios' VCSL and VSCO 2 Community Edition, the FreePats project, karoryfer's saxophones,
+  Virtuosity Drums and others listed in `measure/sources.py`
+
+The koto, oud, duduk, tabla, taiko, choirs and distorted guitars, among others, are shaped by hand from related
+measurements, so they are further from the real thing.
+
 ## Not there yet
 
 VST2 and CLAP plugins, ASIO, MP3 export, time signatures other than 4/4. Pan, fine tuning, filter and release for each
@@ -108,9 +131,12 @@ note only reach the built-in instruments, not VST3 ones. VST3 effects always com
 | --- | --- |
 | `src/model.rs` | The song document. Plain data, saved as JSON |
 | `src/sounds.rs` | Every setting of the instruments and effects, with its range |
-| `src/presets.rs` | Ready-made sounds and drum kits |
+| `src/presets.rs` | Ready-made synth sounds and drum machines |
+| `src/instruments.rs` | Ready-made real instruments and kits |
+| `src/measured.rs` | What was measured on the real instruments: `struck.bin`, `held.bin` |
 | `src/notes.rs` | Chords, scales and tools that change notes |
 | `src/dsp.rs` | Voices and effects |
+| `src/dsp/acoustic.rs` | Struck, plucked, bowed, blown and sung sounds, and the organ |
 | `src/engine.rs` | Real-time engine: scheduling, mixing, offline render |
 | `src/auto.rs` | Automation curves and what they can control |
 | `src/plugins.rs` | Finding, loading and running VST3 plugins |
@@ -123,7 +149,8 @@ note only reach the built-in instruments, not VST3 ones. VST3 effects always com
 | `src/tools.rs` | The edits an AI assistant can make |
 | `src/styles.rs`, `src/styles.json` | How styles of music are made, and the first version of a song |
 | `src/mcp.rs` | The MCP server and its link to the open app |
-| `src/ui/` | The window |
+| `src/ui/` | The window. `sound.rs` holds Easy and Advanced |
+| `measure/` | Python that measured the real instruments. Not needed to build |
 
 The one rule to keep: `Engine::process` runs on the audio thread and must never allocate, free, wait for a
 lock or touch files. The UI edits its own `Project`, compiles it into an immutable `Song`, and sends that

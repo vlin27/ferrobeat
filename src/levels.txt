@@ -1,0 +1,224 @@
+Grand piano	1.41
+Bright grand	1.49
+Upright piano	1.22
+Soft piano	1.10
+Dark piano	0.93
+Honky-tonk piano	1.37
+Electric grand	1.35
+Toy piano	1.85
+Electric piano	1.06
+Suitcase piano	1.53
+Reed electric piano	0.80
+Reed piano tremolo	1.05
+Pluck electric piano	1.22
+Clavinet	1.00
+Wah clavinet	1.03
+Harpsichord	2.02
+Lute harpsichord	1.56
+Celesta	2.45
+Organ	1.57
+Gospel organ	1.02
+Rock organ	0.98
+Ballad organ	1.89
+Reggae organ	1.50
+Church organ	1.44
+Soft church organ	1.67
+Chamber organ	1.52
+Accordion	1.65
+French accordion	1.62
+Harmonium	1.32
+Harmonica	1.39
+Blues harp	0.59
+Marimba	1.25
+Vibraphone	1.06
+Hard vibraphone	1.35
+Bowed vibraphone	0.93
+Xylophone	1.25
+Glockenspiel	1.25
+Music box	1.45
+Tubular bells	1.14
+Handbells	1.00
+Kalimba	1.40
+Mbira	1.62
+Balafon	1.15
+Steel drum	2.01
+Hang drum	1.45
+Gamelan metallophone	1.41
+Gamelan gong	1.40
+Singing bowl	0.93
+Timpani	1.27
+Timpani roll	1.04
+Nylon guitar	1.49
+Steel guitar	1.53
+12-string guitar	1.04
+Clean electric guitar	1.48
+Jazz guitar	1.46
+Crunch guitar	0.45
+Distorted guitar	0.38
+Chugging guitar	0.59
+Lead guitar	0.38
+Muted guitar	1.76
+Wah guitar	0.65
+Slide guitar	1.37
+Banjo	1.69
+Ukulele	1.39
+Mandolin	1.80
+Mandolin tremolo	1.31
+Mountain dulcimer	1.83
+Harp	1.70
+Celtic harp	2.26
+Finger bass	1.08
+Picked bass	1.21
+Slap bass	1.94
+Fretless bass	0.80
+Muted bass	1.08
+Distorted bass	0.67
+Upright bass	0.79
+Strings	1.43
+Slow strings	2.07
+Tremolo strings	2.02
+Marcato strings	1.05
+String swell	2.69
+Staccato strings	2.12
+Pizzicato strings	1.10
+String quartet	1.73
+Violins	1.47
+Violas	1.61
+Cellos	1.40
+Double basses	1.37
+Violin	1.46
+Fiddle	1.41
+Viola	1.44
+Cello	1.54
+Brass	1.43
+Pop horns	1.17
+Soft brass	4.17
+Epic brass	1.09
+Brass swell	1.67
+Trumpet	1.44
+Muted trumpet	1.38
+Jazz mute trumpet	1.46
+Flugelhorn	2.88
+Trombone	1.44
+French horn	1.51
+French horns	1.29
+Muted French horn	1.53
+Tuba	1.56
+Flute	1.37
+Breathy flute	1.48
+Piccolo	1.30
+Recorder	1.37
+Ocarina	1.36
+Oboe	1.47
+English horn	2.32
+Clarinet	1.50
+Bass clarinet	1.60
+Bassoon	1.51
+Woodwinds	1.77
+Soprano sax	1.42
+Alto sax	1.49
+Tenor sax	1.47
+Baritone sax	1.46
+Growling sax	0.82
+Sax section	1.55
+Choir ahs	1.23
+Choir oohs	3.94
+Choir swell	1.89
+Epic choir	0.98
+Men's choir	1.25
+Women's choir	1.17
+Boys' choir	1.98
+Solo soprano	1.07
+Vocal chops	1.30
+Sitar	1.39
+Tanpura	1.24
+Bansuri	1.48
+Shehnai	1.34
+Koto	2.41
+Shamisen	1.36
+Shakuhachi	1.44
+Guzheng	2.41
+Pipa	0.92
+Erhu	1.43
+Oud	1.03
+Qanun	4.15
+Ney	1.56
+Duduk	1.60
+Kora	1.89
+Tin whistle	1.17
+Bagpipes	1.64
+Pan flute	1.36
+Tres	1.33
+Bouzouki	1.94
+Balalaika	1.66
+Didgeridoo	1.49
+Studio kick	0.79
+Jazz kick	1.04
+Studio snare	1.27
+Jazz snare	1.12
+Snare rimshot	1.24
+Side stick	1.44
+Marching snare	1.03
+Snare roll	0.69
+High tom	0.92
+Mid tom	2.56
+Low tom	1.90
+Floor tom	0.97
+Jazz high tom	0.84
+Jazz low tom	0.28
+Studio hat	1.07
+Studio open hat	2.49
+Jazz hat	2.82
+Jazz open hat	2.87
+Pedal hat	1.57
+Studio ride	1.88
+Jazz ride	1.15
+Ride bell	1.69
+Studio crash	1.98
+Jazz crash	2.18
+China cymbal	3.13
+High bongo	1.59
+Low bongo	1.33
+Open conga	0.88
+Muted conga	0.99
+Tumba	0.69
+Cajon	0.79
+Cajon slap	0.92
+Hand claps	3.03
+Claves	2.06
+Metal cowbell	1.46
+High agogo	1.67
+Low agogo	1.77
+Woodblock	1.54
+Slit drum	1.02
+Tambourine	1.63
+Triangle	0.96
+Maracas	3.43
+Egg shaker	1.29
+Cabasa	1.79
+Guiro	2.02
+Castanets	0.95
+Vibraslap	1.22
+Sleigh bells	2.51
+Finger cymbals	1.52
+Bell tree	1.98
+Anvil	1.48
+Darbuka doum	0.88
+Darbuka tek	1.57
+Frame drum	1.38
+Tabla low	0.45
+Tabla high	1.31
+Taiko	1.06
+Djembe low	0.66
+Djembe slap	0.93
+Orchestral bass drum	0.63
+Clash cymbals	2.86
+Suspended cymbal	2.36
+Cymbal swell	1.45
+Gong	1.64
+Ocean drum	2.73
+Low string drone	4.70
+Bowed glass	1.83
+Whispering choir	3.35
+Piano from afar	1.57
+Big impact	1.58

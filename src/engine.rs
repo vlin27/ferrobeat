@@ -221,6 +221,12 @@ fn push_pattern(out: &mut Vec<Event>, p: &Project, pattern: usize, at: u32, span
 
 impl Song {
     pub fn compile(project: &Project, samples: Vec<Option<Arc<Sample>>>, pattern: usize) -> Song {
+        // The waves of held instruments are made here, because the audio thread has no time for it.
+        for c in &project.channels {
+            if let Instrument::Held(s) = &c.instrument {
+                s.body.prepare();
+            }
+        }
         let pattern = pattern.min(project.patterns.len() - 1);
         let mut pe = vec![];
         let plen = project.patterns[pattern].len();
@@ -639,6 +645,10 @@ impl Engine {
                     v.cut_at(delay);
                 }
             }
+        }
+        if matches!(c.instrument, Instrument::Struck(_)) {
+            let old = |v: &&mut Voice| v.active && v.channel == ev.channel && v.key == ev.key && !v.begins_at(delay);
+            self.voices.iter_mut().filter(old).for_each(Voice::hit_again);
         }
         let glide = c.glide * self.rate;
         self.born += 1;
