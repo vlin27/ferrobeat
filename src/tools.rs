@@ -187,7 +187,7 @@ pub fn list() -> Value {
             "add_channel",
             "Add an instrument: a preset, a plain one of some kind, or a sound file. Each goes to its own mixer insert unless 'insert' is given.",
             with(
-                json!({"kind": {"type": "string", "enum": ["synth", "fm", "pluck", "struck", "held", "organ", "kick", "snare", "clap", "hat", "sample"]},
+                json!({"kind": {"type": "string", "enum": ["synth", "bass", "fm", "pluck", "struck", "held", "organ", "kick", "snare", "clap", "hat", "sample"]},
                 "path": {"type": "string", "description": "The sound file of a sample: WAV, FLAC, MP3 or OGG"},
                 "clip": {"type": "integer", "minimum": 0, "description": "Or the part of the file that this audio clip plays"}})
             ),
@@ -1817,6 +1817,13 @@ mod tests {
     fn a_bass_can_be_built_from_nothing() {
         let mut p = Project::demo();
         let n = p.channels.len();
+        let tools = list();
+        let add = tools.as_array().unwrap().iter().find(|t| t["name"] == "add_channel").unwrap();
+        for k in add["inputSchema"]["properties"]["kind"]["enum"].as_array().unwrap() {
+            let done = edit(&mut p.clone(), "add_channel", &json!({"name": "New", "kind": k}), &[]).unwrap();
+            assert!(done.is_ok() || k == "sample", "{k}: {done:?}");
+        }
+        assert!(add["inputSchema"]["properties"]["kind"]["enum"].as_array().unwrap().contains(&json!("bass")));
         call(&mut p, "add_channel", json!({"name": "Low", "kind": "bass"})).unwrap();
         let set = |p: &mut Project, s: Value| call(p, "set_channel", json!({"channel": n, "settings": s}));
         set(&mut p, json!({
