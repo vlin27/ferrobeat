@@ -190,20 +190,21 @@ impl App {
     }
 
     fn editor_bar(&mut self, ui: &mut Ui) {
-        let own = match self.project.channels.get(self.channel).map(|c| &c.instrument) {
-            Some(Instrument::Bass(_)) => (Editor::Sampler, "Bass", "Everything the bass can do: its sound, movement, patterns and effects"),
-            Some(Instrument::Drums(_)) => (Editor::Sampler, "Drums", "Everything the drums can do: pads, sounds, samples, movement, beats and effects"),
-            Some(Instrument::SuperSynth(_)) => (Editor::Sampler, "Synth", "Everything the synth can do: its tones, filters, movement, notes, layers and effects"),
-            _ => (Editor::Sampler, "Sampler", "The recording a sampler plays, to trim, loop and slice"),
-        };
+        let large = self.project.channels.get(self.channel).is_some_and(|c| c.instrument.is_large());
         for (e, name, tip) in [
             (Editor::Steps, "Steps", "A grid to click drum hits into (F5)"),
             (Editor::Piano, "Notes", "A piano on its side, to draw notes with their pitch and length (F7)"),
             (Editor::Curve, "Curve", "How a setting changes during the song (F8)"),
             (Editor::Audio, "Audio", "Pitch, speed and fades of a recording"),
-            own,
+            (Editor::Sampler, "Sampler", "The recording a sampler plays, to trim, loop and slice"),
         ] {
-            ui.selectable_value(&mut self.editor, e, name).on_hover_text(tip);
+            // Those have a window of their own.
+            if e != Editor::Sampler || !large {
+                ui.selectable_value(&mut self.editor, e, name).on_hover_text(tip);
+            }
+        }
+        if large {
+            self.open_button(ui);
         }
         ui.separator();
         if matches!(self.editor, Editor::Steps | Editor::Piano) {

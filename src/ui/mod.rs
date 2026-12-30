@@ -8,6 +8,7 @@ mod drums;
 mod distortion;
 mod echoroom;
 mod eqfilter;
+mod face;
 mod heads;
 mod icons;
 mod large;
@@ -783,7 +784,7 @@ impl App {
         self.pattern = self.pattern.min(self.project.patterns.len() - 1);
     }
     fn replace(&mut self, p: Project, path: Option<PathBuf>) {
-        large::forget(&self.ctx);
+        face::forget(&self.ctx);
         self.set_playing_quiet();
         self.retire_plugins();
         self.forget_backup();
@@ -1603,7 +1604,7 @@ impl eframe::App for App {
         // Ends a test note even when no panel with sounds is open.
         self.test_sound(ui, false);
         self.windows(&ctx);
-        self.effect_window(&ctx);
+        self.plugin_window(&ctx);
         self.knob_news(&ctx);
         self.track_undo(&ctx);
 

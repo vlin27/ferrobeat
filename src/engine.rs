@@ -2230,6 +2230,25 @@ mod tests {
 
     /// Every large instrument with every large effect inside it, and the same effects in the mixer, all in one song.
     #[test]
+    fn shim_song() { // SHIM
+        let mut p = Project::empty();
+        p.channels.clear();
+        p.patterns[0].notes.clear();
+        for (i, (g, name)) in [("Bass: wobbles", "Half step"), ("Synth: leads", ""), ("Drum kits in one", "")].iter().enumerate() {
+            let preset = crate::presets::all().iter().find(|q| !name.is_empty() && q.name == *name).or_else(|| crate::presets::all().iter().find(|q| q.group.starts_with(&g[..4]) && q.instrument.is_large())).unwrap();
+            let mut c = Project::empty().channels[0].clone();
+            (c.name, c.insert) = (["Bass", "Synth", "Drums"][i].into(), i + 1);
+            preset.put_on(&mut c);
+            p.channels.push(c);
+            p.patterns[0].notes.push((0..4).map(|n| Note::new(n * 4 * STEP, 3 * STEP, [36, 60, 36][i], 0.9)).collect());
+        }
+        let large: Vec<FxKind> = FxKind::ALL.iter().copied().filter(|k| k.large()).collect();
+        p.inserts[1].name = "Bass".into();
+        p.inserts[1].fx = large.iter().enumerate().map(|(n, k)| { println!("{} {k:?}", n + 10); Slot { id: n as u32 + 1, on: true, effect: crate::effects::of(*k).nth(3).unwrap().effect.clone() } }).collect();
+        p.sanitize();
+        std::fs::write("/tmp/plug.fbeat", serde_json::to_string(&p).unwrap()).unwrap();
+    }
+    #[test]
     fn all_large_plugins_play_together() {
         let mut p = Project::empty();
         p.channels.clear();

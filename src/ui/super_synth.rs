@@ -351,7 +351,7 @@ impl App {
                             }
                         }
                     }
-                    movement(ui, at, &mut c.motion, "Or right-click a knob to link it", |_| {}, |ui, i, to| pick_knob(ui, i, to, &fx));
+                    movement(ui, at, &mut c.motion, "Or right-click a knob to link it", None, |ui, i, to| pick_knob(ui, i, to, &fx));
                 }
                 Tab::Notes => notes(ui, at, c),
                 Tab::Effects => {
@@ -421,7 +421,7 @@ fn tones(ui: &mut Ui, at: Place, c: &mut Core, tone: &mut usize) {
                     if !o.on {
                         ui.set_opacity(0.4);
                     }
-                    drawing(ui, |t| crate::dsp::super_synth::look(c, i, (t * 2.0).fract()));
+                    drawing(ui, 60.0, |t| crate::dsp::super_synth::look(c, i, (t * 2.0).fract()));
                 });
                 if r.response.interact(Sense::click()).clicked() {
                     *tone = i;

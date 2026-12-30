@@ -1,6 +1,8 @@
 //! The movement of a large effect on the screen: wobbles, pattern players, the follower, macro knobs, the pad
 //! and the links. The effect says which knobs there are.
 
+use super::face::{Form, beside, cards, cells, check, color, title};
+use super::shared::{drawing, pad_at, wave};
 use super::widgets::*;
 use super::*;
 use crate::motion::Shape;
@@ -32,137 +34,155 @@ fn knob(ui: &mut Ui, owner: Owner, m: &mut Moves, name: &str, label: &str, fmt: 
     let k = if link { k.ties(linked) } else { k };
     ui.add(if r.log { k.log() } else { k })
 }
-/// A titled group of knobs, which go on to another row where there is little room.
-pub fn group(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui)) {
-    let wide = ui.available_width();
-    Frame::new().fill(BG).inner_margin(4.0).show(ui, |ui| {
-        ui.vertical(|ui| {
-            ui.set_width(wide - 10.0);
-            ui.spacing_mut().item_spacing.y = 2.0;
-            ui.label(RichText::new(title).size(11.0).color(DIM));
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = vec2(1.0, 4.0);
-                add(ui);
-            });
-        });
-    });
-}
-/// A column in a row that wraps. It goes to the next line when it does not fit, which `ui.vertical` would not.
-pub fn block<R>(ui: &mut Ui, wide: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
-    ui.allocate_ui_with_layout(vec2(wide, 20.0), Layout::top_down(Align::Min), add).inner
-}
 /// Buttons with numbers, to choose one of several alike. `used` marks those that do something.
 pub fn numbers(ui: &mut Ui, now: &mut usize, n: usize, used: impl Fn(usize) -> bool) {
-    ui.spacing_mut().item_spacing.x = 2.0;
+    ui.spacing_mut().item_spacing = vec2(3.0, 3.0);
     for i in 0..n {
-        let ink = if *now == i { INK } else if used(i) { TEXT } else { DIM };
-        let b = Button::new(RichText::new((i + 1).to_string()).color(ink)).min_size(vec2(20.0, 20.0));
+        let ink = if *now == i { INK } else if used(i) { TEXT } else { LINE_BAR.lerp_to_gamma(DIM, 0.4) };
+        let b = Button::new(RichText::new((i + 1).to_string()).color(ink)).min_size(vec2(26.0, 26.0)).corner_radius(5.0);
         if ui.add(b.fill(if *now == i { ACCENT } else { RAISED })).clicked() {
             *now = i;
         }
     }
 }
 
+/// Everything that turns knobs by itself, on a tab of its own.
 pub fn movement(ui: &mut Ui, owner: Owner, m: &mut Moves, knobs: &[Named], first: &str) {
     let id = ui.scope_id().with("moves");
     let (mut lfo, mut lane) = ui.data(|d| d.get_temp::<(usize, usize)>(id)).unwrap_or_default();
     let turns = |m: &Moves, from: &str, i: usize| m.links.iter().any(|l| format!("{:?}", l.from) == format!("{from}{}", i + 1) || format!("{:?}", l.by) == format!("{from}{}", i + 1));
-    group(ui, "Links: what turns which knob", |ui| links(ui, m, knobs, first));
-    group(ui, "Wobbles: movements that repeat", |ui| {
-        ui.vertical(|ui| {
+    cards(ui, &[1.0, 1.1, 1.0], |ui, card| match card {
+        0 => {
+            title(ui, "Wobbles: movements that repeat");
             ui.horizontal(|ui| numbers(ui, &mut lfo, LFOS, |i| turns(m, "Lfo", i)));
-            ui.horizontal(|ui| {
+            let n = lfo + 1;
+            let l = m.lfo[lfo];
+            let wide = ui.available_width();
+            beside(ui, wide - 144.0, |ui| drawing(ui, 112.0, |t| {
+                let y = wave(l.shape, (t * 2.0 + l.phase).fract(), t);
+                if l.up { y * 0.5 + 0.5 } else { y }
+            }), |ui| {
+                ui.spacing_mut().item_spacing.y = 4.0;
                 let l = &mut m.lfo[lfo];
                 choose(ui, "shape", &mut l.shape, Shape::ALL, Shape::label);
-                ui.checkbox(&mut l.sync, "In time").on_hover_text("Follow the tempo of the song");
+                check(ui, &mut l.sync, "In time").on_hover_text("Follow the tempo of the song");
+                check(ui, &mut l.up, "Only up");
+                check(ui, &mut l.hits, "Starts with hits").on_hover_text("Every loud hit in the sound starts the movement again");
             });
-            ui.horizontal_wrapped(|ui| {
-                let l = &mut m.lfo[lfo];
-                ui.checkbox(&mut l.up, "Only up");
-                ui.checkbox(&mut l.hits, "Starts over with hits").on_hover_text("Every loud hit in the sound starts the movement again");
+            cells(ui, Form::Field, 2, |ui, i| _ = match i {
+                0 if m.lfo[lfo].sync => knob(ui, owner, m, &format!("lfo{n}.steps"), "Length", steps),
+                0 => knob(ui, owner, m, &format!("lfo{n}.rate"), "Speed", hz2),
+                _ => knob(ui, owner, m, &format!("lfo{n}.phase"), "Starts at", pct),
             });
-        });
-        let n = lfo + 1;
-        if m.lfo[lfo].sync {
-            knob(ui, owner, m, &format!("lfo{n}.steps"), "Length", steps);
-        } else {
-            knob(ui, owner, m, &format!("lfo{n}.rate"), "Speed", hz2);
         }
-        knob(ui, owner, m, &format!("lfo{n}.phase"), "Starts at", pct);
-    });
-    group(ui, "Pattern players: drawn movements in time", |ui| {
-        let n = lane + 1;
-        ui.vertical(|ui| {
-            ui.horizontal(|ui| numbers(ui, &mut lane, LANES, |i| turns(m, "Lane", i)));
-            ui.horizontal_wrapped(|ui| {
+        1 => {
+            title(ui, "Pattern players: drawn movements in time");
+            let n = lane + 1;
+            ui.horizontal(|ui| {
+                numbers(ui, &mut lane, LANES, |i| turns(m, "Lane", i));
+                let slot = (m.lane[n - 1].slot.round() as usize).clamp(1, PATTERNS) - 1;
+                ready_patterns(ui, |d| *m.pattern_mut(slot) = d.clone());
+            });
+            let wide = ui.available_width();
+            let slot = (m.lane[n - 1].slot.round() as usize).clamp(1, PATTERNS) - 1;
+            let mut d = m.pattern(slot).cloned().unwrap_or_default();
+            let old = d.clone();
+            beside(ui, wide - 134.0, |ui| {
+                let wide = ui.available_width();
+                sketch(ui, &mut d, Drawn::default(), 112.0, wide);
+            }, |ui| {
+                ui.spacing_mut().item_spacing.y = 4.0;
                 let l = &mut m.lane[n - 1];
-                ui.checkbox(&mut l.hits, "Starts with hits").on_hover_text("Every loud hit in the sound starts the pattern, instead of the song's bars");
-                ui.checkbox(&mut l.once, "Once").on_hover_text("Play it once after a hit and stay at its end");
-                ui.checkbox(&mut l.wait, "Finish first").on_hover_text("Play a pattern to its end before changing to another");
+                check(ui, &mut l.hits, "Starts with hits").on_hover_text("Every loud hit in the sound starts the pattern, instead of the song's bars");
+                check(ui, &mut l.once, "Once").on_hover_text("Play it once after a hit and stay at its end");
+                check(ui, &mut l.wait, "Finish first").on_hover_text("Play a pattern to its end before changing to another");
             });
-        });
-        let r = knob(ui, owner, m, &format!("lane{n}.slot"), "Pattern", whole);
-        if r.changed() && !r.dragged() || r.drag_stopped() {
-            m.lane[n - 1].slot = m.lane[n - 1].slot.round();
+            if d != old {
+                *m.pattern_mut(slot) = d;
+            }
+            cells(ui, Form::Field, 3, |ui, i| match i {
+                0 => {
+                    let r = knob(ui, owner, m, &format!("lane{n}.slot"), "Pattern", whole);
+                    if r.changed() && !r.dragged() || r.drag_stopped() {
+                        m.lane[n - 1].slot = m.lane[n - 1].slot.round();
+                    }
+                }
+                1 => _ = knob(ui, owner, m, &format!("lane{n}.steps"), "Length", steps),
+                _ => _ = knob(ui, owner, m, &format!("lane{n}.smooth"), "Smooth", secs),
+            });
         }
-        knob(ui, owner, m, &format!("lane{n}.steps"), "Length", steps);
-        knob(ui, owner, m, &format!("lane{n}.smooth"), "Smooth", secs);
-        drawing(ui, m, n - 1);
-    });
-    group(ui, "Follower: how loud the sound is", |ui| {
-        for (k, label, f) in [
-            ("attack", "Rises in", secs as fn(f32) -> String), ("release", "Falls in", secs), ("low_cut", "Not below", hz), ("high_cut", "Not above", hz),
-            ("floor", "Begins at", dbs), ("top", "Full at", dbs),
-        ] {
-            knob(ui, owner, m, &format!("follow.{k}"), label, f);
+        _ => {
+            title(ui, "Follower: how loud the sound is");
+            let f = &m.follow;
+            let (from, to) = (f.floor, f.top);
+            drawing(ui, 72.0, |t| {
+                let db = -90.0 + t * 102.0;
+                ((db - from) / (to - from).max(0.1)).clamp(0.0, 1.0) * 2.0 - 1.0
+            });
+            let all = [
+                ("low_cut", "Not below", hz as fn(f32) -> String), ("high_cut", "Not above", hz), ("floor", "Begins at", dbs), ("top", "Full at", dbs),
+                ("attack", "Rises in", secs), ("release", "Falls in", secs),
+            ];
+            cells(ui, Form::Field, all.len(), |ui, i| {
+                let (k, label, f) = all[i];
+                knob(ui, owner, m, &format!("follow.{k}"), label, f);
+            });
         }
     });
-    group(ui, "Macro knobs: one knob that turns several", |ui| macros(ui, owner, m, true));
-    group(ui, "Pad", |ui| pad(ui, owner, m));
+    cards(ui, &[2.4, 1.0], |ui, i| {
+        if i == 0 {
+            title(ui, "Macros: one that turns several");
+            cells(ui, Form::Field, MACROS, |ui, i| macro_of(ui, owner, m, i, true));
+        } else {
+            title(ui, "Pad: two things at once");
+            let wide = ui.available_width();
+            let both = std::cell::RefCell::new(&mut *m);
+            beside(ui, wide - 110.0, |ui| drop(pad_at(ui, 110.0, &mut both.borrow_mut().pad)), |ui| {
+                cells(ui, Form::Field, 2, |ui, i| drop(knob(ui, owner, &mut both.borrow_mut(), ["pad.x", "pad.y"][i], ["Across", "Up"][i], pct)));
+            });
+        }
+    });
+    cards(ui, &[1.0], |ui, _| {
+        title(ui, "Links: what turns which knob");
+        links(ui, m, knobs, first);
+    });
     ui.data_mut(|d| d.insert_temp(id, (lfo, lane)));
 }
 
-/// The macro knobs. Without `all`, only those that do something.
-pub fn macros(ui: &mut Ui, owner: Owner, m: &mut Moves, all: bool) {
-    let used = |m: &Moves, i: usize| m.links.iter().any(|l| [l.from, l.by].iter().any(|f| *f as usize == From::Macro1 as usize + i));
-    for i in (0..MACROS).filter(|i| all || used(m, *i)).collect::<Vec<_>>() {
-        block(ui, 60.0, |ui| {
-            let label = if m.names[i].is_empty() { format!("Macro {}", i + 1) } else { m.names[i].clone() };
-            knob(ui, owner, m, &format!("macro{}", i + 1), &label, pct);
-            if all {
-                ui.add(TextEdit::singleline(&mut m.names[i]).hint_text("name").desired_width(48.0).char_limit(24).font(FontId::proportional(11.0)));
-            }
+fn macro_of(ui: &mut Ui, owner: Owner, m: &mut Moves, i: usize, rename: bool) {
+    let label = if m.names[i].is_empty() { format!("Macro {}", i + 1) } else { m.names[i].clone() };
+    knob(ui, owner, m, &format!("macro{}", i + 1), &label, pct);
+    if rename {
+        let wide = ui.available_width();
+        ui.add(TextEdit::singleline(&mut m.names[i]).hint_text("Its name").desired_width(wide - 12.0).char_limit(24).font(FontId::proportional(12.0)));
+    }
+}
+fn in_use(m: &Moves) -> Vec<usize> {
+    (0..MACROS).filter(|i| m.links.iter().any(|l| [l.from, l.by].iter().any(|f| *f as usize == From::Macro1 as usize + i))).collect()
+}
+/// The macro knobs that do something, on a card of their own or bare.
+pub fn macros(ui: &mut Ui, owner: Owner, m: &mut Moves, card: bool) {
+    let all = in_use(m);
+    if !card {
+        all.iter().for_each(|i| macro_of(ui, owner, m, *i, false));
+    } else if !all.is_empty() {
+        cards(ui, &[1.0], |ui, _| {
+            title(ui, "Macros of this sound");
+            cells(ui, Form::Field, all.len(), |ui, i| macro_of(ui, owner, m, all[i], false));
         });
     }
 }
 
-/// The pattern of a player.
-fn drawing(ui: &mut Ui, m: &mut Moves, lane: usize) {
-    let slot = (m.lane[lane].slot.round() as usize).clamp(1, PATTERNS) - 1;
-    let mut d = m.pattern(slot).cloned().unwrap_or_default();
-    let old = d.clone();
-    ready_sketch(ui, &mut d, |_| {});
-    if d != old {
-        *m.pattern_mut(slot) = d;
-    }
-}
-/// A line to draw, with whatever `more` puts beside the button for ready-made ones.
-pub fn ready_sketch(ui: &mut Ui, d: &mut Drawn, more: impl FnOnce(&mut Ui)) {
-    let wide = ui.max_rect().width().clamp(180.0, 420.0);
-    block(ui, wide, |ui| {
-        sketch(ui, d, Drawn::default(), 84.0, wide);
-        ui.horizontal(|ui| {
-            ui.menu_button("Ready-made pattern", |ui| {
-                ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
-                    for x in crate::effects::patterns() {
-                        if ui.button(&x.name).on_hover_text(&x.about).clicked() {
-                            *d = x.drawn.clone();
-                            ui.close();
-                        }
-                    }
-                });
-            });
-            more(ui);
+/// The menu of ready-made patterns.
+pub fn ready_patterns(ui: &mut Ui, mut use_it: impl FnMut(&Drawn)) {
+    ui.menu_button("Ready-made", |ui| {
+        ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
+            for x in crate::effects::patterns() {
+                if ui.button(&x.name).on_hover_text(&x.about).clicked() {
+                    use_it(&x.drawn);
+                    ui.close();
+                }
+            }
         });
     });
 }
@@ -170,6 +190,10 @@ pub fn ready_sketch(ui: &mut Ui, d: &mut Drawn, more: impl FnOnce(&mut Ui)) {
 /// Something drawn: drag a point, click to add one, right-click for more. `clear` is what it is when it is
 /// cleared.
 pub fn sketch(ui: &mut Ui, d: &mut Drawn, clear: Drawn, tall: f32, wide: f32) {
+    sketch_on(ui, d, clear, tall, wide, None);
+}
+/// The same on a large picture: `ground` draws what lies under the line.
+pub fn sketch_on(ui: &mut Ui, d: &mut Drawn, clear: Drawn, tall: f32, wide: f32, ground: Option<&dyn Fn(&Painter, Rect, &Drawn)>) {
     let (r, c) = ui.allocate_exact_size(vec2(wide, tall), Sense::click_and_drag());
     let held = c.id.with("dot");
     let place = |q: &Dot| pos2(r.left() + q.at * r.width(), r.bottom() - 4.0 - q.to * (r.height() - 8.0));
@@ -210,7 +234,7 @@ pub fn sketch(ui: &mut Ui, d: &mut Drawn, clear: Drawn, tall: f32, wide: f32) {
     let at = ui.data(|x| x.get_temp::<Option<usize>>(asked)).flatten().filter(|i| *i < d.dots.len());
     c.context_menu(|ui| {
         if let Some(i) = at {
-            ui.checkbox(&mut d.dots[i].hold, "Stay until the next point");
+            check(ui, &mut d.dots[i].hold, "Stay until the next point");
             ui.add_enabled(!d.dots[i].hold, Slider::new(&mut d.dots[i].bend, -1.0..=1.0).text("bend"));
             if d.dots.len() > 1 && ui.button("Remove the point").clicked() {
                 d.dots.remove(i);
@@ -226,34 +250,30 @@ pub fn sketch(ui: &mut Ui, d: &mut Drawn, clear: Drawn, tall: f32, wide: f32) {
         }
     });
     let p = ui.painter_at(r);
-    p.rect_filled(r, 0.0, EDGE);
-    for i in 0..=16 {
-        let line = if i % 4 == 0 { LINE_BAR } else { LINE_BEAT };
+    let on_picture = ground.is_some();
+    p.rect_filled(r, if on_picture { ROUND } else { 6.0 }, if on_picture { color(ui) } else { EDGE });
+    for i in 1..16 {
+        let line = match (on_picture, i % 4 == 0) {
+            (true, main) => INK.gamma_multiply(if main { 0.4 } else { 0.14 }),
+            (false, true) => LINE_BAR,
+            (false, false) => LINE_BEAT,
+        };
         p.vline(r.left() + r.width() * i as f32 / 16.0, r.y_range(), Stroke::new(1.0, line));
+    }
+    if let Some(draw) = ground {
+        draw(&p, r, d);
     }
     let n = r.width() as usize;
     let line = (0..=n).map(|i| place(&Dot { at: i as f32 / n as f32, to: d.height(i as f32 / n as f32), bend: 0.0, hold: false }));
-    p.add(epaint::Shape::line(line.collect(), Stroke::new(1.5, ACCENT)));
+    p.add(epaint::Shape::line(line.collect(), if on_picture { Stroke::new(4.0, TEXT) } else { Stroke::new(2.5, color(ui)) }));
     for q in &d.dots {
-        p.circle_filled(place(q), 3.5, TEXT);
+        if on_picture {
+            p.circle(place(q), 5.0, TEXT, Stroke::new(1.5, INK));
+        } else {
+            p.circle_filled(place(q), 3.5, TEXT);
+        }
     }
     c.on_hover_text("Click to add a point and drag to move it. Shift moves it freely. Right-click a point to bend the line, to let it stay, or to remove it");
-}
-
-fn pad(ui: &mut Ui, owner: Owner, m: &mut Moves) {
-    let (r, c) = ui.allocate_exact_size(vec2(110.0, 78.0), Sense::click_and_drag());
-    if let Some(q) = c.interact_pointer_pos().filter(|_| c.dragged() || c.clicked()) {
-        m.pad = [((q.x - r.left()) / r.width()).clamp(0.0, 1.0), ((r.bottom() - q.y) / r.height()).clamp(0.0, 1.0)];
-    }
-    let p = ui.painter();
-    p.rect_filled(r, 0.0, EDGE);
-    let q = pos2(r.left() + m.pad[0] * r.width(), r.bottom() - m.pad[1] * r.height());
-    p.hline(r.x_range(), q.y, Stroke::new(1.0, LINE_BEAT));
-    p.vline(q.x, r.y_range(), Stroke::new(1.0, LINE_BEAT));
-    p.circle_filled(q, 5.0, ACCENT);
-    c.on_hover_text("Drag to turn two things at once. Add links from the pad to say what");
-    knob(ui, owner, m, "pad.x", "Across", pct);
-    knob(ui, owner, m, "pad.y", "Up", pct);
 }
 
 fn links(ui: &mut Ui, m: &mut Moves, knobs: &[Named], first: &str) {
@@ -261,7 +281,7 @@ fn links(ui: &mut Ui, m: &mut Moves, knobs: &[Named], first: &str) {
     let name = |k: &str| knobs.iter().chain(&own).find(|x| x.0 == k).map_or_else(|| k.to_string(), |x| x.1.clone());
     let pick = |ui: &mut Ui, id: (&str, usize), s: &mut From, none: &str| {
         let label = |s: From| if s == From::Always { none.to_string() } else { s.label().to_string() };
-        ComboBox::from_id_salt(id).width(104.0).selected_text(label(*s)).show_ui(ui, |ui| {
+        ComboBox::from_id_salt(id).width(150.0).selected_text(label(*s)).show_ui(ui, |ui| {
             for x in From::ALL {
                 ui.selectable_value(s, *x, label(*x));
             }
@@ -271,10 +291,10 @@ fn links(ui: &mut Ui, m: &mut Moves, knobs: &[Named], first: &str) {
         let mut gone = None;
         for (i, l) in m.links.iter_mut().enumerate() {
             ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing.x = 4.0;
+                ui.spacing_mut().item_spacing.x = 10.0;
                 pick(ui, ("from", i), &mut l.from, "Always");
-                ui.label(RichText::new("turns").size(11.0).color(DIM));
-                ComboBox::from_id_salt(("to", i)).width(140.0).selected_text(name(&l.to)).show_ui(ui, |ui| {
+                ui.label(RichText::new("turns").color(DIM));
+                ComboBox::from_id_salt(("to", i)).width(230.0).height(420.0).selected_text(name(&l.to)).show_ui(ui, |ui| {
                     for (k, n) in knobs.iter().chain(&own) {
                         if ui.selectable_label(l.to == *k, n).clicked() {
                             l.to = k.clone();
@@ -286,7 +306,7 @@ fn links(ui: &mut Ui, m: &mut Moves, knobs: &[Named], first: &str) {
                 if ui.add(d).on_hover_text("How far, as a part of the knob's whole way. Below 0 turns it down").changed() {
                     l.amount = v / 100.0;
                 }
-                ui.label(RichText::new("scaled by").size(11.0).color(DIM));
+                ui.label(RichText::new("scaled by").color(DIM));
                 pick(ui, ("by", i), &mut l.by, "nothing");
                 if ui.small_button("Remove").clicked() {
                     gone = Some(i);
@@ -297,10 +317,14 @@ fn links(ui: &mut Ui, m: &mut Moves, knobs: &[Named], first: &str) {
             m.links.remove(i);
         }
         ui.horizontal_wrapped(|ui| {
-            if ui.add_enabled(m.links.len() < MAX_LINKS, Button::new("+ Link")).clicked() {
+            if ui.add_enabled(m.links.len() < MAX_LINKS, Button::new("Add a link")).clicked() {
                 m.links.push(Tie { from: From::Lfo1, by: From::Always, to: first.into(), amount: 0.2 });
             }
-            ui.label(RichText::new("Or right-click any knob and choose what turns it").size(11.0).color(DIM));
+            ui.label(RichText::new("Or right-click any knob and choose what turns it").color(DIM));
         });
     });
 }
+// SHIM
+pub fn group(ui: &mut Ui, t: &str, add: impl FnOnce(&mut Ui)) { let mut a=Some(add); ui.push_id(t,|ui| cards(ui,&[1.0],|ui,_|{title(ui,t); ui.horizontal_wrapped(|ui| if let Some(f)=a.take(){f(ui)});})); }
+pub fn block(ui: &mut Ui, w: f32, add: impl FnOnce(&mut Ui)) { ui.allocate_ui(vec2(w,60.0),|ui| ui.vertical(add)); }
+pub fn ready_sketch(ui: &mut Ui, d: &mut Drawn, more: impl FnOnce(&mut Ui)) { ready_patterns(ui,|x| *d=x.clone()); more(ui); }

@@ -14,15 +14,7 @@ impl App {
             chain(ui, &mut self.project.inserts[insert].fx, &mut self.slot, |_| true);
             ui.separator();
             let ins = &mut self.project.inserts[insert];
-            let window = large::apart(ui.ctx()) == Some((insert, self.slot));
             ui.horizontal_wrapped(|ui| {
-                if window {
-                    ui.label(RichText::new("This effect is open in its own window.").color(DIM));
-                    if ui.button("Bring it back").clicked() {
-                        large::set_apart(ui.ctx(), None);
-                    }
-                    return;
-                }
                 let Some(s) = ins.fx.iter_mut().find(|s| s.id == self.slot) else {
                     let hint = "The sound runs through the effects from left to right.\nAdd one with the button above, and drag it to where you want it.";
                     ui.label(RichText::new(hint).color(DIM));
@@ -37,23 +29,6 @@ impl App {
             self.routing(ui, insert, &names);
             self.plugin_row(ui, insert);
         });
-    }
-
-    /// The large effect that has a window of its own.
-    pub fn effect_window(&mut self, ctx: &Context) {
-        let Some((insert, slot)) = large::apart(ctx) else { return };
-        let ins = &mut self.project.inserts[insert];
-        let Some(s) = ins.fx.iter_mut().find(|s| s.id == slot && s.effect.kind().large()) else {
-            return large::set_apart(ctx, None);
-        };
-        let title = format!("{} on {}", s.effect.kind().label(), ins.name);
-        let mut open = true;
-        Window::new(title).id(Id::unique("effect window")).open(&mut open).default_size([620.0, 560.0]).min_width(330.0).show(ctx, |ui| {
-            ScrollArea::vertical().show(ui, |ui| effect(ui, Owner::Effect(insert, slot), &mut s.effect, &[]));
-        });
-        if !open {
-            large::set_apart(ctx, None);
-        }
     }
 
     /// Where the insert's sound goes.
@@ -229,7 +204,22 @@ pub fn fx_menu(ui: &mut Ui, fx: &mut Vec<Slot>, fits: fn(FxKind) -> bool) -> Opt
     new
 }
 
+/// The whole screen of a large effect.
+pub fn whole(ui: &mut Ui, owner: Owner, e: &mut Effect) {
+    match e {
+        Effect::EqFilter(x) => eqfilter::show(ui, owner, x),
+        Effect::Distortion(x) => distortion::show(ui, owner, x),
+        Effect::Movement(x) => movement::show(ui, owner, x),
+        Effect::Stereo(x) => stereo::show(ui, owner, x),
+        Effect::EchoRoom(x) => echoroom::show(ui, owner, x),
+        _ => {}
+    }
+}
+
 pub fn effect(ui: &mut Ui, owner: Owner, e: &mut Effect, names: &[String]) {
+    if e.kind().large() {
+        return if matches!(owner, Owner::Effect(..)) { large::docked(ui, owner, e) } else { whole(ui, owner, e) };
+    }
     ui.spacing_mut().item_spacing.x = 1.0;
     macro_rules! dials {
         ($ui:ident, $f:expr, $($name:literal $label:literal $fmt:expr),* $(,)?) => {{ $(dial($ui, owner, $f, $name, $label, $fmt);)* }};
@@ -251,11 +241,7 @@ pub fn effect(ui: &mut Ui, owner: Owner, e: &mut Effect, names: &[String]) {
         }
         Effect::Eq(f) => dials!(ui, f, "low" "Low" dbs, "mid" "Mid" dbs, "mid_freq" "Mid freq" hz, "high" "High" dbs),
         Effect::Bands(f) => eq_curve(ui, owner, f),
-        Effect::EqFilter(x) => eqfilter::show(ui, owner, x),
-        Effect::Distortion(x) => distortion::show(ui, owner, x),
-        Effect::Movement(x) => movement::show(ui, owner, x),
-        Effect::Stereo(x) => stereo::show(ui, owner, x),
-        Effect::EchoRoom(x) => echoroom::show(ui, owner, x),
+        Effect::EqFilter(_) | Effect::Distortion(_) | Effect::Movement(_) | Effect::Stereo(_) | Effect::EchoRoom(_) => {}
         Effect::Comp(f) => {
             dials!(ui, f, "threshold" "Threshold" dbs, "ratio" "Ratio" to_one, "comp_attack" "Attack" secs,
             "comp_release" "Release" secs, "makeup" "Makeup" dbs, "comp_mix" "Mix" pct)

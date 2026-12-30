@@ -221,7 +221,11 @@ impl App {
         // These have a screen of their own, which a new one opens.
         let own = |c: &Channel| c.instrument.is_sampler() || c.instrument.is_large();
         let own = used.is_empty() && self.project.channels.get(self.channel).is_some_and(own);
-        self.editor = if own {
+        let large = self.project.channels.get(self.channel).is_some_and(|c| c.instrument.is_large());
+        if own && large {
+            face::set_apart(&self.ctx, Some(face::Apart::Instrument));
+        }
+        self.editor = if own && !large {
             Editor::Sampler
         } else if steps || drum {
             Editor::Steps

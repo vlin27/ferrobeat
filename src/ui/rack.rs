@@ -353,20 +353,8 @@ impl App {
         }
         self.channel_row(ui);
         if large {
-            // The large one is open already.
-            if open {
-                ui.label(RichText::new("All of its knobs are on the left.").color(DIM));
-            } else {
-                self.main_knobs(ui);
-                let name = match self.project.channels[self.channel].instrument {
-                    Instrument::Bass(_) => "Open the bass",
-                    Instrument::Drums(_) => "Open the drums",
-                    _ => "Open the synth",
-                };
-                if ui.button(name).on_hover_text("Every knob it has, at the left").clicked() {
-                    self.editor = Editor::Sampler;
-                }
-            }
+            self.open_button(ui);
+            self.main_knobs(ui);
             self.test_sound(ui, preview);
             return;
         }
@@ -533,14 +521,24 @@ impl App {
     pub fn test_key(&mut self, ui: &Ui, key: u8) {
         self.test_hit(ui, key, 0.8);
     }
-    /// The page of an instrument that has one of its own.
+    /// Everything a large instrument can do.
     pub fn large(&mut self, ui: &mut Ui) {
-        // Something wider above it must not make it wider than what can be seen.
-        let seen = ui.clip_rect().right() - ui.cursor().left() - 6.0;
-        ui.set_max_width(ui.available_width().min(seen.max(240.0)));
         self.bass(ui);
         self.super_synth(ui);
         self.drums(ui);
+    }
+    /// Opens the window of a large instrument.
+    pub fn open_button(&mut self, ui: &mut Ui) {
+        let (name, f) = match self.project.channels.get(self.channel).map(|c| &c.instrument) {
+            Some(Instrument::Bass(_)) => ("Open the bass", face::BASS),
+            Some(Instrument::Drums(_)) => ("Open the drums", face::DRUMS),
+            Some(Instrument::SuperSynth(_)) => ("Open the synth", face::SYNTH),
+            _ => return,
+        };
+        let b = Button::new(RichText::new(name).font(bold(13.0)).color(INK)).fill(f.color);
+        if ui.add(b).on_hover_text("Everything it can do, in a window of its own").clicked() {
+            face::set_apart(ui.ctx(), Some(face::Apart::Instrument));
+        }
     }
     pub fn test_hit(&mut self, ui: &Ui, key: u8, vel: f32) {
         // On and off together would cancel out, so let the note ring for a moment.

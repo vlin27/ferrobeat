@@ -246,12 +246,12 @@ impl App {
             match tab {
                 Tab::Movement => {
                     let place = Place { ch, head: "" };
-                    movement(ui, place, &mut d.motion, "These turn the knob on every pad at once", |_| {}, |ui, i, k| pick_knob(ui, i, k, &[KNOBS, MOVES]));
+                    movement(ui, place, &mut d.motion, "These turn the knob on every pad at once", None, |ui, i, k| pick_knob(ui, i, k, &[KNOBS, MOVES]));
                     let i = *pad;
                     let mut p = d.pads.get(i).cloned().unwrap_or_else(|| Pad::empty(i));
                     let old = p.links.len();
                     section(ui, &format!("Links of one pad: {}", p.title(i)), |ui| {
-                        links(ui, &mut p.links, PAD_LINKS, "Or right-click a knob on the Sound tab", |ui, i, k| pick_knob(ui, i, k, &[KNOBS]));
+                        links(ui, &mut p.links, PAD_LINKS, "Or right-click a knob on the Sound tab", &|ui, i, k| pick_knob(ui, i, k, &[KNOBS]));
                     });
                     if p.links.len() != old || d.pads.get(i).is_some_and(|q| q.links != p.links) {
                         d.pad_mut(i).links = p.links;
