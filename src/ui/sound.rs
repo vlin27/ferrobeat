@@ -84,18 +84,25 @@ pub fn has_easy(i: &Instrument) -> bool {
     !plain_knobs(i).is_empty()
 }
 
-/// Two effects of the channel's insert as single knobs. Turning one up from nothing switches the effect on.
-fn wet(fx: &mut Fx, k: FxKind) -> (&mut bool, &mut f32) {
-    match k {
-        FxKind::Delay => (&mut fx.delay_on, &mut fx.delay_mix),
-        _ => (&mut fx.reverb_on, &mut fx.reverb_mix),
+/// An effect of the channel's insert as a single knob. Turning it up from nothing adds the effect or switches it on.
+fn wet_knob(ui: &mut Ui, insert: &mut Insert, k: FxKind, name: &str) {
+    fn mix(e: &mut Effect) -> Option<&mut f32> {
+        match e {
+            Effect::Reverb(r) => Some(&mut r.reverb_mix),
+            Effect::Delay(d) => Some(&mut d.delay_mix),
+            _ => None,
+        }
     }
-}
-fn wet_knob(ui: &mut Ui, fx: &mut Fx, k: FxKind, name: &str) {
-    let (on, mix) = wet(fx, k);
-    let mut v = if *on { *mix } else { 0.0 };
-    if ui.add(Knob::new(&mut v, 0.0..=0.7, 0.0, name).size(36.0).fmt(pct)).changed() {
-        (*on, *mix) = (v > 0.0, if v > 0.0 { v } else { *mix });
+    let found = insert.fx.iter_mut().find(|s| s.effect.kind() == k).filter(|s| s.on);
+    let mut v = found.and_then(|s| mix(&mut s.effect).copied()).unwrap_or(0.0);
+    let room = insert.fx.len() < MAX_SLOTS || insert.fx.iter().any(|s| s.effect.kind() == k);
+    let knob = Knob::new(&mut v, 0.0..=0.7, 0.0, name).size(36.0).fmt(pct);
+    if ui.add_enabled(room, knob).changed() {
+        let s = insert.effect(k);
+        s.on = v > 0.0;
+        if let Some(m) = mix(&mut s.effect).filter(|_| v > 0.0) {
+            *m = v;
+        }
     }
 }
 
@@ -238,9 +245,9 @@ impl App {
                         turn(ui);
                     }
                     if c.insert > 0 {
-                        let fx = &mut self.project.inserts[c.insert].fx;
-                        wet_knob(ui, fx, FxKind::Reverb, "Reverb");
-                        wet_knob(ui, fx, FxKind::Delay, "Echo");
+                        let insert = &mut self.project.inserts[c.insert];
+                        wet_knob(ui, insert, FxKind::Reverb, "Reverb");
+                        wet_knob(ui, insert, FxKind::Delay, "Echo");
                     }
                 });
                 if let Instrument::Organ(s) = &mut c.instrument {

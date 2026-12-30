@@ -5,6 +5,7 @@ mod piano;
 mod playlist;
 mod plugins;
 mod rack;
+mod shape;
 mod sound;
 mod widgets;
 
@@ -118,8 +119,8 @@ pub struct App {
     preset_name: String,
     /// The channel whose sounds Easy mode lists, and the family it shows.
     browsing: (usize, String),
-    /// The effect whose knobs show in the mixer.
-    fx_shown: FxKind,
+    /// The effect whose settings show in the mixer.
+    slot: u32,
     held: HashMap<Key, (usize, u8)>,
     rec_held: HashMap<(usize, u8), (f64, f32)>,
     levels: [[f32; 2]; INSERTS],
@@ -186,7 +187,7 @@ impl App {
             rack_paint: None,
             preset_name: String::new(),
             browsing: (0, String::new()),
-            fx_shown: FxKind::Eq,
+            slot: 0,
             held: HashMap::new(),
             rec_held: HashMap::new(),
             levels: [[0.0; 2]; INSERTS],
@@ -275,7 +276,7 @@ impl App {
         let audio = (clips.iter())
             .map(|c| {
                 let s = self.sound(&c.path)?;
-                if c.bpm <= 0.0 {
+                if !c.is_made() {
                     return Some(s);
                 }
                 let plan = Plan::new(c, &tempo);
@@ -315,7 +316,8 @@ impl App {
         }
         let stale = self.sent.as_ref().is_none_or(|(p, n)| *n != self.pattern || *p != self.project);
         if stale && self.audio.is_ok() {
-            let song = self.compile(false);
+            let mut song = self.compile(false);
+            song.prepare(self.audio.as_ref().map_or(48000.0, |a| a.rate as f32));
             if self.send(Cmd::Song(Box::new(song))) {
                 self.sent = Some((self.project.clone(), self.pattern));
             }

@@ -92,6 +92,8 @@ enum Drag {
     Resize {
         i: Item,
     },
+    /// The fade at the start of an audio clip, or the one at its end.
+    Fade(usize, bool),
     Erase,
     Seek,
 }
@@ -135,10 +137,6 @@ impl App {
                 ui.selectable_value(&mut c.insert, i, &ins.name);
             }
         });
-        ui.add(
-            DragValue::new(&mut c.offset).range(0.0..=36000.0).speed(0.01).max_decimals(3).prefix("Skip ").suffix(" s"),
-        )
-        .on_hover_text("How much of the file's start to leave out");
         let mut on = c.bpm > 0.0;
         let tip = "Stretch the recording to the song's tempo, without changing its pitch";
         if toggle(ui, &mut on, "Fit tempo", ACCENT, tip).clicked() {
@@ -150,6 +148,24 @@ impl App {
             let bpm = if on { crate::stretch::guess(&c.name, secs, self.project.bpm) } else { 0.0 };
             c.fit(bpm, &tempo);
         }
+        let secs =
+            self.samples.get(&c.path).and_then(|s| s.as_ref().ok()).map(|s| s.frames.len() as f64 / s.rate as f64);
+        let mut pitch = c.pitch;
+        let v = DragValue::new(&mut pitch).range(-24.0..=24.0).speed(0.05).max_decimals(2).prefix("Pitch ");
+        if ui.add(v).on_hover_text("Semitones up or down").changed() {
+            c.keep_part(&tempo, |c| c.pitch = pitch);
+        }
+        if c.bpm <= 0.0 {
+            let mut tape = c.tape;
+            let tip = "Let the pitch change the speed too, as on a record player";
+            if toggle(ui, &mut tape, "Tape", ACCENT, tip).clicked() {
+                c.keep_part(&tempo, |c| c.tape = tape);
+            }
+        }
+        let mut back = c.reverse;
+        if toggle(ui, &mut back, "Reverse", ACCENT, "Play it backwards").clicked() {
+            c.turn(secs.unwrap_or(0.0), &tempo);
+        }
         if c.bpm > 0.0 {
             let mut bpm = c.bpm;
             let v = DragValue::new(&mut bpm).range(20.0..=400.0).speed(0.1).max_decimals(2).suffix(" BPM");
@@ -157,7 +173,18 @@ impl App {
                 c.fit(bpm, &tempo);
             }
         }
-        ui.label(RichText::new(&c.name).color(DIM));
+        ui.menu_button("More", |ui| {
+            ui.label(RichText::new(&c.name).color(DIM));
+            let tip = "How much to leave out where the clip begins";
+            let secs = |ui: &mut Ui, v: &mut f32, most: f32, name: &str, tip: &str| {
+                let d = DragValue::new(v).range(0.0..=most).speed(0.01).max_decimals(3).prefix(name).suffix(" s");
+                ui.add(d).on_hover_text(tip);
+            };
+            secs(ui, &mut c.offset, 36000.0, "Skip ", tip);
+            let tip = "Or drag the handles at the top corners of the clip";
+            secs(ui, &mut c.fade_in, 600.0, "Fade in ", tip);
+            secs(ui, &mut c.fade_out, 600.0, "Fade out ", tip);
+        });
         true
     }
 
@@ -188,11 +215,12 @@ impl App {
             }
             Copied::Audio(c) => {
                 let tempo = auto::Tempo::new(&self.project);
-                c.offset = match c.bpm > 0.0 {
-                    true => c.file_secs((at - start) as f64) as f32,
-                    false => c.offset + (tempo.secs(at as f64) - tempo.secs(start as f64)) as f32,
-                };
+                c.offset = c.file_secs((at - start) as f64, &tempo) as f32;
                 (c.start, c.len) = (at, end - at);
+                c.fade_in = 0.0;
+                if let Item::Audio(i) = i {
+                    self.project.audio[i].fade_out = 0.0;
+                }
             }
             Copied::Curve(_) => return self.say("Automation cannot be cut. Add points to it instead."),
         }
@@ -296,6 +324,23 @@ impl App {
         };
         let near_edge =
             |start: u32, len: u32, x: f32| x > x_of((start + len) as f32) - (len as f32 * zx * 0.3).min(8.0);
+        // The handles of an audio clip's fades, at the top of the clip.
+        let tempo = auto::Tempo::new(&self.project);
+        let fades = |c: &AudioClip| {
+            let (start, end) = (c.start as f64, (c.start + c.len) as f64);
+            let into = tempo.after(start, c.fade_in as f64).min(end);
+            let out = tempo.tick((tempo.secs(end) - c.fade_out as f64).max(0.0)).max(start);
+            [into, out].map(|t| x_of(t as f32))
+        };
+        let fade_at = |project: &Project, i: Item, p: Pos2| {
+            let Item::Audio(i) = i else { return None };
+            let c = &project.audio[i];
+            if p.y > y_of(c.lane) + 14.0 || c.len as f32 * zx < 40.0 {
+                return None;
+            }
+            let near = fades(c).map(|x| (x - p.x).abs() < 9.0);
+            near[0].then_some(Drag::Fade(i, true)).or(near[1].then_some(Drag::Fade(i, false)))
+        };
         let mut drag = self.playlist.drag.take();
         if let Some(p) = pos.filter(|_| (pressed || right) && r.contains_pointer()) {
             if grid.contains(p) && p.y < y_of(LANES) {
@@ -320,8 +365,11 @@ impl App {
                         }
                         Item::Curve(i) => self.curve.shown = i,
                     }
+                    let fade = fade_at(&self.project, i, p);
                     let (_, start, len) = i.place(&mut self.project);
-                    drag = Some(if near_edge(*start, *len, p.x) {
+                    drag = Some(if let Some(f) = fade {
+                        f
+                    } else if near_edge(*start, *len, p.x) {
                         Drag::Resize { i }
                     } else {
                         let some = self.playlist.selection.clone();
@@ -379,6 +427,15 @@ impl App {
                     let end = (tick_at(p.x) / snap).round() * snap;
                     let (_, start, len) = i.place(&mut self.project);
                     *len = (end - *start as f32).max(snap) as u32;
+                }
+                Drag::Fade(i, first) => {
+                    let c = &mut self.project.audio[*i];
+                    let (start, end) = (c.start as f64, (c.start + c.len) as f64);
+                    let t = (tick_at(p.x) as f64).clamp(start, end);
+                    match first {
+                        true => c.fade_in = (tempo.secs(t) - tempo.secs(start)) as f32,
+                        false => c.fade_out = (tempo.secs(end) - tempo.secs(t)) as f32,
+                    }
                 }
                 Drag::Erase => {
                     if let Some(i) = hit(&self.project, p) {
@@ -523,7 +580,6 @@ impl App {
                 g.rect_stroke(b, 3.0, Stroke::new(1.0, TEXT), StrokeKind::Inside);
             }
         }
-        let tempo = auto::Tempo::new(&self.project);
         for (i, c) in self.project.audio.iter().enumerate() {
             let b = Rect::from_min_max(
                 pos2(x_of(c.start as f32), y_of(c.lane) + 1.0),
@@ -541,18 +597,22 @@ impl App {
             let mid = b.top() + 15.0 + (b.height() - 16.0) / 2.0;
             match self.samples.get(&c.path) {
                 Some(Ok(s)) => {
-                    let begin = tempo.secs(c.start as f64);
+                    let all = s.frames.len() as f64;
                     let frame = |x: f32| {
-                        let ticks = ((x - b.left()) / zx) as f64;
-                        let secs = match c.bpm > 0.0 {
-                            true => c.file_secs(ticks),
-                            false => tempo.secs(c.start as f64 + ticks) - begin + c.offset as f64,
-                        };
-                        (secs * s.rate as f64).max(0.0) as usize
+                        let at = c.file_secs(((x - b.left()) / zx) as f64, &tempo) * s.rate as f64;
+                        (if c.reverse { all - at } else { at }).max(0.0) as usize
+                    };
+                    let [into, out] = fades(c);
+                    let half = std::f32::consts::FRAC_PI_2;
+                    let faded = |x: f32| {
+                        let a = if x < into { ((x - b.left()) / (into - b.left())).max(0.0) } else { 1.0 };
+                        let z = if x > out { ((b.right() - x) / (b.right() - out)).max(0.0) } else { 1.0 };
+                        (a * half).sin() * (z * half).sin()
                     };
                     for px in seen.left() as i32..seen.right() as i32 {
-                        let from = frame(px as f32);
-                        let pk = s.peak(from, (frame(px as f32 + 1.0) - from).max(1)) * c.volume * c.volume;
+                        let (from, to) = (frame(px as f32), frame(px as f32 + 1.0));
+                        let pk = s.peak(from.min(to), from.abs_diff(to).max(1)) * c.volume * c.volume;
+                        let pk = pk * faded(px as f32);
                         let h = pk.min(1.0) * (b.height() - 18.0) / 2.0;
                         bp.vline(px as f32 + 0.5, mid - h..=mid + h + 0.5, Stroke::new(1.0, color));
                     }
@@ -562,6 +622,13 @@ impl App {
                     bp.text(pos2(b.left() + 4.0, mid), Align2::LEFT_CENTER, t, FontId::proportional(11.0), RED);
                 }
                 None => {}
+            }
+            let near = pos.is_some_and(|p| b.contains(p));
+            for (x, on) in fades(c).into_iter().zip([c.fade_in > 0.0, c.fade_out > 0.0]) {
+                if (near || on) && b.width() > 40.0 {
+                    let at = pos2(x.clamp(b.left() + 4.0, b.right() - 4.0), b.top() + 7.0);
+                    bp.circle(at, 4.0, Color32::WHITE, Stroke::new(1.0, Color32::BLACK));
+                }
             }
             if self.playlist.chosen == Some(i) {
                 g.rect_stroke(b, 3.0, Stroke::new(1.0, TEXT), StrokeKind::Inside);
@@ -618,8 +685,9 @@ impl App {
         if let Some(h) = pos.filter(|h| grid.contains(*h) && drag.is_none() && r.contains_pointer())
             && let Some(i) = hit(&self.project, h)
         {
+            let fade = fade_at(&self.project, i, h).is_some();
             let (_, start, len) = i.place(&mut self.project);
-            let e = near_edge(*start, *len, h.x);
+            let e = fade || near_edge(*start, *len, h.x);
             ui.ctx().set_cursor_icon(if e { CursorIcon::ResizeHorizontal } else { CursorIcon::Grab });
         }
         self.playlist.drag = drag;

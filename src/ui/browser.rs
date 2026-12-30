@@ -174,17 +174,7 @@ impl App {
         let len = ((end - start as f64 - 1e-6).ceil() as u32).clamp(STEP, MAX_TICK);
         let lane = lane.unwrap_or_else(|| self.project.free_lane(start, len));
         let name = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
-        self.project.audio.push(AudioClip {
-            path: key,
-            name,
-            lane,
-            start,
-            len,
-            offset: 0.0,
-            volume: 1.0,
-            insert: 0,
-            bpm: 0.0,
-        });
+        self.project.audio.push(AudioClip::new(key, name, lane, start, len));
         self.playlist.chosen = Some(self.project.audio.len() - 1);
     }
 }

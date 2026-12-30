@@ -2,7 +2,7 @@
 //! waves read by one or more players, and an organ. All of them add noise shaped like the real one's.
 
 use super::*;
-use crate::measured::*;
+use crate::measured::{BANDS, *};
 
 const OSC: usize = 128;
 const LANES: usize = 8;
@@ -323,7 +323,7 @@ impl Voice {
             let turn = now[0] != r.seen[0];
             let rest = now[1..] != r.seen[1..];
             let full = rest || (pitch - r.seen[0]).abs() > 0.5;
-            let stop = again + if off { 1.0 / (s.release * 0.3) } else { 0.0 };
+            let stop = again + if off { 1.0 / (s.release * self.feel.release * 0.3) } else { 0.0 };
             for i in 0..r.n {
                 let f = r.ratio[i] * hz;
                 if turn {
@@ -358,7 +358,8 @@ impl Voice {
         }
         let ringing = r.sum(y, &goal);
         let u = r.since + len as f32 * 0.5 * dt;
-        let gone = (-dt * len as f32 * (again + if off { 1.0 / (s.release * 0.3) } else { 0.0 })).exp();
+        let gone =
+            (-dt * len as f32 * (again + if off { 1.0 / (s.release * self.feel.release * 0.3) } else { 0.0 })).exp();
         self.env *= gone;
         let hiss: [f32; 12] = std::array::from_fn(|b| {
             let h = &r.hiss[b];
@@ -543,7 +544,7 @@ impl Voice {
             }
         }
         let rate_in = dt / (start[0] / 1.8).max(0.0015);
-        let fall = (-dt / (s.release * 0.35)).exp();
+        let fall = (-dt / (s.release * self.feel.release * 0.35)).exp();
         let chiff = s.chiff * (-t / (0.05 * s.attack.sqrt())).exp();
         let level = self.env;
         let hiss: [f32; 12] = std::array::from_fn(|b| {
@@ -589,7 +590,7 @@ impl Voice {
         const RATIO: [f32; 9] = [0.5, 1.5, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 8.0];
         let dt = 1.0 / play.rate;
         let step = dt * out.len() as f32;
-        let adsr = Adsr::new(dt, s.attack, 1.0, 1.0, s.release);
+        let adsr = Adsr::new(dt, s.attack, 1.0, 1.0, s.release * self.feel.release);
         if self.fresh {
             for p in &mut self.ph {
                 *p = self.rng.next() * 0.5 + 0.5;

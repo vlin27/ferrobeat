@@ -26,6 +26,7 @@ pub struct Event {
     pub vel: f32,
     /// Bends the notes already sounding instead of starting one.
     pub slide: bool,
+    pub feel: Feel,
 }
 
 /// A project flattened into sorted events for the audio thread.
@@ -41,6 +42,8 @@ pub struct Song {
     /// The sound of each audio clip.
     audio: Vec<Option<Arc<Sample>>>,
     graph: Graph,
+    /// Room for each insert's effects to work in. The engine keeps what it has for the slots it knows.
+    fx: Vec<Vec<FxState>>,
     /// For playing a pattern, and for playing the song.
     tempo: [Tempo; 2],
 }
@@ -81,7 +84,7 @@ struct Graph {
     master: usize,
 }
 impl Graph {
-    /// Takes how late each channel's instrument and each insert's effects are.
+    /// Takes how late each channel's instrument and each insert's plugins are.
     fn new(p: &Project, channels: &[usize], inserts: &[usize]) -> Graph {
         let mut edges: Vec<Vec<Edge>> = vec![vec![]; INSERTS];
         for (i, ins) in p.inserts.iter().enumerate().skip(1) {
@@ -106,8 +109,12 @@ impl Graph {
         // An insert that ducks another is best worked out first. If it cannot be, because it also
         // receives that sound, its previous few frames do instead.
         for (i, ins) in p.inserts.iter().enumerate() {
-            if ins.fx.duck_on && !above(&before, ins.fx.duck_from, i) {
-                before[i].push(ins.fx.duck_from);
+            for s in ins.fx.iter().filter(|s| s.on) {
+                if let Effect::Duck(d) = &s.effect
+                    && !above(&before, d.duck_from, i)
+                {
+                    before[i].push(d.duck_from);
+                }
             }
         }
         let mut order = vec![];
@@ -122,7 +129,10 @@ impl Graph {
 
         // When the sound reaches each insert: as late as the latest thing that feeds it.
         let start = channels.iter().copied().max().unwrap_or(0).min(LONGEST);
-        let fx = |i: usize| inserts.get(i).copied().unwrap_or(0);
+        let own =
+            |i: usize| -> usize { p.inserts[i].fx.iter().filter(|s| s.on).map(|s| lateness(s.effect.kind())).sum() };
+        let late: Vec<usize> = (0..INSERTS).map(|i| inserts.get(i).copied().unwrap_or(0) + own(i)).collect();
+        let fx = |i: usize| late[i];
         let mut at = vec![start; INSERTS];
         let mut line = 0;
         for &i in &order {
@@ -201,6 +211,7 @@ fn push_pattern(out: &mut Vec<Event>, p: &Project, pattern: usize, at: u32, span
                     key: n.key,
                     vel: n.vel,
                     slide: n.slide,
+                    feel: n.feel,
                 });
             }
         }
@@ -248,6 +259,7 @@ impl Song {
             graph: Graph::new(project, &[], &[]),
             nodes: vec![None; project.channels.len()],
             fx_nodes: vec![vec![]; project.inserts.len()],
+            fx: vec![],
             pattern: (pe, plen as f64),
             song: (se, project.song_len() as f64),
             project: project.clone(),
@@ -259,6 +271,12 @@ impl Song {
         self.audio = list;
         self.audio.resize(self.project.audio.len(), None);
         self
+    }
+
+    /// Makes room for the effects to work in. Without it, those the engine does not know yet are skipped.
+    pub fn prepare(&mut self, rate: f32) {
+        let slots = |i: &Insert| i.fx.iter().map(|s| FxState::new(s.id, s.effect.kind(), rate)).collect();
+        self.fx = self.project.inserts.iter().map(slots).collect();
     }
 
     /// Connects the plugins that are loaded. Any that are missing stay silent.
@@ -468,7 +486,8 @@ pub struct Engine {
     start: f64,
     ch_gain: Vec<[f32; 2]>,
     in_gain: [[f32; 2]; INSERTS],
-    fx: Vec<FxState>,
+    /// By insert, then by slot.
+    fx: Vec<Vec<FxState>>,
     buses: Vec<[[f32; 2]; CHUNK]>,
     /// The last sound of each insert before its fader, for others to duck to.
     keys: Vec<[[f32; 2]; CHUNK]>,
@@ -526,7 +545,8 @@ fn pan_gain(vol: f32, pan: f32) -> [f32; 2] {
 
 impl Engine {
     /// Returns the engine, the UI remote and the ring the MIDI input thread writes to.
-    pub fn new(rate: f32, song: Song, shared: Arc<Shared>) -> (Engine, Remote, Producer<Cmd>) {
+    pub fn new(rate: f32, mut song: Song, shared: Arc<Shared>) -> (Engine, Remote, Producer<Cmd>) {
+        song.prepare(rate);
         let (cmds, cmds_rx) = RingBuffer::new(256);
         let (midi, midi_rx) = RingBuffer::new(256);
         let (trash_tx, trash) = RingBuffer::new(256);
@@ -546,6 +566,7 @@ impl Engine {
                 *g = pan_gain(i.volume, i.pan);
             }
         }
+        let fx = std::mem::take(&mut song.fx);
         let e = Engine {
             rate,
             song: Box::new(song),
@@ -573,7 +594,7 @@ impl Engine {
             start: 0.0,
             ch_gain,
             in_gain,
-            fx: (0..INSERTS).map(|_| FxState::new(rate)).collect(),
+            fx,
             buses: vec![[[0.0; 2]; CHUNK]; INSERTS],
             keys: vec![[[0.0; 2]; CHUNK]; INSERTS],
             send_gain: vec![[0.0; INSERTS]; INSERTS],
@@ -605,7 +626,7 @@ impl Engine {
         let frame = self.tick_frames;
         if ev.slide {
             for v in self.voices.iter_mut().filter(|v| v.channel == ev.channel && v.held()) {
-                v.slide_to(ev.key as f32, (ev.len / frame) as f32);
+                v.slide_to(ev.key as f32 + ev.feel.fine / 100.0, (ev.len / frame) as f32);
             }
             return;
         }
@@ -642,6 +663,7 @@ impl Engine {
             });
         let Some(slot) = slot else { return };
         self.voices[slot].start(ev.channel, ev.key, ev.vel, ev.len, delay, self.born);
+        self.voices[slot].feel(ev.feel);
         if let Some(p) = from.filter(|_| glide > 0.0) {
             self.voices[slot].from(p, glide);
         }
@@ -660,7 +682,17 @@ impl Engine {
 
     fn handle(&mut self, c: Cmd) {
         match c {
-            Cmd::Song(s) => {
+            Cmd::Song(mut s) => {
+                // Effects that were there before carry on, so an edit does not cut off their echoes.
+                for (new, old) in s.fx.iter_mut().zip(&mut self.fx) {
+                    for n in new {
+                        if let Some(o) = old.iter_mut().find(|o| o.id == n.id && o.kind == n.kind) {
+                            std::mem::swap(n, o);
+                        }
+                    }
+                }
+                // What is left over goes back with the old song, to be freed elsewhere.
+                self.song.fx = std::mem::replace(&mut self.fx, std::mem::take(&mut s.fx));
                 if s.project.channels.len() != self.song.project.channels.len() {
                     // Channel numbers moved, so sounding voices would switch instrument.
                     self.voices.iter_mut().for_each(Voice::kill);
@@ -712,7 +744,10 @@ impl Engine {
             Cmd::Metronome(on) => self.metronome = on,
             Cmd::Endless(on) => self.endless = on,
             Cmd::NoteOn { channel, key, vel } => {
-                self.note_on(Event { tick: 0.0, len: f64::INFINITY, channel, key, vel, slide: false }, 0);
+                self.note_on(
+                    Event { tick: 0.0, len: f64::INFINITY, channel, key, vel, slide: false, feel: Feel::default() },
+                    0,
+                );
                 self.record(true, channel, key, vel);
             }
             Cmd::NoteOff { channel, key } => {
@@ -725,7 +760,7 @@ impl Engine {
             }
             Cmd::Panic => {
                 self.voices.iter_mut().for_each(Voice::kill);
-                self.fx.iter_mut().for_each(FxState::clear);
+                self.fx.iter_mut().flatten().for_each(FxState::clear);
                 self.reset_plugins = true;
             }
         }
@@ -921,8 +956,13 @@ impl Engine {
             let from = std::mem::replace(&mut self.in_gain[i], to);
             let mut bus = self.buses[i];
             let bus = &mut bus[..n];
-            let scene = Scene { rate, bpm, pos, ticks: tps, key: &self.keys[ins.fx.duck_from][..n] };
-            self.fx[i].run(bus, &ins.fx, &scene);
+            for (slot, state) in ins.fx.iter().zip(self.fx.get_mut(i).into_iter().flatten()) {
+                if slot.on && slot.id == state.id && slot.effect.kind() == state.kind {
+                    let from = if let Effect::Duck(d) = &slot.effect { d.duck_from } else { 0 };
+                    let scene = Scene { rate, bpm, pos, ticks: tps, key: &self.keys[from][..n] };
+                    state.run(bus, &slot.effect, &scene);
+                }
+            }
             for node in song.fx_nodes.get(i).into_iter().flatten() {
                 node.effect(wait, bus, now, reset);
             }
@@ -1013,10 +1053,12 @@ fn play_audio(
         let [start, end] = [start, end].map(|t| tempo.secs(t) * rate as f64);
         let gain = c.volume * c.volume;
         let edge = 0.002 * rate as f64;
-        // A stretched clip comes ready cut.
-        let offset = if c.bpm > 0.0 { 0.0 } else { c.offset as f64 };
-        let skip = offset * s.rate as f64;
-        let step = (s.rate / rate) as f64;
+        // A clip whose sound was made for it comes ready cut and turned.
+        let made = c.is_made();
+        let skip = if made { 0.0 } else { c.offset as f64 } * s.rate as f64;
+        let step = (s.rate / rate) as f64 * if made { 1.0 } else { c.speed() };
+        let turned = c.reverse && !made;
+        let fade = [c.fade_in, c.fade_out].map(|f| f as f64 * rate as f64);
         let bus = &mut buses[c.insert.min(INSERTS - 1)][done..done + n];
         for (i, o) in bus.iter_mut().enumerate() {
             // Frames since the clip began, and until it ends.
@@ -1025,16 +1067,23 @@ fn play_audio(
                 continue;
             }
             let mut since = (t - start).max(0.0);
-            if s.rate == rate {
+            if step == 1.0 {
                 // Land on whole samples, so a file at the device's own rate plays back untouched.
                 since = (since + 0.3137).floor();
             }
             let mut g = gain * (ramp[0] + (ramp[1] - ramp[0]) * (i + 1) as f32 / n as f32);
             g *= ((end - t) / edge).min(1.0) as f32;
-            if c.offset > 0.0 {
+            if c.offset > 0.0 || turned {
                 g *= ((since + 1.0) / edge).min(1.0) as f32;
             }
-            let y = s.at(since * step + skip.round());
+            // Curved so that two clips fading into each other keep the same loudness.
+            for (long, left) in [(fade[0], since), (fade[1], end - t)] {
+                if left < long {
+                    g *= (left / long * std::f64::consts::FRAC_PI_2).sin() as f32;
+                }
+            }
+            let at = since * step + skip.round();
+            let y = s.at(if turned { s.frames.len() as f64 - 1.0 - at } else { at });
             o[0] += y[0] * g;
             o[1] += y[1] * g;
         }
@@ -1185,17 +1234,7 @@ mod tests {
         for i in &mut p.inserts {
             i.volume = 1.0;
         }
-        let clip = AudioClip {
-            path: String::new(),
-            name: String::new(),
-            lane: 0,
-            start: PPQ,
-            len: BAR,
-            offset: 0.0,
-            volume: 1.0,
-            insert: 1,
-            bpm: 0.0,
-        };
+        let clip = AudioClip { insert: 1, ..AudioClip::new(String::new(), String::new(), 0, PPQ, BAR) };
         p.audio.push(clip);
         let frames: Vec<_> = (0..60000).map(|i| [(i as f32 * 0.05).sin() * 0.3; 2]).collect();
         let s = Arc::new(Sample { rate: 48000.0, frames });
@@ -1248,20 +1287,14 @@ mod tests {
         let mut p = Project::demo();
         for i in &mut p.inserts {
             i.volume = 1.25;
-            i.fx = Fx {
-                drive_on: true,
-                eq_on: true,
-                low: 18.0,
-                high: 18.0,
-                mid: 18.0,
-                comp_on: true,
-                makeup: 24.0,
-                delay_on: true,
-                feedback: 0.95,
-                reverb_on: true,
-                size: 1.0,
-                ..Fx::default()
-            };
+            for k in FxKind::ALL {
+                i.add_effect(*k);
+            }
+            for (name, v) in
+                [("low", 18.0), ("high", 18.0), ("mid", 18.0), ("makeup", 24.0), ("feedback", 0.95), ("size", 1.0)]
+            {
+                *i.effect(effect_with(name).unwrap()).effect.knob(name).unwrap().0 = v;
+            }
         }
         let out = render(song(&p), true, 44100);
         assert!(out.iter().flatten().all(|s| s.is_finite() && s.abs() <= 1.0));
@@ -1310,7 +1343,7 @@ mod tests {
             d.decay = 0.05; // silent again before the next one
         }
         for i in &mut p.inserts {
-            (i.volume, i.fx) = (1.0, Fx::default());
+            (i.volume, i.fx) = (1.0, vec![]);
         }
         p.clips = (0..8).map(|b| Clip::new(0, 0, b * BAR, BAR)).collect();
         let c = p.add_curve(Target::Tempo, 0.0);
@@ -1331,7 +1364,7 @@ mod tests {
         let s = Sample { frames: (0..400_000).map(|i| [tone(i); 2]).collect(), rate: 48000.0 };
         let (path, name) = (String::new(), String::new());
         let (start, len) = (BAR, BAR * 7);
-        p.audio.push(AudioClip { path, name, lane: 1, start, len, offset: 0.0, volume: 1.0, insert: 0, bpm: 0.0 });
+        p.audio.push(AudioClip::new(path, name, 1, start, len));
         let out = render(song(&p).with_audio(vec![Some(Arc::new(s))]), true, 48000);
         let at = (tempo.secs(BAR as f64) * 48000.0).ceil() as usize;
         for i in (200..390_000).step_by(997) {
@@ -1521,8 +1554,8 @@ mod tests {
             p.channels[i].insert = 2;
             p.inserts[2].volume = 0.0;
             p.patterns[0].notes[i] = vec![Note::new(PPQ, STEP, 60, 1.0)];
-            let fx = &mut p.inserts[1].fx;
-            (fx.duck_on, fx.duck_from, fx.duck) = (on, 2, 1.0);
+            let d = DuckFx { duck_from: 2, duck: 1.0, ..DuckFx::default() };
+            p.inserts[1].fx = vec![Slot { id: 1, on, effect: Effect::Duck(d) }];
         };
         let b = synth(note(), |p| kick(p, true));
         let ducked = level(&b[24500..26000]) / level(&b[10000..20000]);
@@ -1560,5 +1593,316 @@ mod tests {
         assert_eq!(see(&p), before);
         p.lane_mut(0).mute = true;
         assert!(see(&p).is_empty());
+    }
+
+    /// A one-insert song that plays `s` from its first bar on, and what comes out.
+    fn through(s: Vec<[f32; 2]>, change: impl FnOnce(&mut Project)) -> Vec<[f32; 2]> {
+        let mut p = Project::empty();
+        let len = (s.len() as u32 / 250 + BAR).max(BAR);
+        p.inserts.iter_mut().for_each(|i| i.volume = 1.0);
+        p.audio.push(AudioClip { insert: 1, ..AudioClip::new(String::new(), String::new(), 0, 0, len) });
+        change(&mut p);
+        p.sanitize();
+        let made = Sample { rate: 48000.0, frames: s };
+        let c = &p.audio[0];
+        let made = if c.is_made() { crate::stretch::Plan::new(c, &Tempo::new(&p)).run(&made) } else { made };
+        render(song(&p).with_audio(vec![Some(Arc::new(made))]), true, 48000)
+    }
+    fn tone(hz: f32, amp: f32, secs: f32) -> Vec<[f32; 2]> {
+        let wave = |i: usize| (i as f32 * std::f32::consts::TAU * hz / 48000.0).sin() * amp;
+        (0..(secs * 48000.0) as usize).map(|i| [wave(i); 2]).collect()
+    }
+    fn rms(b: &[[f32; 2]], c: usize) -> f32 {
+        (b.iter().map(|f| f[c] * f[c]).sum::<f32>() / b.len().max(1) as f32).sqrt()
+    }
+    fn top(b: &[[f32; 2]]) -> f32 {
+        b.iter().flatten().fold(0.0, |m, v| m.max(v.abs()))
+    }
+    fn set(p: &mut Project, name: &str, v: f32) {
+        let s = p.inserts[1].effect(effect_with(name).unwrap());
+        s.on = true;
+        *s.effect.knob(name).unwrap().0 = v;
+    }
+    const MID: std::ops::Range<usize> = 24000..48000;
+
+    #[test]
+    fn the_limiter_holds_its_ceiling_and_keeps_the_rest_in_time() {
+        // Loud single peaks in a quiet tone are what gets past a limiter that reacts late.
+        let mut x = tone(200.0, 0.1, 1.5);
+        for i in (5000..70000).step_by(7001) {
+            x[i] = [0.9, -0.9];
+        }
+        let y = through(x.clone(), |p| {
+            set(p, "limiter_gain", 6.0);
+            set(p, "limiter_ceiling", -6.0);
+        });
+        assert!(top(&y) <= db(-6.0) + 1e-4 && top(&y) > db(-6.0) * 0.97, "{}", top(&y));
+        // Between the peaks it only makes things louder, and rendering takes the delay out again.
+        for i in [4000, 11500] {
+            assert!((y[i][0] - x[i][0] * db(6.0)).abs() < 0.02, "{i}: {} {}", y[i][0], x[i][0]);
+        }
+        // Another insert waits for it, so the two cancel out.
+        let y = through(tone(200.0, 0.2, 1.5), |p| {
+            set(p, "limiter_ceiling", 0.0);
+            p.inserts[1].sends.push(Feed { to: 2, amount: 1.0 });
+            p.inserts[2].fx = vec![];
+        });
+        assert!((rms(&y[MID], 0) - 0.4 / 2f32.sqrt()).abs() < 0.002);
+    }
+
+    #[test]
+    fn the_new_effects_do_what_they_say() {
+        let x = |hz| tone(hz, 0.5, 1.5);
+        let level = |hz, change: &dyn Fn(&mut Project)| 20.0 * (rms(&through(x(hz), change)[MID], 0) / 0.35355).log10();
+        // Splitting into bands and adding them up again changes nothing.
+        for hz in [60.0, 150.0, 700.0, 3000.0, 9000.0] {
+            let v = level(hz, &|p| {
+                for n in ["multi_low_ratio", "multi_mid_ratio", "multi_high_ratio"] {
+                    set(p, n, 1.0);
+                }
+            });
+            assert!(v.abs() < 0.1, "{hz} Hz: {v} dB");
+        }
+        // Bass over its threshold comes down, the middle stays.
+        let squash = |p: &mut Project| {
+            set(p, "multi_low_threshold", -30.0);
+            set(p, "multi_low_ratio", 20.0);
+            set(p, "multi_mid_ratio", 1.0);
+        };
+        assert!(level(50.0, &squash) < -18.0 && level(700.0, &squash).abs() < 0.3);
+        // A band of the EQ, against the curve that is drawn.
+        let bell = |p: &mut Project| {
+            set(p, "band4_freq", 1000.0);
+            set(p, "band4_gain", 9.0);
+            set(p, "band4_q", 2.0);
+        };
+        let b = EqBand { kind: Band::Bell, freq: 1000.0, gain: 9.0, q: 2.0 };
+        for hz in [300.0, 800.0, 1000.0, 4000.0] {
+            // Quieter, so the safety limiter stays out of it.
+            let v = level(hz, &|p| {
+                bell(p);
+                p.audio[0].volume = 0.5;
+            }) + 12.04;
+            assert!((v - band_db(&b, hz)).abs() < 0.2, "{hz}: {v} {}", band_db(&b, hz));
+        }
+        let cut = |p: &mut Project| {
+            if let Effect::Bands(b) = &mut p.inserts[1].add_effect(FxKind::Bands).effect {
+                (b.band1, b.band1_freq) = (Band::LowCut, 1000.0);
+            }
+        };
+        assert!(level(100.0, &cut) < -35.0 && level(9000.0, &cut).abs() < 0.5);
+        // The clipper leaves quiet sound alone and holds loud sound.
+        let clip = |v| {
+            move |p: &mut Project| {
+                set(p, "clipper_ceiling", -6.0);
+                set(p, "clipper_soft", 0.3);
+                p.audio[0].volume = v;
+            }
+        };
+        assert!(top(&through(x(200.0), clip(1.0))) <= db(-6.0) + 1e-5);
+        assert!((top(&through(x(200.0), clip(0.5))) - 0.125).abs() < 1e-3);
+        // The shaper works on the start of a hit and on its tail apart.
+        let hits: Vec<_> = tone(300.0, 0.3, 1.5)
+            .iter()
+            .enumerate()
+            .map(|(i, f)| f.map(|v| v * (-((i % 24000) as f32) / 4000.0).exp()))
+            .collect();
+        let part = |b: &[[f32; 2]], r: std::ops::Range<usize>| rms(&b[r.start + 24000..r.end + 24000], 0);
+        let (start, tail) = (0..300, 8000..14000);
+        for (name, v, a, z) in [
+            ("shaper_attack", 1.0, 1.5..5.0, 0.8..1.25),
+            ("shaper_attack", -1.0, 0.1..0.75, 0.8..1.25),
+            ("shaper_sustain", 1.0, 0.8..1.4, 1.5..6.0),
+            ("shaper_sustain", -1.0, 0.7..1.1, 0.1..0.7),
+        ] {
+            let y = through(hits.clone(), |p| set(p, name, v));
+            let r = [start.clone(), tail.clone()].map(|r| part(&y, r.clone()) / part(&hits, r));
+            assert!(a.contains(&r[0]) && z.contains(&r[1]), "{name} {v}: {r:?}");
+        }
+    }
+
+    #[test]
+    fn effects_run_in_order_as_often_as_wanted() {
+        let two = |p: &mut Project, first: FxKind, second: FxKind| {
+            for k in [first, second] {
+                match &mut p.inserts[1].add_effect(k).effect {
+                    Effect::Drive(d) => d.drive = 30.0,
+                    Effect::Filter(f) => f.filter_freq = 300.0,
+                    _ => {}
+                }
+            }
+        };
+        // A filter after the distortion takes its overtones away; one before it does not.
+        let bright = |b: &[[f32; 2]]| b[MID].windows(2).map(|w| (w[1][0] - w[0][0]).abs()).fold(0.0, f32::max) / top(b);
+        let a = bright(&through(tone(200.0, 0.5, 1.5), |p| two(p, FxKind::Drive, FxKind::Filter)));
+        let b = bright(&through(tone(200.0, 0.5, 1.5), |p| two(p, FxKind::Filter, FxKind::Drive)));
+        assert!(b > a * 2.0, "{a} {b}");
+        let one = through(tone(1000.0, 0.5, 1.5), |p| set(p, "filter_freq", 300.0));
+        let both = through(tone(1000.0, 0.5, 1.5), |p| two(p, FxKind::Filter, FxKind::Filter));
+        let (one, both) = (rms(&one[MID], 0) / 0.35355, rms(&both[MID], 0) / 0.35355);
+        assert!((both / (one * one) - 1.0).abs() < 0.05, "{one} {both}");
+    }
+
+    #[test]
+    fn an_edit_does_not_cut_off_echoes() {
+        let mut p = one_kick(0);
+        let mix = |p: &mut Project| p.inserts[1].effect(FxKind::Delay).id;
+        p.inserts[1].add_effect(FxKind::Drive);
+        p.inserts[1].add_effect(FxKind::Delay);
+        let id = mix(&mut p);
+        let (mut e, mut r, _m) = Engine::new(48000.0, song(&p), Arc::default());
+        r.cmds.push(Cmd::Play).ok().unwrap();
+        let mut b = vec![[0.0; 2]; 9000];
+        e.process(&mut b);
+        // The drive goes away and another effect comes in front.
+        p.inserts[1].fx.remove(0);
+        p.inserts[1].fx.insert(0, Slot { id: 9, on: true, effect: Effect::new(FxKind::Chorus) });
+        assert_eq!(mix(&mut p), id);
+        let mut s = song(&p);
+        s.prepare(48000.0);
+        r.cmds.push(Cmd::Song(Box::new(s))).ok().unwrap();
+        // The echo of a kick from before the edit, three steps later.
+        let mut b = vec![[0.0; 2]; 14000];
+        e.process(&mut b);
+        assert!(top(&b[9500..]) > 0.03, "{}", top(&b[9500..]));
+        assert_eq!(r.trash.pop().unwrap().fx.iter().flatten().count(), 2);
+    }
+
+    #[test]
+    fn older_songs_keep_their_effects() {
+        let old = r#"{"name":"Lead","volume":0.8,"pan":0.0,"mute":false,"solo":false,"fx":{
+            "order":["Reverb","Filter","Crush","Drive","Eq","Comp","Chorus","Phaser","Tremolo","Delay","Width","Duck"],
+            "filter_on":true,"filter":"High","filter_freq":300.0,"reverb_on":true,"reverb_mix":0.4,"duck_from":3,"delay_mix":0.25}}"#;
+        let mut p = Project::demo();
+        p.inserts[5] = serde_json::from_str(old).unwrap();
+        let fx = &p.inserts[5].fx;
+        assert_eq!(
+            fx.iter().map(|s| (s.effect.kind(), s.on)).collect::<Vec<_>>(),
+            [(FxKind::Reverb, true), (FxKind::Filter, true), (FxKind::Duck, false)]
+        );
+        let Effect::Filter(f) = &fx[1].effect else { panic!() };
+        assert_eq!((f.filter, f.filter_freq), (Filter::High, 300.0));
+        // Curves on their settings follow, even on an effect that was never switched on.
+        p.add_curve(auto::Owner::Insert(5).target("reverb_mix"), 0.5);
+        p.add_curve(auto::Owner::Insert(5).target("chorus_mix"), 0.5);
+        p.sanitize();
+        assert_eq!(p.curves.len(), 2);
+        assert_eq!(p.curves[0].target, auto::Owner::Effect(5, 1).target("reverb_mix"));
+        p.inserts[5].fx.swap(0, 1);
+        assert_eq!(p.target_name(&p.curves[0].target), "Lead (mixer): Reverb, reverb mix");
+        // What is saved now opens the same.
+        let again: Project = serde_json::from_str(&serde_json::to_string(&p).unwrap()).unwrap();
+        assert_eq!(again, p);
+        p.inserts[5].fx.retain(|s| s.effect.kind() != FxKind::Reverb);
+        p.sanitize();
+        assert_eq!(p.curves.len(), 1);
+    }
+
+    #[test]
+    fn notes_have_their_own_pan_tuning_filter_and_release() {
+        let with = |feel: Feel| {
+            let n = Note { feel, ..Note::new(0, PPQ * 2, 69, 0.8) };
+            synth(vec![n], |p| {
+                if let Instrument::Synth(s) = &mut p.channels[0].instrument {
+                    (s.release, s.sustain, s.cutoff) = (0.3, 1.0, 6000.0);
+                }
+            })
+        };
+        let plain = with(Feel::default());
+        let part = |b: &[[f32; 2]], c| rms(&b[12000..40000], c);
+        let left = with(Feel { pan: -0.8, ..Feel::default() });
+        assert!((part(&left, 1) / part(&left, 0) - 0.2).abs() < 0.01);
+        let sharp = pitch(&with(Feel { fine: 50.0, ..Feel::default() })[12000..40000]);
+        assert!((sharp / pitch(&plain[12000..40000]) - 2f32.powf(0.5 / 12.0)).abs() < 0.004, "{sharp}");
+        let dark = with(Feel { filter: -0.8, ..Feel::default() });
+        let thin = with(Feel { filter: 0.7, ..Feel::default() });
+        let r = (part(&dark, 0) / part(&plain, 0), part(&thin, 0) / part(&plain, 0));
+        assert!(r.0 < 0.6 && r.1 < 0.6, "{r:?}");
+        let tail = |b: &[[f32; 2]]| rms(&b[50000..54000], 0);
+        let (short, long) =
+            (with(Feel { release: 0.2, ..Feel::default() }), with(Feel { release: 4.0, ..Feel::default() }));
+        assert!(tail(&short) < tail(&plain) * 0.5 && tail(&long) > tail(&plain) * 1.3);
+        // The note plays the same until it is let go.
+        assert_eq!(short[30000], plain[30000]);
+    }
+
+    #[test]
+    fn audio_clips_bend_turn_and_fade() {
+        let hz = |b: &[[f32; 2]]| pitch(&b[MID]);
+        for (semis, tape) in [(7.0, false), (-5.0, false), (7.0, true)] {
+            let y = through(tone(440.0, 0.5, 3.0), |p| (p.audio[0].pitch, p.audio[0].tape) = (semis, tape));
+            let want = 440.0 * 2f32.powf(semis / 12.0);
+            assert!((hz(&y) / want - 1.0).abs() < 0.005, "{semis} {tape}: {} not {want}", hz(&y));
+        }
+        // Raised an octave it lasts as long as before; on tape only half as long.
+        let ends = |tape| {
+            let y = through(tone(440.0, 0.5, 1.0), |p| (p.audio[0].pitch, p.audio[0].tape) = (12.0, tape));
+            y.iter().rposition(|f| f[0].abs() > 0.01).unwrap() as f32 / 48000.0
+        };
+        assert!((ends(false) - 1.0).abs() < 0.03 && (ends(true) - 0.5).abs() < 0.01, "{} {}", ends(false), ends(true));
+        // A file that gets louder gets quieter when it plays backwards.
+        let ramp: Vec<_> = (0..48000).map(|i| [i as f32 / 96000.0; 2]).collect();
+        let y = through(ramp.clone(), |p| p.audio[0].reverse = true);
+        assert!((y[1000][0] - ramp[47000][0]).abs() < 1e-3 && (y[40000][0] - ramp[8000][0]).abs() < 1e-3);
+        // The same when its sound has to be made first.
+        let louder: Vec<_> =
+            tone(500.0, 0.5, 1.0).iter().enumerate().map(|(i, f)| f.map(|v| v * i as f32 / 48000.0)).collect();
+        let y = through(louder, |p| (p.audio[0].reverse, p.audio[0].pitch) = (true, 3.0));
+        assert!(rms(&y[2000..8000], 0) > rms(&y[38000..44000], 0) * 4.0);
+        // Fades, and the part of the file that plays stays the same when a clip is turned.
+        let y = through(vec![[0.5; 2]; 96000], |p| {
+            let c = &mut p.audio[0];
+            (c.len, c.fade_in, c.fade_out) = (BAR, 0.5, 1.0);
+        });
+        let half = 0.5 * std::f32::consts::FRAC_1_SQRT_2;
+        assert!(
+            (y[12000][0] - half).abs() < 1e-3 && (y[30000][0] - 0.5).abs() < 1e-3 && (y[72000][0] - half).abs() < 1e-3
+        );
+        let mut c = AudioClip { offset: 1.0, ..AudioClip::new(String::new(), String::new(), 0, 0, BAR) };
+        c.turn(10.0, &Tempo::flat(120.0));
+        assert!(c.reverse && c.offset == 7.0);
+    }
+
+    #[test]
+    fn samples_follow_their_envelopes_and_wobbles() {
+        let play = |change: &dyn Fn(&mut Sampler)| {
+            let mut s = Sampler { one_shot: false, ..Sampler::default() };
+            change(&mut s);
+            let mut p = Project::empty();
+            p.inserts.iter_mut().for_each(|i| i.volume = 1.0);
+            let ch = p.add_channel("s", Instrument::Sampler(s));
+            p.channels[ch].volume = 1.0;
+            p.patterns[0].notes[ch].push(Note::new(0, PPQ * 2, STEP_KEY, 1.0));
+            let mut v = vec![None; p.channels.len()];
+            v[ch] = Some(Arc::new(Sample { rate: 48000.0, frames: tone(1000.0, 0.5, 4.0) }));
+            render(Song::compile(&p, v, 0), false, 48000)
+        };
+        let at = |b: &[[f32; 2]], secs: f32, c| {
+            let i = (secs * 48000.0) as usize;
+            rms(&b[i..i + 960], c) / 0.35355
+        };
+        let near = |a: f32, b: f32| assert!((a - b).abs() < 0.03, "{a} is not {b}");
+        let y = play(&|s| (s.delay, s.attack, s.hold, s.decay, s.sustain, s.release) = (0.1, 0.2, 0.2, 0.2, 0.25, 0.3));
+        for (t, v) in [(0.05, 0.0), (0.19, 0.5), (0.4, 1.0), (0.9, 0.25), (1.6, 0.0)] {
+            near(at(&y, t, 0), v);
+        }
+        // Silence first, then the file from its start.
+        assert!(top(&y[..4700]) == 0.0);
+        let y = play(&|s| (s.pan_env, s.pan_decay) = (1.0, 0.2));
+        assert!(at(&y, 0.0, 0) < 0.35 && at(&y, 0.6, 0) > 0.95 && at(&y, 0.01, 1) > 0.95);
+        let y = play(&|s| (s.pitch_env, s.pitch_sustain) = (12.0, 1.0));
+        near(pitch(&y[12000..36000]) / 2000.0, 1.0);
+        let y = play(&|s| (s.filter_on, s.cutoff, s.cut_env, s.cut_decay) = (true, 200.0, 6.0, 0.2));
+        assert!(at(&y, 0.0, 0) > 0.8 && at(&y, 0.8, 0) < 0.1);
+        let y = play(&|s| (s.vol_lfo, s.vol_lfo_rate, s.vol_lfo_wave) = (1.0, 2.0, Wave::Square));
+        near(at(&y, 0.1, 0), 1.0);
+        near(at(&y, 0.35, 0), 0.0);
+        // In steps: up for one step, down for the next.
+        let y = play(&|s| (s.pan_lfo, s.pan_lfo_rate, s.pan_lfo_wave, s.lfo_sync) = (1.0, 2.0, Wave::Square, true));
+        near(at(&y, 0.05, 0), 0.0);
+        near(at(&y, 0.17, 0), 1.0);
+        // Left as they are, they change nothing.
+        let y = play(&|_| {});
+        assert!((y[20000][0] - tone(1000.0, 0.5, 1.0)[20000][0]).abs() < 1e-4);
     }
 }

@@ -39,6 +39,7 @@ Press F1 in the app for the shortcuts.
 - 64 synth sounds and drum machines, and 17 drum kits, from trap and drill to house, amapiano, rock and jazz. Save your own
 - Easy mode: pick a family and a sound, and turn a few plain knobs. Advanced mode shows every setting of the same sound
 - Synth with unison, sub, noise, pitch drop, filter and wobble; FM synth; plucked strings; 14 synthesised drums; sampler
+- Samples have a filter, and an envelope and wobble each for volume, pan, filter and pitch
 - 808s with slide notes, mono channels with glide, cut groups for hats
 - Slice a loop at every hit and play the slices from the keys
 - VST3 instruments and effects, with their own windows
@@ -47,6 +48,7 @@ Press F1 in the app for the shortcuts.
 
 - Channel rack with step buttons, patterns of up to 256 steps, swing per channel
 - Piano roll with chords, scales, slides, ghost notes, quantize, strum, arpeggio, humanize, chop and more
+- Velocity, pan, fine tuning, filter and release for each note, drawn below the notes
 - Live playing and recording from the computer keyboard or a MIDI keyboard
 - Playlist with 24 tracks: select, copy, repeat and cut clips, name and mute tracks
 - Automation: right-click a knob, fader, plugin setting or the tempo, choose Automate, then draw its curve
@@ -55,6 +57,7 @@ Press F1 in the app for the shortcuts.
 **Recordings**
 
 - Audio clips from WAV, FLAC, MP3 and OGG files. Fit tempo stretches one to the song without changing its pitch
+- Change a clip's pitch with or without its speed, play it backwards, and fade it in and out
 - Recording from a microphone or instrument onto the playlist, lined up with the song. Files go to `Music/Ferrobeat`
 - Hear the microphone through the mixer and its effects
 - Sample browser: click to listen, drag to the playlist, double-click for a sampler channel
@@ -62,8 +65,9 @@ Press F1 in the app for the shortcuts.
 **Mixing**
 
 - 32 inserts and a master. Send any insert to others, to group tracks or share a reverb
-- Filter, bit crusher, drive, EQ, compressor, chorus, phaser, tremolo, delay, reverb, width and ducking (sidechain),
-  in any order
+- Up to 32 effects on each track, in any order, the same one more than once if you like. Drag to reorder
+- Filter, three-band EQ and a seven-band one with a curve to drag, compressor, multiband compressor, transient shaper,
+  limiter, soft clipper, drive, bit crusher, chorus, phaser, tremolo, delay, reverb, width and ducking (sidechain)
 - Tracks stay in time when a plugin delays its sound
 
 **Files**
@@ -108,7 +112,8 @@ measurements, so they are further from the real thing.
 
 ## Not there yet
 
-VST2 and CLAP plugins, ASIO, MP3 export, changing the pitch of an audio clip, time signatures other than 4/4.
+VST2 and CLAP plugins, ASIO, MP3 export, time signatures other than 4/4. Pan, fine tuning, filter and release for each
+note only reach the built-in instruments, not VST3 ones. VST3 effects always come after the built-in ones on a track.
 
 ## How the code is laid out
 

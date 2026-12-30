@@ -561,9 +561,8 @@ impl App {
                         dial(ui, owner, s, "start", "Start", pct);
                         dial(ui, owner, s, "end", "End", pct);
                         dial(ui, owner, s, "tune", "Tune", semis);
-                        dial(ui, owner, s, "attack", "Attack", secs);
-                        dial(ui, owner, s, "release", "Release", secs);
                     });
+                    shape::panel(ui, owner, s);
                 }
             }
         });
