@@ -19,6 +19,7 @@ mod model;
 mod motion;
 mod moves;
 mod notes;
+mod parts;
 mod plugins;
 mod presets;
 mod record;

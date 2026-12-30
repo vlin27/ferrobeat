@@ -23,8 +23,8 @@ pub(super) const CHAIN: usize = 4;
 /// (b2 s² + b1 s + b0) / (s² + a1 s + a0), where 1 is the frequency of the band.
 #[derive(Clone, Copy, Default, PartialEq, Debug)]
 pub struct Section {
-    b: [f64; 3],
-    a: [f64; 2],
+    pub(super) b: [f64; 3],
+    pub(super) a: [f64; 2],
 }
 /// The whole shape of a band.
 #[derive(Clone, Copy, Default)]
@@ -208,7 +208,7 @@ pub(super) fn cells(f: &Form, w: f64) -> [Cell; CHAIN] {
 }
 
 /// What a raised band adds, coloured. Quiet sound stays as it is, so the curve is right.
-fn tint(c: Character, d: f64) -> f64 {
+pub(super) fn tint(c: Character, d: f64) -> f64 {
     let d = d as f32;
     (match c {
         Character::Clean => d,
@@ -233,7 +233,7 @@ pub(super) fn ease(now: &mut f64, to: f64, by: f64) -> bool {
 
 /// One band of the tone curve.
 #[derive(Clone, Copy, Default)]
-struct Strip {
+pub(super) struct Strip {
     is: Option<(CurveKind, Slope)>,
     /// Logarithm of the frequency, gain, logarithm of Q.
     at: [f64; 3],
@@ -242,7 +242,7 @@ struct Strip {
     z: [[[f64; 2]; 2]; CHAIN],
 }
 impl Strip {
-    fn run(&mut self, x: &mut [[f64; 2]], b: &CurveBand, c: Character, rate: f64, by: f64) {
+    pub(super) fn run(&mut self, x: &mut [[f64; 2]], b: &CurveBand, c: Character, rate: f64, by: f64) {
         // A band that comes back to zero first glides there.
         if !b.works() && (!b.on || !b.kind.has_gain() || self.at[1].abs() < 1e-4 || self.is.is_none()) {
             self.is = None;
@@ -603,7 +603,7 @@ fn unit_form(u: &Unit) -> Form {
 }
 
 /// One of the eight filters.
-struct Part {
+pub(super) struct Part {
     is: Option<(UnitKind, Slope)>,
     /// Logarithm of the cutoff, as it moves.
     at: f64,
@@ -623,7 +623,7 @@ struct Part {
     power: [f64; 2],
 }
 impl Part {
-    fn new(rate: f32) -> Part {
+    pub(super) fn new(rate: f32) -> Part {
         Part {
             is: None,
             at: 0.0,
@@ -641,7 +641,7 @@ impl Part {
             power: [0.0; 2],
         }
     }
-    fn reset(&mut self) {
+    pub(super) fn reset(&mut self) {
         if self.is.is_some_and(|x| x.0 == UnitKind::Comb) {
             self.line.fill([0.0; 2]);
         }
@@ -649,7 +649,7 @@ impl Part {
         (self.vol, self.dc, self.power) = ([0.0; 3], [0.0; 2], [0.0; 2]);
     }
     /// Filters `x` in place, without its volume and panning.
-    fn run(&mut self, x: &mut [[f64; 2]], u: &Unit, rate: f32, by: f64) {
+    pub(super) fn run(&mut self, x: &mut [[f64; 2]], u: &Unit, rate: f32, by: f64) {
         let fresh = self.is != Some((u.kind, u.slope));
         let to = (u.cutoff as f64).ln();
         if fresh {
@@ -852,8 +852,9 @@ impl Twice {
     fn put(b: &mut [[f64; 2]; 64], i: usize, v: [f64; 2]) {
         (b[i], b[(i + 32) % 64]) = (v, v);
     }
-    pub(super) fn run(&mut self, x: &mut [[f64; 2]], f: impl FnOnce(&mut [[f64; 2]])) {
-        let mut hi = [[0.0; 2]; SLICE * 2];
+    /// `N` is twice as many as there are at most.
+    pub(super) fn run<const N: usize>(&mut self, x: &mut [[f64; 2]], f: impl FnOnce(&mut [[f64; 2]])) {
+        let mut hi = [[0.0; 2]; N];
         let start = self.i;
         for (n, v) in x.iter().enumerate() {
             self.i = (self.i + 1) % 32;
@@ -1178,7 +1179,7 @@ impl Player {
             }
             filters(parts, x, s, rate, by);
         };
-        if fine { self.twice.run(wet, work) } else { work(wet) }
+        if fine { self.twice.run::<{ SLICE * 2 }>(wet, work) } else { work(wet) }
         // The warm colour is uneven, which would leave the sound off its middle.
         if color == Character::Warm && !linear {
             let slow = 1.0 - (-TAU as f64 * 5.0 / self.rate as f64).exp();

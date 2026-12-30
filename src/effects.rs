@@ -172,6 +172,7 @@ mod tests {
     /// take the bass out are only not louder: making up for it would blast a sound without bass.
     #[test]
     fn ready_made_ones_are_equally_loud_and_all_different() {
+        let mut wrong = vec![];
         for k in FxKind::ALL.iter().copied().filter(|k| k.large()) {
             let plain = hear(&song());
             let goal = listen::loudness(&plain, 48000.0).unwrap();
@@ -207,9 +208,10 @@ mod tests {
             }
             close.sort_by(|a, b| a.0.total_cmp(&b.0));
             close.iter().take(6).for_each(|c| println!("CLOSE {c:?}"));
-            assert!(close[0].0 > 0.8, "{:?} are nearly the same", close[0]);
-            assert!(off.is_empty(), "{off:?}");
+            wrong.extend(off.iter().map(|(n, l)| format!("{n} is {l:+.1} dB off")));
+            wrong.extend(close.iter().filter(|c| c.0 < 0.8).map(|c| format!("{} and {} are nearly the same", c.1, c.2)));
         }
+        assert!(wrong.is_empty(), "{wrong:#?}");
     }
 
     #[test]

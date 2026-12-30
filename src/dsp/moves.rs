@@ -18,6 +18,8 @@ struct Playing {
 pub struct Mover {
     /// How far each source is.
     pub now: [f32; SOURCES],
+    /// Whether something hit just now.
+    pub hit: bool,
     lfo: [Wave1; LFOS],
     lane: [Playing; LANES],
     /// The follower: its two filters for each side, and how loud it finds the sound.
@@ -34,6 +36,7 @@ impl Mover {
     pub fn new() -> Mover {
         Mover {
             now: [0.0; SOURCES],
+            hit: false,
             lfo: Default::default(),
             lane: Default::default(),
             low: [0.0; 2],
@@ -65,6 +68,7 @@ impl Mover {
         let (lfos, lanes, follow) = &parts;
 
         let hit = self.listen(follow, x, rate, dt);
+        self.hit = hit;
         self.now[From::Loud as usize] = {
             let db = 20.0 * self.loud.max(1e-6).log10();
             ((db - follow.floor) / (follow.top - follow.floor).max(1.0)).clamp(0.0, 1.0)

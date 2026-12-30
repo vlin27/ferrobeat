@@ -166,6 +166,7 @@ note only reach the built-in instruments, not VST3 ones. A sampler plays one rec
 | `src/notes.rs` | Chords, scales and tools that change notes |
 | `src/dsp.rs` | Voices and effects |
 | `src/eqfilter.rs`, `src/dsp/eqfilter.rs` | EQ and filters: its settings, and its sound |
+| `src/parts.rs` | Makes the settings of a large effect out of parts |
 | `src/moves.rs`, `src/dsp/moves.rs` | What turns the knobs of a large effect by itself |
 | `src/effects.rs`, `src/effects.json` | Ready-made sounds and patterns for the large effects |
 | `src/dsp/acoustic.rs` | Struck, plucked, bowed, blown and sung sounds, and the organ |

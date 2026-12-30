@@ -136,81 +136,14 @@ pub fn macros(ui: &mut Ui, owner: Owner, m: &mut Moves, all: bool) {
     }
 }
 
-/// The pattern of a player: drag a point, click to add one, right-click for more.
+/// The pattern of a player.
 fn drawing(ui: &mut Ui, m: &mut Moves, lane: usize) {
     let slot = (m.lane[lane].slot.round() as usize).clamp(1, PATTERNS) - 1;
     let mut d = m.pattern(slot).cloned().unwrap_or_default();
     let old = d.clone();
     let wide = ui.max_rect().width().clamp(180.0, 420.0);
     block(ui, wide, |ui| {
-        let (r, c) = ui.allocate_exact_size(vec2(wide, 84.0), Sense::click_and_drag());
-        let held = c.id.with("dot");
-        let place = |q: &Dot| pos2(r.left() + q.at * r.width(), r.bottom() - 4.0 - q.to * (r.height() - 8.0));
-        let value = |q: Pos2| (((q.x - r.left()) / r.width()).clamp(0.0, 1.0), ((r.bottom() - 4.0 - q.y) / (r.height() - 8.0)).clamp(0.0, 1.0));
-        let near = |d: &Drawn, q: Pos2| (0..d.dots.len()).min_by(|a, b| place(&d.dots[*a]).distance(q).total_cmp(&place(&d.dots[*b]).distance(q))).filter(|i| place(&d.dots[*i]).distance(q) < 10.0);
-        let fine = ui.input(|i| i.modifiers.shift);
-        // Along the pattern, points stick to a 32nd of it, unless Shift is held.
-        let stick = |x: f32| if fine { x } else { (x * 32.0).round() / 32.0 };
-        if ui.input(|i| i.pointer.primary_pressed())
-            && c.contains_pointer()
-            && let Some(q) = c.interact_pointer_pos()
-        {
-            let i = near(&d, q).or_else(|| {
-                let (at, to) = value(q);
-                (d.dots.len() < MAX_POINTS).then(|| {
-                    let i = d.dots.partition_point(|p| p.at <= stick(at));
-                    let hold = i > 0 && d.dots[i - 1].hold;
-                    d.dots.insert(i, Dot { at: stick(at), to, bend: 0.0, hold });
-                    i
-                })
-            });
-            ui.data_mut(|x| x.insert_temp(held, i));
-        }
-        if c.dragged_by(PointerButton::Primary)
-            && let (Some(q), Some(Some(i))) = (c.interact_pointer_pos(), ui.data(|x| x.get_temp::<Option<usize>>(held)))
-            && i < d.dots.len()
-        {
-            let (at, to) = value(q);
-            let lo = if i > 0 { d.dots[i - 1].at } else { 0.0 };
-            let hi = d.dots.get(i + 1).map_or(1.0, |p| p.at);
-            (d.dots[i].at, d.dots[i].to) = (stick(at).clamp(lo, hi), to);
-        }
-        let asked = c.id.with("asked");
-        if c.secondary_clicked() {
-            let i = c.interact_pointer_pos().and_then(|q| near(&d, q));
-            ui.data_mut(|x| x.insert_temp(asked, i));
-        }
-        let at = ui.data(|x| x.get_temp::<Option<usize>>(asked)).flatten().filter(|i| *i < d.dots.len());
-        c.context_menu(|ui| {
-            if let Some(i) = at {
-                ui.checkbox(&mut d.dots[i].hold, "Stay until the next point");
-                ui.add_enabled(!d.dots[i].hold, Slider::new(&mut d.dots[i].bend, -1.0..=1.0).text("bend"));
-                if d.dots.len() > 1 && ui.button("Remove the point").clicked() {
-                    d.dots.remove(i);
-                    ui.close();
-                }
-                ui.separator();
-            }
-            if ui.button("Turn upside down").clicked() {
-                d.dots.iter_mut().for_each(|p| p.to = 1.0 - p.to);
-            }
-            if ui.button("Clear").clicked() {
-                d = Drawn::default();
-            }
-        });
-        let p = ui.painter_at(r);
-        p.rect_filled(r, 0.0, EDGE);
-        for i in 0..=16 {
-            let line = if i % 4 == 0 { LINE_BAR } else { LINE_BEAT };
-            p.vline(r.left() + r.width() * i as f32 / 16.0, r.y_range(), Stroke::new(1.0, line));
-        }
-        let n = r.width() as usize;
-        let line = (0..=n).map(|i| place(&Dot { at: i as f32 / n as f32, to: d.height(i as f32 / n as f32), bend: 0.0, hold: false }));
-        p.add(epaint::Shape::line(line.collect(), Stroke::new(1.5, ACCENT)));
-        for q in &d.dots {
-            p.circle_filled(place(q), 3.5, TEXT);
-        }
-        c.on_hover_text("Click to add a point and drag to move it. Shift moves it freely. Right-click a point to bend the line, to let it stay, or to remove it");
+        sketch(ui, &mut d, Drawn::default(), 84.0, wide);
         ui.menu_button("Ready-made pattern", |ui| {
             ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
                 for x in crate::effects::patterns() {
@@ -225,6 +158,79 @@ fn drawing(ui: &mut Ui, m: &mut Moves, lane: usize) {
     if d != old {
         *m.pattern_mut(slot) = d;
     }
+}
+
+/// Something drawn: drag a point, click to add one, right-click for more. `clear` is what it is when it is
+/// cleared.
+pub fn sketch(ui: &mut Ui, d: &mut Drawn, clear: Drawn, tall: f32, wide: f32) {
+    let (r, c) = ui.allocate_exact_size(vec2(wide, tall), Sense::click_and_drag());
+    let held = c.id.with("dot");
+    let place = |q: &Dot| pos2(r.left() + q.at * r.width(), r.bottom() - 4.0 - q.to * (r.height() - 8.0));
+    let value = |q: Pos2| (((q.x - r.left()) / r.width()).clamp(0.0, 1.0), ((r.bottom() - 4.0 - q.y) / (r.height() - 8.0)).clamp(0.0, 1.0));
+    let near = |d: &Drawn, q: Pos2| (0..d.dots.len()).min_by(|a, b| place(&d.dots[*a]).distance(q).total_cmp(&place(&d.dots[*b]).distance(q))).filter(|i| place(&d.dots[*i]).distance(q) < 10.0);
+    let fine = ui.input(|i| i.modifiers.shift);
+    // Along the pattern, points stick to a 32nd of it, unless Shift is held.
+    let stick = |x: f32| if fine { x } else { (x * 32.0).round() / 32.0 };
+    if ui.input(|i| i.pointer.primary_pressed())
+        && c.contains_pointer()
+        && let Some(q) = c.interact_pointer_pos()
+    {
+        let i = near(d, q).or_else(|| {
+            let (at, to) = value(q);
+            (d.dots.len() < MAX_POINTS).then(|| {
+                let i = d.dots.partition_point(|p| p.at <= stick(at));
+                let hold = i > 0 && d.dots[i - 1].hold;
+                d.dots.insert(i, Dot { at: stick(at), to, bend: 0.0, hold });
+                i
+            })
+        });
+        ui.data_mut(|x| x.insert_temp(held, i));
+    }
+    if c.dragged_by(PointerButton::Primary)
+        && let (Some(q), Some(Some(i))) = (c.interact_pointer_pos(), ui.data(|x| x.get_temp::<Option<usize>>(held)))
+        && i < d.dots.len()
+    {
+        let (at, to) = value(q);
+        let lo = if i > 0 { d.dots[i - 1].at } else { 0.0 };
+        let hi = d.dots.get(i + 1).map_or(1.0, |p| p.at);
+        (d.dots[i].at, d.dots[i].to) = (stick(at).clamp(lo, hi), to);
+    }
+    let asked = c.id.with("asked");
+    if c.secondary_clicked() {
+        let i = c.interact_pointer_pos().and_then(|q| near(d, q));
+        ui.data_mut(|x| x.insert_temp(asked, i));
+    }
+    let at = ui.data(|x| x.get_temp::<Option<usize>>(asked)).flatten().filter(|i| *i < d.dots.len());
+    c.context_menu(|ui| {
+        if let Some(i) = at {
+            ui.checkbox(&mut d.dots[i].hold, "Stay until the next point");
+            ui.add_enabled(!d.dots[i].hold, Slider::new(&mut d.dots[i].bend, -1.0..=1.0).text("bend"));
+            if d.dots.len() > 1 && ui.button("Remove the point").clicked() {
+                d.dots.remove(i);
+                ui.close();
+            }
+            ui.separator();
+        }
+        if ui.button("Turn upside down").clicked() {
+            d.dots.iter_mut().for_each(|p| p.to = 1.0 - p.to);
+        }
+        if ui.button("Clear").clicked() {
+            *d = clear;
+        }
+    });
+    let p = ui.painter_at(r);
+    p.rect_filled(r, 0.0, EDGE);
+    for i in 0..=16 {
+        let line = if i % 4 == 0 { LINE_BAR } else { LINE_BEAT };
+        p.vline(r.left() + r.width() * i as f32 / 16.0, r.y_range(), Stroke::new(1.0, line));
+    }
+    let n = r.width() as usize;
+    let line = (0..=n).map(|i| place(&Dot { at: i as f32 / n as f32, to: d.height(i as f32 / n as f32), bend: 0.0, hold: false }));
+    p.add(epaint::Shape::line(line.collect(), Stroke::new(1.5, ACCENT)));
+    for q in &d.dots {
+        p.circle_filled(place(q), 3.5, TEXT);
+    }
+    c.on_hover_text("Click to add a point and drag to move it. Shift moves it freely. Right-click a point to bend the line, to let it stay, or to remove it");
 }
 
 fn pad(ui: &mut Ui, owner: Owner, m: &mut Moves) {

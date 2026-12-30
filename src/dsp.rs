@@ -7,6 +7,8 @@ use std::sync::Arc;
 
 mod acoustic;
 pub mod bass;
+#[cfg(test)]
+mod check;
 pub mod eqfilter;
 pub mod moves;
 
