@@ -559,7 +559,7 @@ impl Strike {
             let at = Play { ins: made, sample: None, rate, ticks: play.ticks, pitch: 0.0 };
             self.real.render(&mut r[..n], &at);
             // The voice is as loud as the hit already, which is this pad's own business.
-            let g = gain(s.real_level) * 2.0 / self.vel.max(0.05);
+            let g = gain(s.real_level) * 1.4 / self.vel.max(0.05);
             for (f, r) in x.iter_mut().zip(&r) {
                 f[0] += r[0] * g;
                 f[1] += r[1] * g;
@@ -627,7 +627,7 @@ impl Strike {
         let release = s.release * self.feel.release;
         let ends = |t: f32| self.ended.map_or(1.0, |e| fall((t - e).max(0.0) / release));
         let rise = |t: f32| if s.attack > 0.0 { (t / s.attack).min(1.0) } else { 1.0 };
-        let loud = (1.0 - s.velocity * (1.0 - self.vel)) * self.off_gain * gain(s.level) * 0.5;
+        let loud = (1.0 - s.velocity * (1.0 - self.vel)) * self.off_gain * gain(s.level) * std::f32::consts::FRAC_1_SQRT_2;
         let pan = (s.pan + self.feel.pan).clamp(-1.0, 1.0);
         let side = [1.0 - pan.max(0.0), 1.0 + pan.min(0.0)];
         let fade0 = self.fade;
@@ -1305,7 +1305,7 @@ mod tests {
             (s.tone_decay, s.tone_curve) = (0.4, 1.0);
         });
         let x = mono(&d, 0.8);
-        let at = |t: f64| rms(&x[(t * 48000.0) as usize - 240..][..480]) * 2f32.sqrt() * 2.0;
+        let at = |t: f64| rms(&x[(t * 48000.0) as usize - 240..][..480]) * 2.0;
         for (t, want) in [(0.05, 1.0), (0.2, 0.75), (0.3, 0.5), (0.4, 0.25), (0.55, 0.0)] {
             assert!((at(t) - want).abs() < 0.01, "{t}: {} and not {want}", at(t));
         }

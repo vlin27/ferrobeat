@@ -1,74 +1,75 @@
 {
  "drums": [
   {"name": "Kicks", "sounds": [
-   {"name": "Pebble kick", "about": "Short and round, with nothing long in the low end. For liquid drum and bass, and wherever the bass needs the room", "settings": {"part": "Kick", "pitch_start": 190, "pitch_end": 52, "pitch_time": 0.055, "tone_decay": 0.26, "click_level": -24, "click_freq": 2600, "click_decay": 0.004, "click_noise": 0.7, "low_cut": 30}},
-   {"name": "Club heart kick", "about": "Four to the floor, with a firm middle and a soft tick", "settings": {"part": "Kick", "pitch_start": 320, "pitch_end": 49, "pitch_time": 0.09, "tone_decay": 0.42, "harmonics": 0.12, "click_level": -17, "click_freq": 3800, "click_decay": 0.003, "drive": 5, "drive_character": "Warm"}},
-   {"name": "Cellar kick", "about": "Long and deep, almost a bass note. For trap and slow beats", "settings": {"part": "Kick", "pitch_start": 210, "pitch_end": 43, "pitch_time": 0.07, "tone_hold": 0.05, "tone_decay": 1.5, "tone_curve": 0.25, "harmonics": 0.2, "click_level": -26, "click_freq": 1800, "drive": 4}},
-   {"name": "Iron foot kick", "about": "Hard, dense and dry, for techno", "settings": {"part": "Kick", "pitch_start": 620, "pitch_end": 47, "pitch_time": 0.11, "pitch_curve": 0.05, "tone_decay": 0.36, "drive": 19, "drive_character": "Vintage", "click_level": -10, "click_freq": 5200, "click_decay": 0.002, "cutoff": 7500, "filter": "Gentle", "boost": 4}},
-   {"name": "Felt boot kick", "about": "A soft beater on a small, damped drum. For lo-fi and quiet songs", "settings": {"part": "Kick", "tone_level": -5, "pitch_start": 120, "pitch_end": 58, "pitch_time": 0.04, "tone_decay": 0.2, "skin_level": 0, "skin_pitch": 64, "skin_decay": 0.24, "mallet": 0.22, "hit_spot": 0.05, "material": 0.2, "tension": 3, "cutoff": 2600, "sound_character": "Warm", "sample_rate": 24000, "bits": 12}},
-   {"name": "Barn door kick", "about": "A real drum in a room, with a tone under it to hold it up", "settings": {"part": "Kick", "tone_level": -9, "pitch_start": 95, "pitch_end": 54, "pitch_time": 0.05, "tone_decay": 0.3, "real": "rock_kick", "real_level": 8, "real_ring": 0.9, "real_knock": 1.3}},
-   {"name": "Rubble kick", "about": "Torn and loud, for phonk and hard styles", "settings": {"part": "Kick", "pitch_start": 430, "pitch_end": 46, "pitch_time": 0.13, "tone_decay": 0.6, "tone_curve": 0.4, "drive": 30, "drive_character": "Aggressive", "sound_character": "Aggressive", "cutoff": 5200, "filter": "Steep", "boost": 5, "click_level": -14}},
-   {"name": "Old box kick", "about": "The plain boom of an early drum machine", "settings": {"part": "Kick", "pitch_start": 105, "pitch_end": 54, "pitch_time": 0.03, "tone_decay": 0.62, "sound_character": "Vintage", "drive_character": "Vintage", "filter_character": "Vintage", "drive": 2, "click_level": -30, "click_noise": 0, "click_freq": 1200}}
+   {"name": "Pebble kick", "about": "Short and round, with nothing long in the low end. For liquid drum and bass, and wherever the bass needs the room", "settings": {"part": "Kick", "pitch_start": 190, "pitch_end": 52, "pitch_time": 0.055, "tone_decay": 0.26, "click_level": -24, "click_freq": 2600, "click_decay": 0.004, "click_noise": 0.7, "low_cut": 30, "tone_level": 0, "level": -1.7}},
+   {"name": "Club heart kick", "about": "Four to the floor, with a firm middle and a soft tick", "settings": {"part": "Kick", "pitch_start": 320, "pitch_end": 49, "pitch_time": 0.09, "tone_decay": 0.42, "harmonics": 0.12, "click_level": -17, "click_freq": 3800, "click_decay": 0.003, "drive": 5, "drive_character": "Warm", "tone_level": 0, "level": -4.7}},
+   {"name": "Cellar kick", "about": "Long and deep, almost a bass note. For trap and slow beats", "settings": {"part": "Kick", "pitch_start": 210, "pitch_end": 43, "pitch_time": 0.07, "tone_hold": 0.05, "tone_decay": 1.5, "tone_curve": 0.25, "harmonics": 0.2, "click_level": -26, "click_freq": 1800, "drive": 4, "tone_level": 0, "level": -7.2}},
+   {"name": "Iron foot kick", "about": "Hard, dense and dry, for techno", "settings": {"part": "Kick", "pitch_start": 620, "pitch_end": 47, "pitch_time": 0.11, "pitch_curve": 0.05, "tone_decay": 0.36, "drive": 19, "drive_character": "Vintage", "click_level": -10, "click_freq": 5200, "click_decay": 0.002, "cutoff": 7500, "filter": "Gentle", "boost": 4, "tone_level": 0, "level": -10.1}},
+   {"name": "Felt boot kick", "about": "A soft beater on a small, damped drum. For lo-fi and quiet songs", "settings": {"part": "Kick", "tone_level": -5, "pitch_start": 120, "pitch_end": 58, "pitch_time": 0.04, "tone_decay": 0.2, "skin_level": 0, "skin_pitch": 64, "skin_decay": 0.24, "mallet": 0.22, "hit_spot": 0.05, "material": 0.2, "tension": 3, "cutoff": 2600, "sound_character": "Warm", "sample_rate": 24000, "bits": 12, "level": -0.4}},
+   {"name": "Barn door kick", "about": "A real drum in a room, with a tone under it to hold it up", "settings": {"part": "Kick", "tone_level": -9, "pitch_start": 95, "pitch_end": 54, "pitch_time": 0.05, "tone_decay": 0.3, "real": "rock_kick", "real_level": 8, "real_ring": 0.9, "real_knock": 0.7, "drive": 6, "drive_character": "Warm", "level": -3.2}},
+   {"name": "Rubble kick", "about": "Torn and loud, for phonk and hard styles", "settings": {"part": "Kick", "pitch_start": 430, "pitch_end": 46, "pitch_time": 0.13, "tone_decay": 0.6, "tone_curve": 0.4, "drive": 30, "drive_character": "Aggressive", "sound_character": "Aggressive", "cutoff": 5200, "filter": "Steep", "boost": 5, "click_level": -14, "tone_level": 0, "level": -12.5}},
+   {"name": "Old box kick", "about": "The plain boom of an early drum machine", "settings": {"part": "Kick", "pitch_start": 105, "pitch_end": 54, "pitch_time": 0.03, "tone_decay": 0.62, "sound_character": "Vintage", "drive_character": "Vintage", "filter_character": "Vintage", "drive": 2, "click_level": -30, "click_noise": 0, "click_freq": 1200, "tone_level": 0, "level": -4.8}}
   ]},
   {"name": "Snares", "sounds": [
-   {"name": "Dry twig snare", "about": "Tight, with a short crack around 200 Hz. For drum and bass and breakbeats", "settings": {"part": "Snare", "tone_level": -3, "pitch_start": 330, "pitch_end": 196, "pitch_time": 0.02, "tone_decay": 0.13, "second_level": -10, "second_ratio": 1.72, "second_decay": 0.08, "noise_level": -4, "noise_low_cut": 1700, "noise_high_cut": 11500, "noise_decay": 0.15, "click_level": -14, "click_freq": 4200, "click_decay": 0.003}},
-   {"name": "Paper crack snare", "about": "Thin and sharp, for trap and drill", "settings": {"part": "Snare", "tone_level": -8, "pitch_start": 420, "pitch_end": 235, "pitch_time": 0.018, "tone_decay": 0.09, "noise_level": -1, "noise_low_cut": 2600, "noise_decay": 0.21, "noise_low_ring": 0.3, "click_level": -8, "click_freq": 6500, "click_decay": 0.002, "drive": 6, "drive_character": "Vintage"}},
-   {"name": "Attic snare", "about": "A real jazz drum with its wires a little loose", "settings": {"part": "Snare", "tone_level": -60, "real": "jazz_snare", "real_level": 6, "real_ring": 1.1, "noise_level": -17, "noise_low_cut": 2400, "noise_high_cut": 9000, "noise_decay": 0.25, "noise_attack": 0.004}},
-   {"name": "Big room snare", "about": "A real rock drum with a long tail of noise behind it", "settings": {"part": "Snare", "tone_level": -11, "pitch_start": 260, "pitch_end": 180, "pitch_time": 0.03, "tone_decay": 0.2, "real": "rock_snare", "real_level": 6, "noise_level": -13, "noise_low_cut": 900, "noise_high_cut": 8000, "noise_decay": 0.75, "noise_attack": 0.01, "width": 0.6}},
-   {"name": "Rim spark", "about": "A stick on the rim, bright and very short", "settings": {"part": "Snare", "tone_level": -2, "pitch_start": 560, "pitch_end": 490, "pitch_time": 0.01, "tone_decay": 0.035, "second_ratio": 3.45, "second_slide": 0, "second_level": -3, "second_decay": 0.03, "ring_mod": 0.5, "click_level": -8, "click_freq": 3000, "click_decay": 0.003, "low_cut": 350}},
-   {"name": "Glass snap", "about": "Fingers, with a bright and narrow click", "settings": {"part": "Snare", "tone_level": -60, "noise_level": 0, "noise_low_cut": 1500, "noise_low_ring": 0.75, "noise_high_cut": 5200, "noise_decay": 0.1, "claps": 2, "clap_gap": 0.007, "click_level": -10, "click_freq": 2100, "click_decay": 0.004}},
-   {"name": "Brush snare", "about": "Wire brushes, soft and wide", "settings": {"part": "Snare", "tone_level": -60, "skin_level": -10, "skin_pitch": 180, "skin_decay": 0.12, "mallet": 0.2, "hit_spot": 0.5, "noise_level": -2, "noise_low_cut": 1500, "noise_high_cut": 7500, "noise_attack": 0.018, "noise_decay": 0.2, "noise_curve": 0.3, "width": 0.4}}
+   {"name": "Dry twig snare", "about": "Tight, with a short crack around 200 Hz. For drum and bass and breakbeats", "settings": {"part": "Snare", "tone_level": -3, "pitch_start": 330, "pitch_end": 196, "pitch_time": 0.02, "tone_decay": 0.13, "second_level": -10, "second_ratio": 1.72, "second_decay": 0.08, "noise_level": -4, "noise_low_cut": 1700, "noise_high_cut": 11500, "noise_decay": 0.15, "click_level": -14, "click_freq": 4200, "click_decay": 0.003, "level": -2.2}},
+   {"name": "Paper crack snare", "about": "Thin and sharp, for trap and drill", "settings": {"part": "Snare", "tone_level": -8, "pitch_start": 420, "pitch_end": 235, "pitch_time": 0.018, "tone_decay": 0.09, "noise_level": -1, "noise_low_cut": 2600, "noise_decay": 0.21, "noise_low_ring": 0.3, "click_level": -8, "click_freq": 6500, "click_decay": 0.002, "drive": 6, "drive_character": "Vintage", "level": -7.2}},
+   {"name": "Attic snare", "about": "A real jazz drum with its wires a little loose", "settings": {"part": "Snare", "drive": 5, "drive_character": "Warm", "real": "jazz_snare", "real_level": 6, "real_ring": 1.1, "noise_level": -17, "noise_low_cut": 2400, "noise_high_cut": 9000, "noise_decay": 0.25, "noise_attack": 0.004, "level": -4.5}},
+   {"name": "Big room snare", "about": "A real rock drum with a long tail of noise behind it", "settings": {"part": "Snare", "tone_level": -11, "pitch_start": 260, "pitch_end": 180, "pitch_time": 0.03, "tone_decay": 0.2, "drive": 6, "drive_character": "Warm", "real": "rock_snare", "real_level": 6, "noise_level": -13, "noise_low_cut": 900, "noise_high_cut": 8000, "noise_decay": 0.75, "noise_attack": 0.01, "width": 0.6, "level": -5.9}},
+   {"name": "Rim spark", "about": "A stick on the rim, bright and very short", "settings": {"part": "Snare", "tone_level": -2, "pitch_start": 560, "pitch_end": 490, "pitch_time": 0.01, "tone_decay": 0.035, "second_ratio": 3.45, "second_slide": 0, "second_level": -3, "second_decay": 0.03, "ring_mod": 0.5, "click_level": -8, "click_freq": 3000, "click_decay": 0.003, "low_cut": 350, "level": -2.2}},
+   {"name": "Glass snap", "about": "Fingers, with a bright and narrow click", "settings": {"part": "Snare", "noise_level": 0, "noise_low_cut": 1500, "noise_low_ring": 0.75, "noise_high_cut": 5200, "noise_decay": 0.1, "claps": 2, "clap_gap": 0.007, "click_level": -10, "click_freq": 2100, "click_decay": 0.004, "level": 0.8}},
+   {"name": "Brush snare", "about": "Wire brushes, soft and wide", "settings": {"part": "Snare", "skin_level": -10, "skin_pitch": 180, "skin_decay": 0.12, "mallet": 0.2, "hit_spot": 0.5, "noise_level": -2, "noise_low_cut": 1500, "noise_high_cut": 7500, "noise_attack": 0.018, "noise_decay": 0.2, "noise_curve": 0.3, "width": 0.4, "level": -4.6}}
   ]},
   {"name": "Claps", "sounds": [
-   {"name": "Four hands clap", "about": "The clap of house and pop, dry", "settings": {"part": "Snare", "tone_level": -60, "noise_level": 0, "noise_low_cut": 850, "noise_low_ring": 0.35, "noise_high_cut": 6000, "claps": 4, "clap_gap": 0.0105, "noise_decay": 0.2}},
-   {"name": "Small crowd clap", "about": "More hands, further apart and wide", "settings": {"part": "Snare", "tone_level": -60, "noise_level": 0, "noise_low_cut": 700, "noise_low_ring": 0.2, "noise_high_cut": 7500, "claps": 6, "clap_gap": 0.014, "noise_decay": 0.42, "width": 0.8}},
-   {"name": "Dust clap", "about": "Short and worn, as from an old sampler", "settings": {"part": "Snare", "tone_level": -60, "noise_level": 0, "noise_low_cut": 900, "noise_low_ring": 0.45, "noise_high_cut": 4200, "claps": 3, "clap_gap": 0.009, "noise_decay": 0.12, "bits": 9, "sample_rate": 15000, "sound_character": "Vintage"}}
+   {"name": "Four hands clap", "about": "The clap of house and pop, dry", "settings": {"part": "Snare", "noise_level": 0, "noise_low_cut": 850, "noise_low_ring": 0.35, "noise_high_cut": 6000, "claps": 4, "clap_gap": 0.0105, "noise_decay": 0.2, "level": -1.9}},
+   {"name": "Small crowd clap", "about": "More hands, further apart and wide", "settings": {"part": "Snare", "noise_level": 0, "noise_low_cut": 700, "noise_low_ring": 0.2, "noise_high_cut": 7500, "claps": 6, "clap_gap": 0.014, "noise_decay": 0.42, "width": 0.8, "level": -2.8}},
+   {"name": "Dust clap", "about": "Short and worn, as from an old sampler", "settings": {"part": "Snare", "noise_level": 0, "noise_low_cut": 900, "noise_low_ring": 0.45, "noise_high_cut": 4200, "claps": 3, "clap_gap": 0.009, "noise_decay": 0.12, "bits": 9, "sample_rate": 15000, "sound_character": "Vintage", "level": -2.7}}
   ]},
   {"name": "Hi-hats", "sounds": [
-   {"name": "Whisper hat", "about": "A soft, short ts, with nothing ringing under it", "settings": {"part": "Hat", "tone_level": -60, "noise_level": 0, "noise_low_cut": 8200, "noise_high_cut": 15000, "noise_attack": 0.002, "noise_decay": 0.045, "sound_character": "Warm", "low_cut": 3500, "vel_open": 0}},
-   {"name": "Needle hat", "about": "Very thin and very short, for fast patterns", "settings": {"part": "Hat", "tone_level": -60, "noise_level": 0, "noise_low_cut": 10500, "noise_decay": 0.024, "noise_attack": 0.0008, "low_cut": 5000}},
-   {"name": "Tin hat", "about": "Six clashing waves, as in old drum machines, with the bottom taken out", "settings": {"part": "Hat", "tone_level": -60, "noise_level": 0, "metal": 0.85, "metal_pitch": 2.1, "noise_low_cut": 8000, "noise_low_ring": 0.15, "noise_decay": 0.06, "low_cut": 4500}},
-   {"name": "Worn hat", "about": "Dull and a little rough, for lo-fi", "settings": {"part": "Hat", "tone_level": -60, "noise_level": 0, "noise_low_cut": 5600, "noise_high_cut": 9500, "noise_attack": 0.002, "noise_decay": 0.055, "sound_character": "Vintage", "bits": 10, "sample_rate": 26000, "low_cut": 2800}},
-   {"name": "Brass hat", "about": "Real cymbals, closed and thin", "settings": {"part": "Hat", "tone_level": -60, "real": "jazz_hat", "real_level": 6, "real_ring": 0.6, "real_damp": 0.05, "low_cut": 3200}},
-   {"name": "Foot hat", "about": "The two cymbals closed with the foot", "settings": {"part": "Hat", "tone_level": -60, "real": "jazz_hat_pedal", "real_level": 6, "real_ring": 0.7, "low_cut": 2200}},
-   {"name": "Open whisper", "about": "The soft hat left open: air more than metal", "settings": {"part": "Hat", "tone_level": -60, "noise_level": 0, "noise_low_cut": 7600, "noise_high_cut": 14500, "noise_attack": 0.003, "noise_decay": 0.38, "metal": 0.12, "metal_pitch": 2.4, "sound_character": "Warm", "low_cut": 3500, "width": 0.3}},
-   {"name": "Open tin", "about": "The old machine's open hat", "settings": {"part": "Hat", "tone_level": -60, "noise_level": 0, "metal": 0.8, "metal_pitch": 2.1, "noise_low_cut": 7400, "noise_decay": 0.42, "noise_curve": 0.2, "low_cut": 4200}}
+   {"name": "Whisper hat", "about": "A soft, short ts, with nothing ringing under it", "settings": {"part": "Hat", "noise_level": 0, "noise_low_cut": 8200, "noise_high_cut": 15000, "noise_attack": 0.002, "noise_decay": 0.045, "sound_character": "Warm", "low_cut": 3500, "vel_open": 0, "level": -4.6}},
+   {"name": "Needle hat", "about": "Very thin and very short, for fast patterns", "settings": {"part": "Hat", "noise_level": 0, "noise_low_cut": 11500, "noise_low_ring": 0.3, "noise_decay": 0.02, "noise_attack": 0.0008, "low_cut": 5000, "level": -6.1}},
+   {"name": "Tin hat", "about": "Six clashing waves, as in old drum machines, with the bottom taken out", "settings": {"part": "Hat", "noise_level": 0, "metal": 0.95, "metal_pitch": 2.6, "noise_low_cut": 5600, "noise_low_ring": 0.35, "noise_high_cut": 9000, "noise_decay": 0.07, "noise_attack": 0.001, "low_cut": 4500, "level": -4.9}},
+   {"name": "Worn hat", "about": "Dull and a little rough, for lo-fi", "settings": {"part": "Hat", "noise_level": 0, "noise_low_cut": 5600, "noise_high_cut": 9500, "noise_attack": 0.002, "noise_decay": 0.055, "sound_character": "Vintage", "bits": 10, "sample_rate": 26000, "low_cut": 2800, "level": -5.3}},
+   {"name": "Brass hat", "about": "Real cymbals, closed and thin", "settings": {"part": "Hat", "real": "jazz_hat", "real_level": 6, "real_ring": 0.6, "real_damp": 0.05, "low_cut": 3800, "level": -5.7}},
+   {"name": "Foot hat", "about": "The two cymbals closed with the foot", "settings": {"part": "Hat", "real": "jazz_hat_pedal", "real_level": 6, "real_ring": 0.6, "real_damp": 0.1, "low_cut": 4200, "low_cut_ring": 0.1, "level": -2.6}},
+   {"name": "Open whisper", "about": "The soft hat left open: air more than metal", "settings": {"part": "Hat", "noise_level": 0, "noise_low_cut": 7600, "noise_high_cut": 14500, "noise_attack": 0.003, "noise_decay": 0.38, "metal": 0.12, "metal_pitch": 2.4, "sound_character": "Warm", "low_cut": 3500, "width": 0.3, "level": -11.6}},
+   {"name": "Open tin", "about": "The old machine's open hat", "settings": {"part": "Hat", "noise_level": 0, "metal": 0.95, "metal_pitch": 2.6, "noise_low_cut": 6500, "noise_low_ring": 0.4, "noise_high_cut": 11000, "noise_decay": 0.5, "noise_curve": 0.3, "low_cut": 4200, "level": -15.5}}
   ]},
   {"name": "Cymbals", "sounds": [
-   {"name": "Thin ride", "about": "Quiet and clear, with a small tip", "settings": {"part": "Cymbal", "tone_level": -60, "real": "jazz_ride", "real_level": 6, "real_ring": 0.6, "low_cut": 700, "treble": -2, "click_level": -26, "click_freq": 6500, "click_decay": 0.003, "overlap": true}},
-   {"name": "Dark ride", "about": "Low and smooth, it stays in the background", "settings": {"part": "Cymbal", "tone_level": -60, "noise_level": -6, "metal": 0.6, "metal_pitch": 1.35, "noise_low_cut": 3200, "noise_high_cut": 8000, "noise_decay": 0.8, "click_level": -20, "click_freq": 4200, "click_decay": 0.004, "sound_character": "Warm", "overlap": true}},
-   {"name": "Soft crash", "about": "Opens slowly and fades early, so that it does not cover the song", "settings": {"part": "Cymbal", "tone_level": -60, "real": "jazz_crash", "real_level": 6, "real_ring": 0.75, "noise_level": -14, "noise_low_cut": 5200, "noise_high_cut": 13000, "noise_attack": 0.012, "noise_decay": 1.3, "attack": 0.004, "low_cut": 500, "width": 0.6, "treble": -3, "overlap": true}},
-   {"name": "Rain splash", "about": "Small, bright and gone at once", "settings": {"part": "Cymbal", "tone_level": -60, "noise_level": 0, "noise_low_cut": 5000, "noise_high_cut": 16000, "noise_sweep": 0.6, "noise_sweep_time": 0.3, "noise_decay": 0.55, "metal": 0.3, "metal_pitch": 3.1, "width": 0.7, "overlap": true, "low_cut": 2000}}
+   {"name": "Thin ride", "about": "Quiet and clear, with a small tip", "settings": {"part": "Cymbal", "real": "jazz_ride", "real_level": 6, "real_ring": 0.6, "low_cut": 700, "treble": -2, "click_level": -26, "click_freq": 6500, "click_decay": 0.003, "overlap": true, "level": -13.8}},
+   {"name": "Dark ride", "about": "Low and smooth, it stays in the background", "settings": {"part": "Cymbal", "noise_level": -6, "metal": 0.6, "metal_pitch": 1.35, "noise_low_cut": 3200, "noise_high_cut": 8000, "noise_decay": 0.8, "click_level": -20, "click_freq": 4200, "click_decay": 0.004, "sound_character": "Warm", "overlap": true, "level": -8.1}},
+   {"name": "Soft crash", "about": "Opens slowly and fades early, so that it does not cover the song", "settings": {"part": "Cymbal", "real": "jazz_crash", "real_level": 6, "real_ring": 0.75, "noise_level": -14, "noise_low_cut": 5200, "noise_high_cut": 13000, "noise_attack": 0.012, "noise_decay": 1.3, "attack": 0.004, "low_cut": 500, "width": 0.6, "treble": -3, "overlap": true, "level": -10.3}},
+   {"name": "Rain splash", "about": "Small, bright and gone at once", "settings": {"part": "Cymbal", "noise_level": 0, "noise_low_cut": 5000, "noise_high_cut": 16000, "noise_sweep": 0.6, "noise_sweep_time": 0.3, "noise_decay": 0.55, "metal": 0.3, "metal_pitch": 3.1, "width": 0.7, "overlap": true, "low_cut": 2000, "level": -15.0}}
   ]},
   {"name": "Toms", "sounds": [
-   {"name": "Low skin tom", "about": "A large drum with a soft stick", "settings": {"part": "Tom", "tone_level": -60, "skin_level": 0, "skin_pitch": 78, "skin_decay": 0.75, "tension": 2.5, "material": 0.35, "mallet": 0.42, "hit_spot": 0.25, "click_level": -24, "click_freq": 1800}},
-   {"name": "Middle skin tom", "about": "The same, smaller", "settings": {"part": "Tom", "tone_level": -60, "skin_level": 0, "skin_pitch": 112, "skin_decay": 0.6, "tension": 2.5, "material": 0.38, "mallet": 0.45, "hit_spot": 0.27, "click_level": -24, "click_freq": 2200}},
-   {"name": "High skin tom", "about": "The smallest of the three", "settings": {"part": "Tom", "tone_level": -60, "skin_level": 0, "skin_pitch": 158, "skin_decay": 0.48, "tension": 2.5, "material": 0.4, "mallet": 0.48, "hit_spot": 0.3, "click_level": -24, "click_freq": 2600}},
-   {"name": "Neon tom", "about": "Falls from high to low, for synthwave fills", "settings": {"part": "Tom", "pitch_start": 330, "pitch_end": 92, "pitch_time": 0.2, "tone_decay": 0.55, "noise_level": -20, "noise_low_cut": 900, "noise_high_cut": 6000, "noise_decay": 0.25, "sound_character": "Warm", "harmonics": 0.15}}
+   {"name": "Low skin tom", "about": "A large drum with a soft stick", "settings": {"part": "Tom", "skin_level": 0, "skin_pitch": 78, "skin_decay": 0.75, "tension": 2.5, "material": 0.35, "mallet": 0.42, "hit_spot": 0.25, "click_level": -24, "click_freq": 1800, "level": 0.1}},
+   {"name": "Middle skin tom", "about": "The same, smaller", "settings": {"part": "Tom", "skin_level": 0, "skin_pitch": 112, "skin_decay": 0.6, "tension": 2.5, "material": 0.38, "mallet": 0.45, "hit_spot": 0.27, "click_level": -24, "click_freq": 2200, "level": 0.5}},
+   {"name": "High skin tom", "about": "The smallest of the three", "settings": {"part": "Tom", "skin_level": 0, "skin_pitch": 158, "skin_decay": 0.48, "tension": 2.5, "material": 0.4, "mallet": 0.48, "hit_spot": 0.3, "click_level": -24, "click_freq": 2600, "level": 1.0}},
+   {"name": "Neon tom", "about": "Falls from high to low, for synthwave fills", "settings": {"part": "Tom", "pitch_start": 330, "pitch_end": 92, "pitch_time": 0.2, "tone_decay": 0.55, "noise_level": -20, "noise_low_cut": 900, "noise_high_cut": 6000, "noise_decay": 0.25, "sound_character": "Warm", "harmonics": 0.15, "tone_level": 0, "level": -10.2}}
   ]},
   {"name": "Percussion", "sounds": [
-   {"name": "Wood knock", "about": "A hollow block of wood", "settings": {"tone_level": 0, "pitch_start": 980, "pitch_end": 820, "pitch_time": 0.008, "tone_decay": 0.06, "second_level": -8, "second_ratio": 2.4, "second_decay": 0.03, "click_level": -16, "click_freq": 2600, "low_cut": 300}},
-   {"name": "Tin bell", "about": "A small cowbell with a dry ring", "settings": {"tone_wave": "Square", "pitch_start": 587, "pitch_end": 587, "tone_decay": 0.24, "second_level": 0, "second_ratio": 1.48, "second_slide": 0, "second_decay": 0.24, "filter": "Band", "cutoff": 1900, "resonance": 0.35, "low_cut": 400}},
-   {"name": "Rice jar", "about": "A shaker: grains that rise before they land", "settings": {"tone_level": -60, "noise_level": 0, "noise_low_cut": 6200, "noise_high_cut": 12500, "noise_attack": 0.022, "noise_decay": 0.06, "low_cut": 3000}},
-   {"name": "Palm skin", "about": "An open hand on a tall drum", "settings": {"tone_level": -60, "skin_level": 0, "skin_pitch": 205, "skin_decay": 0.32, "tension": 1.2, "material": 0.42, "mallet": 0.4, "hit_spot": 0.55, "real": "conga", "real_level": 0, "real_ring": 0.8}},
-   {"name": "Bending skin", "about": "Low, with a pitch that rises after the hit, as on Indian hand drums", "settings": {"pitch_start": 62, "pitch_end": 98, "pitch_time": 0.22, "pitch_curve": 0.5, "tone_decay": 0.5, "harmonics": -0.25, "skin_level": -10, "skin_pitch": 196, "skin_decay": 0.15, "mallet": 0.35}},
-   {"name": "Log drop", "about": "A hollow, tuned wooden bass, as in amapiano", "settings": {"pitch_start": 150, "pitch_end": 73, "pitch_time": 0.05, "tone_decay": 0.45, "harmonics": 0.35, "second_level": -14, "second_ratio": 3, "second_decay": 0.06, "drive": 8, "drive_character": "Warm", "cutoff": 1800, "open": 1.5, "open_decay": 0.06}},
-   {"name": "Laser drop", "about": "A fast fall from very high to very low", "settings": {"pitch_start": 6500, "pitch_end": 70, "pitch_time": 0.24, "tone_decay": 0.3, "sound_character": "Warm"}},
-   {"name": "Metal plate", "about": "A square of thin steel", "settings": {"tone_level": -60, "skin_level": 0, "skin_pitch": 430, "skin_decay": 1.1, "skin_shape": 1, "material": 0.92, "mallet": 0.85, "hit_spot": 0.7, "tension": 0}}
+   {"name": "Wood knock", "about": "A hollow block of wood", "settings": {"tone_level": 0, "pitch_start": 980, "pitch_end": 820, "pitch_time": 0.008, "tone_decay": 0.06, "second_level": -8, "second_ratio": 2.4, "second_decay": 0.03, "click_level": -16, "click_freq": 2600, "low_cut": 300, "level": -4.2}},
+   {"name": "Tin bell", "about": "A small cowbell with a dry ring", "settings": {"tone_wave": "Square", "pitch_start": 587, "pitch_end": 587, "tone_decay": 0.24, "second_level": 0, "second_ratio": 1.48, "second_slide": 0, "second_decay": 0.24, "filter": "Band", "cutoff": 1900, "resonance": 0.35, "low_cut": 400, "tone_level": 0, "level": -3.4}},
+   {"name": "Rice jar", "about": "A shaker: grains that rise before they land", "settings": {"noise_level": 0, "noise_low_cut": 6200, "noise_high_cut": 12500, "noise_attack": 0.022, "noise_decay": 0.06, "low_cut": 3000, "level": -2.7}},
+   {"name": "Palm skin", "about": "An open hand on a tall drum", "settings": {"skin_level": 0, "skin_pitch": 205, "skin_decay": 0.32, "tension": 1.2, "material": 0.42, "mallet": 0.4, "hit_spot": 0.55, "real": "conga", "real_level": 0, "real_ring": 0.8, "level": -9.6}},
+   {"name": "Bending skin", "about": "Low, with a pitch that rises after the hit, as on Indian hand drums", "settings": {"pitch_start": 62, "pitch_end": 98, "pitch_time": 0.22, "pitch_curve": 0.5, "tone_decay": 0.5, "harmonics": -0.25, "skin_level": -10, "skin_pitch": 196, "skin_decay": 0.15, "mallet": 0.35, "tone_level": 0, "level": -12.8}},
+   {"name": "Log drop", "about": "A hollow, tuned wooden bass, as in amapiano", "settings": {"pitch_start": 150, "pitch_end": 73, "pitch_time": 0.05, "tone_decay": 0.45, "harmonics": 0.35, "second_level": -14, "second_ratio": 3, "second_decay": 0.06, "drive": 8, "drive_character": "Warm", "cutoff": 1800, "open": 1.5, "open_decay": 0.06, "tone_level": 0, "level": -13.6}},
+   {"name": "Laser drop", "about": "A fast fall from very high to very low", "settings": {"pitch_start": 6500, "pitch_end": 70, "pitch_time": 0.24, "tone_decay": 0.3, "sound_character": "Warm", "tone_level": 0, "level": -11.8}},
+   {"name": "Metal plate", "about": "A square of thin steel", "settings": {"skin_level": 0, "skin_pitch": 430, "skin_decay": 1.1, "skin_shape": 1, "material": 0.92, "mallet": 0.85, "hit_spot": 0.7, "tension": 0, "level": -6.7}}
   ]}
  ],
  "kits": [
   {"name": "Slow tide", "about": "Liquid drum and bass: a short kick, a dry snare and hats that only whisper", "settings": {
+   "level": 1.3,
    "cymbals": -3,
    "pad1": {"sound": "Pebble kick", "name": "Kick"},
    "pad2": {"sound": "Rim spark", "name": "Side stick"},
    "pad3": {"sound": "Dry twig snare", "name": "Snare"},
    "pad4": {"sound": "Dust clap", "name": "Clap"},
-   "pad5": {"sound": "Dry twig snare", "name": "Soft snare", "level": -10, "noise_decay": 0.08, "tone_decay": 0.07},
+   "pad5": {"sound": "Dry twig snare", "name": "Soft snare", "level": -12.2, "noise_decay": 0.08, "tone_decay": 0.07},
    "pad6": {"sound": "Low skin tom", "name": "Low tom"},
    "pad7": {"sound": "Whisper hat", "name": "Hat", "cut_group": 1},
    "pad8": {"sound": "Middle skin tom", "name": "Middle tom"},
-   "pad9": {"sound": "Whisper hat", "name": "Soft hat", "level": -7, "noise_decay": 0.028, "cut_group": 1},
+   "pad9": {"sound": "Whisper hat", "name": "Soft hat", "level": -11.6, "noise_decay": 0.028, "cut_group": 1},
    "pad10": {"sound": "High skin tom", "name": "High tom"},
    "pad11": {"sound": "Open whisper", "name": "Open hat", "cut_group": 1},
    "pad12": {"sound": "Rice jar", "name": "Percussion 1"},
@@ -78,17 +79,18 @@
    "pad16": {"sound": "Thin ride", "name": "Ride"}
   }},
   {"name": "Grinder", "about": "Hard, dark drum and bass, dense and close", "settings": {
+   "level": -3.9,
    "limit": true,
    "limit_gain": 3,
    "pad1": {"sound": "Pebble kick", "name": "Kick", "drive": 12, "drive_character": "Vintage", "pitch_start": 380},
    "pad2": {"sound": "Rim spark", "name": "Side stick"},
    "pad3": {"sound": "Dry twig snare", "name": "Snare", "drive": 10, "drive_character": "Aggressive", "tune": 1},
    "pad4": {"sound": "Four hands clap", "name": "Clap"},
-   "pad5": {"sound": "Paper crack snare", "name": "Soft snare", "level": -9},
+   "pad5": {"sound": "Paper crack snare", "name": "Soft snare", "level": -16.2},
    "pad6": {"sound": "Neon tom", "name": "Low tom"},
    "pad7": {"sound": "Needle hat", "name": "Hat", "cut_group": 1},
    "pad8": {"sound": "Neon tom", "name": "Middle tom", "tune": 4},
-   "pad9": {"sound": "Needle hat", "name": "Soft hat", "level": -6, "cut_group": 1},
+   "pad9": {"sound": "Needle hat", "name": "Soft hat", "level": -12.1, "cut_group": 1},
    "pad10": {"sound": "Neon tom", "name": "High tom", "tune": 8},
    "pad11": {"sound": "Open tin", "name": "Open hat", "cut_group": 1},
    "pad12": {"sound": "Metal plate", "name": "Percussion 1"},
@@ -98,17 +100,18 @@
    "pad16": {"sound": "Dark ride", "name": "Ride"}
   }},
   {"name": "Night shift", "about": "Techno: a hard kick with everything else thin and dry", "settings": {
+   "level": -1.5,
    "limit": true,
    "limit_gain": 2,
    "pad1": {"sound": "Iron foot kick", "name": "Kick"},
    "pad2": {"sound": "Rim spark", "name": "Side stick"},
    "pad3": {"sound": "Paper crack snare", "name": "Snare"},
    "pad4": {"sound": "Four hands clap", "name": "Clap"},
-   "pad5": {"sound": "Rim spark", "name": "Soft snare", "tune": 5, "level": -6},
+   "pad5": {"sound": "Rim spark", "name": "Soft snare", "tune": 5, "level": -8.2},
    "pad6": {"sound": "Neon tom", "name": "Low tom", "tune": -4},
    "pad7": {"sound": "Tin hat", "name": "Hat", "cut_group": 1},
    "pad8": {"sound": "Neon tom", "name": "Middle tom"},
-   "pad9": {"sound": "Tin hat", "name": "Soft hat", "level": -6, "noise_decay": 0.035, "cut_group": 1},
+   "pad9": {"sound": "Tin hat", "name": "Soft hat", "level": -10.9, "noise_decay": 0.035, "cut_group": 1},
    "pad10": {"sound": "Neon tom", "name": "High tom", "tune": 5},
    "pad11": {"sound": "Open tin", "name": "Open hat", "cut_group": 1},
    "pad12": {"sound": "Metal plate", "name": "Percussion 1"},
@@ -118,6 +121,7 @@
    "pad16": {"sound": "Dark ride", "name": "Ride"}
   }},
   {"name": "Velvet floor", "about": "House: a warm kick, a clap and swinging hats", "settings": {
+   "level": 1.1,
    "pad1": {"sound": "Club heart kick", "name": "Kick"},
    "pad2": {"sound": "Rim spark", "name": "Side stick"},
    "pad3": {"sound": "Big room snare", "name": "Snare"},
@@ -136,6 +140,7 @@
    "pad16": {"sound": "Thin ride", "name": "Ride"}
   }},
   {"name": "Corner store", "about": "Trap: a kick as long as a bass note, a sharp snare and quick hats", "settings": {
+   "level": -1.2,
    "pad1": {"sound": "Cellar kick", "name": "Kick"},
    "pad2": {"sound": "Rim spark", "name": "Side stick"},
    "pad3": {"sound": "Paper crack snare", "name": "Snare"},
@@ -144,7 +149,7 @@
    "pad6": {"sound": "Neon tom", "name": "Low tom", "tune": -3},
    "pad7": {"sound": "Needle hat", "name": "Hat", "cut_group": 1},
    "pad8": {"sound": "Neon tom", "name": "Middle tom"},
-   "pad9": {"sound": "Needle hat", "name": "Soft hat", "level": -6, "cut_group": 1},
+   "pad9": {"sound": "Needle hat", "name": "Soft hat", "level": -12.1, "cut_group": 1},
    "pad10": {"sound": "Neon tom", "name": "High tom", "tune": 5},
    "pad11": {"sound": "Open tin", "name": "Open hat", "cut_group": 1},
    "pad12": {"sound": "Laser drop", "name": "Percussion 1"},
@@ -154,6 +159,7 @@
    "pad16": {"sound": "Dark ride", "name": "Ride"}
   }},
   {"name": "Frost", "about": "Drill: low and sparse, with a dry rim and sliding low drums", "settings": {
+   "level": -0.6,
    "pad1": {"sound": "Cellar kick", "name": "Kick", "tone_decay": 0.8, "pitch_end": 47},
    "pad2": {"sound": "Rim spark", "name": "Side stick"},
    "pad3": {"sound": "Paper crack snare", "name": "Snare", "tune": -2},
@@ -162,7 +168,7 @@
    "pad6": {"sound": "Neon tom", "name": "Low tom", "tune": -7, "tone_decay": 0.9},
    "pad7": {"sound": "Needle hat", "name": "Hat", "noise_low_cut": 9000, "cut_group": 1},
    "pad8": {"sound": "Neon tom", "name": "Middle tom"},
-   "pad9": {"sound": "Worn hat", "name": "Soft hat", "level": -5, "cut_group": 1},
+   "pad9": {"sound": "Worn hat", "name": "Soft hat", "level": -10.3, "cut_group": 1},
    "pad10": {"sound": "Neon tom", "name": "High tom", "tune": 4},
    "pad11": {"sound": "Open whisper", "name": "Open hat", "cut_group": 1},
    "pad12": {"sound": "Bending skin", "name": "Percussion 1"},
@@ -172,17 +178,18 @@
    "pad16": {"sound": "Thin ride", "name": "Ride"}
   }},
   {"name": "Attic tape", "about": "Lo-fi: soft, worn and a little dull", "settings": {
+   "level": -0.7,
    "tone": -2,
    "human": 0.25,
    "pad1": {"sound": "Felt boot kick", "name": "Kick"},
    "pad2": {"sound": "Rim spark", "name": "Side stick", "sample_rate": 16000, "bits": 10},
    "pad3": {"sound": "Attic snare", "name": "Snare", "sample_rate": 22000, "bits": 11, "cutoff": 7000},
    "pad4": {"sound": "Dust clap", "name": "Clap"},
-   "pad5": {"sound": "Brush snare", "name": "Soft snare", "level": -5},
+   "pad5": {"sound": "Brush snare", "name": "Soft snare", "level": -9.6},
    "pad6": {"sound": "Low skin tom", "name": "Low tom"},
    "pad7": {"sound": "Worn hat", "name": "Hat", "cut_group": 1},
    "pad8": {"sound": "Middle skin tom", "name": "Middle tom"},
-   "pad9": {"sound": "Worn hat", "name": "Soft hat", "level": -6, "noise_decay": 0.03, "cut_group": 1},
+   "pad9": {"sound": "Worn hat", "name": "Soft hat", "level": -11.3, "noise_decay": 0.03, "cut_group": 1},
    "pad10": {"sound": "High skin tom", "name": "High tom"},
    "pad11": {"sound": "Open whisper", "name": "Open hat", "sample_rate": 24000, "noise_high_cut": 9000, "cut_group": 1},
    "pad12": {"sound": "Rice jar", "name": "Percussion 1"},
@@ -192,6 +199,7 @@
    "pad16": {"sound": "Thin ride", "name": "Ride", "cutoff": 8000}
   }},
   {"name": "Paper moon", "about": "Jazz: brushes, a small kick and quiet cymbals", "settings": {
+   "level": -2.6,
    "human": 0.4,
    "pad1": {"sound": "Barn door kick", "name": "Kick", "real": "jazz_kick", "tone_level": -16},
    "pad2": {"sound": "Rim spark", "name": "Side stick"},
@@ -207,12 +215,13 @@
    "pad16": {"sound": "Thin ride", "name": "Ride"}
   }},
   {"name": "Back room", "about": "A real rock kit, close and dry", "settings": {
+   "level": 0.1,
    "human": 0.25,
    "pad1": {"sound": "Barn door kick", "name": "Kick"},
    "pad2": {"sound": "Rim spark", "name": "Side stick"},
    "pad3": {"sound": "Big room snare", "name": "Snare"},
    "pad4": {"sound": "Four hands clap", "name": "Clap"},
-   "pad5": {"sound": "Big room snare", "name": "Soft snare", "level": -8, "noise_level": -60},
+   "pad5": {"sound": "Big room snare", "name": "Soft snare", "level": -13.9, "noise_level": -60},
    "pad6": {"sound": "Low skin tom", "name": "Low tom", "real": "rock_tom_4", "real_level": 3},
    "pad7": {"sound": "Brass hat", "name": "Hat", "real": "rock_hat", "cut_group": 1},
    "pad8": {"sound": "Middle skin tom", "name": "Middle tom", "real": "rock_tom_3", "real_level": 3},
@@ -224,6 +233,7 @@
    "pad16": {"sound": "Thin ride", "name": "Ride", "real": "rock_ride"}
   }},
   {"name": "Neon road", "about": "Synthwave: a snare with a long gate and falling toms", "settings": {
+   "level": 0.8,
    "pad1": {"sound": "Club heart kick", "name": "Kick", "drive": 2},
    "pad2": {"sound": "Rim spark", "name": "Side stick"},
    "pad3": {"sound": "Big room snare", "name": "Snare", "length": 0.28, "release": 0.03, "noise_level": -7},
@@ -232,7 +242,7 @@
    "pad6": {"sound": "Neon tom", "name": "Low tom", "tune": -5},
    "pad7": {"sound": "Tin hat", "name": "Hat", "cut_group": 1},
    "pad8": {"sound": "Neon tom", "name": "Middle tom"},
-   "pad9": {"sound": "Tin hat", "name": "Soft hat", "level": -6, "cut_group": 1},
+   "pad9": {"sound": "Tin hat", "name": "Soft hat", "level": -10.9, "cut_group": 1},
    "pad10": {"sound": "Neon tom", "name": "High tom", "tune": 5},
    "pad11": {"sound": "Open tin", "name": "Open hat", "cut_group": 1},
    "pad12": {"sound": "Tin bell", "name": "Percussion 1"},
@@ -242,6 +252,7 @@
    "pad16": {"sound": "Dark ride", "name": "Ride"}
   }},
   {"name": "Red lights", "about": "Phonk: a torn kick, a cowbell to play melodies on and worn hats", "settings": {
+   "level": -6.4,
    "limit": true,
    "limit_gain": 4,
    "pad1": {"sound": "Rubble kick", "name": "Kick"},
@@ -252,7 +263,7 @@
    "pad6": {"sound": "Neon tom", "name": "Low tom", "drive": 8},
    "pad7": {"sound": "Worn hat", "name": "Hat", "cut_group": 1},
    "pad8": {"sound": "Neon tom", "name": "Middle tom", "tune": 4, "drive": 8},
-   "pad9": {"sound": "Needle hat", "name": "Soft hat", "level": -3, "cut_group": 1},
+   "pad9": {"sound": "Needle hat", "name": "Soft hat", "level": -9.1, "cut_group": 1},
    "pad10": {"sound": "Neon tom", "name": "High tom", "tune": 8, "drive": 8},
    "pad11": {"sound": "Open tin", "name": "Open hat", "cut_group": 1},
    "pad12": {"sound": "Tin bell", "name": "Percussion 1"},
@@ -262,6 +273,7 @@
    "pad16": {"sound": "Dark ride", "name": "Ride"}
   }},
   {"name": "Warm dust", "about": "Amapiano and afro house: a wooden bass drum, shakers and hands", "settings": {
+   "level": 1.6,
    "pad1": {"sound": "Club heart kick", "name": "Kick", "tone_decay": 0.3, "click_level": -26},
    "pad2": {"sound": "Wood knock", "name": "Side stick"},
    "pad3": {"sound": "Rim spark", "name": "Snare"},
@@ -270,7 +282,7 @@
    "pad6": {"sound": "Log drop", "name": "Low tom"},
    "pad7": {"sound": "Rice jar", "name": "Hat", "cut_group": 1},
    "pad8": {"sound": "Log drop", "name": "Middle tom", "tune": 3},
-   "pad9": {"sound": "Rice jar", "name": "Soft hat", "level": -7, "cut_group": 1},
+   "pad9": {"sound": "Rice jar", "name": "Soft hat", "level": -9.7, "cut_group": 1},
    "pad10": {"sound": "Log drop", "name": "High tom", "tune": 7},
    "pad11": {"sound": "Open whisper", "name": "Open hat", "cut_group": 1},
    "pad12": {"sound": "Palm skin", "name": "Percussion 1"},
