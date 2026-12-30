@@ -150,7 +150,7 @@ const WHOLE: &[(&str, &str, Fmt)] = &[
     ("drive", "Drive", off_db),
     ("sweep_filter", "Sweep filter", octaves),
     ("sweep_pitch", "Sweep pitch", semis),
-    ("sweep_round", "Open and close", pct),
+    ("sweep_round", "Way back", pct),
     ("accent", "Accent", pct),
 ];
 const GATE: &[(&str, &str, Fmt)] = &[
@@ -404,35 +404,38 @@ impl App {
 
 fn tones(ui: &mut Ui, at: Place, c: &mut Core, tone: &mut usize) {
     let need = c.knobs.needed();
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
-        for i in 0..TONES {
-            let o = &mut c.knobs.osc[i];
-            let what = if !o.on { "off" } else if o.level > SILENT { o.wave.label() } else if need[i] { "bends" } else { "silent" };
-            let fill = if *tone == i { RAISED } else { BG };
-            Frame::new().fill(fill).inner_margin(4.0).show(ui, |ui| {
-                ui.vertical(|ui| {
-                    ui.horizontal(|ui| {
-                        ui.checkbox(&mut o.on, "").on_hover_text("Whether this tone runs");
-                        if ui.selectable_label(*tone == i, format!("Tone {}", i + 1)).clicked() {
-                            *tone = i;
-                        }
-                    });
-                    let o = *o;
-                    let r = ui.scope(|ui| {
-                        if !o.on {
-                            ui.set_opacity(0.4);
-                        }
-                        drawing(ui, |t| crate::dsp::super_synth::look(&o, (t * 2.0).fract()));
-                    });
-                    if r.response.interact(Sense::click()).clicked() {
+    let each = ((ui.available_width() + 4.0) / 124.0).clamp(1.0, TONES as f32) as usize;
+    let mut one = |ui: &mut Ui, i: usize| {
+        let o = c.knobs.osc[i];
+        let what = if !o.on { "off" } else if o.level > SILENT { o.wave.label() } else if need[i] { "bends" } else { "silent" };
+        let fill = if *tone == i { RAISED } else { BG };
+        Frame::new().fill(fill).inner_margin(4.0).show(ui, |ui| {
+            ui.vertical(|ui| {
+                ui.horizontal(|ui| {
+                    ui.checkbox(&mut c.knobs.osc[i].on, "").on_hover_text("Whether this tone runs");
+                    if ui.selectable_label(*tone == i, format!("Tone {}", i + 1)).clicked() {
                         *tone = i;
                     }
-                    ui.label(RichText::new(what).size(11.0).color(DIM));
                 });
+                let r = ui.scope(|ui| {
+                    if !o.on {
+                        ui.set_opacity(0.4);
+                    }
+                    drawing(ui, |t| crate::dsp::super_synth::look(c, i, (t * 2.0).fract()));
+                });
+                if r.response.interact(Sense::click()).clicked() {
+                    *tone = i;
+                }
+                ui.label(RichText::new(what).size(11.0).color(DIM));
             });
-        }
-    });
+        });
+    };
+    for row in (0..TONES).step_by(each) {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            (row..(row + each).min(TONES)).for_each(|i| one(ui, i));
+        });
+    }
     let i = *tone;
     let head = format!("osc{}.", i + 1);
     ui.add_enabled_ui(c.knobs.osc[i].on, |ui| {
@@ -674,7 +677,7 @@ fn notes(ui: &mut Ui, at: Place, c: &mut Core) {
                 choose(ui, "voicing", &mut c.knobs.sound.voicing, Voicing::ALL, Voicing::label);
                 ui.checkbox(&mut c.knobs.sound.glide_always, "Always slide").on_hover_text("Also between notes that do not overlap");
             });
-            knobs(ui, at, c, "", &["voices", "glide", "glide_by_distance", "length", "alternate", "accent", "sweep_filter", "sweep_pitch", "sweep_round"]);
+            knobs(ui, at, c, "", &["voices", "glide", "glide_by_distance", "length", "alternate", "accent", "sweep_filter", "sweep_round", "sweep_pitch"]);
         });
         section(ui, "One key plays a chord", |ui| {
             ui.vertical(|ui| {

@@ -1810,7 +1810,25 @@ impl SuperPlayer {
 }
 
 /// The wave of a tone at a place from 0 to 1, for drawing.
-pub fn look(s: &ToneSettings, t: f32) -> f32 {
+pub fn look(c: &Core, tone: usize, t: f32) -> f32 {
+    let s = &c.knobs.osc[tone];
+    if let ToneWave::Over1 | ToneWave::Over2 = s.wave {
+        let set = (s.wave == ToneWave::Over2) as usize;
+        let (all, o) = (&c.frames[set], &c.knobs.over[set]);
+        let at = o.place * (all.len() - 1) as f32;
+        let (a, b) = (&all[at as usize], &all[(at as usize + 1).min(all.len() - 1)]);
+        let amp = |k: usize| {
+            let of = |f: &crate::overtones::Frame| f.amps.get(k).copied().unwrap_or(0.0);
+            of(a) + (of(b) - of(a)) * at.fract()
+        };
+        let count = (o.count as usize).min(48);
+        let (mut y, mut power) = (0.0, 1e-9);
+        for k in 0..count {
+            y += amp(k) * sine(fract(t * (k + 1) as f32));
+            power += amp(k) * amp(k);
+        }
+        return (y / power.sqrt() * 0.55).clamp(-1.0, 1.0);
+    }
     if matches!(s.wave, ToneWave::White | ToneWave::Pink) {
         return ((t * 91.7).sin() * 43758.547).fract() * 0.8;
     }
