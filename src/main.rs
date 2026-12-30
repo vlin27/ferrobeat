@@ -4,6 +4,7 @@ mod audio;
 mod auto;
 mod bass;
 mod basses;
+mod distortion;
 mod dsp;
 mod effects;
 mod engine;

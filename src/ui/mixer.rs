@@ -252,6 +252,7 @@ pub fn effect(ui: &mut Ui, owner: Owner, e: &mut Effect, names: &[String]) {
         Effect::Eq(f) => dials!(ui, f, "low" "Low" dbs, "mid" "Mid" dbs, "mid_freq" "Mid freq" hz, "high" "High" dbs),
         Effect::Bands(f) => eq_curve(ui, owner, f),
         Effect::EqFilter(x) => eqfilter::show(ui, owner, x),
+        Effect::Distortion(x) => distortion::show(ui, owner, x),
         Effect::Comp(f) => {
             dials!(ui, f, "threshold" "Threshold" dbs, "ratio" "Ratio" to_one, "comp_attack" "Attack" secs,
             "comp_release" "Release" secs, "makeup" "Makeup" dbs, "comp_mix" "Mix" pct)

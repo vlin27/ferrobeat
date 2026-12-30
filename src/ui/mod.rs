@@ -3,6 +3,7 @@ mod bass;
 mod browser;
 mod curve;
 mod easy;
+mod distortion;
 mod eqfilter;
 mod heads;
 mod icons;

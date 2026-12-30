@@ -9,6 +9,7 @@ mod acoustic;
 pub mod bass;
 #[cfg(test)]
 mod check;
+pub mod distortion;
 pub mod eqfilter;
 pub mod moves;
 
@@ -1091,6 +1092,7 @@ pub struct FxState {
     levels: [f32; 3],
     ahead: Option<Ahead>,
     eq_filter: Option<Box<eqfilter::Player>>,
+    distortion: Option<Box<distortion::Player>>,
     /// Something may still be sounding inside.
     used: bool,
 }
@@ -1100,6 +1102,7 @@ pub fn lateness(e: &Effect) -> usize {
     match e {
         Effect::Limiter(_) => AHEAD,
         Effect::EqFilter(x) => x.lateness(),
+        Effect::Distortion(x) => x.lateness(),
         _ => 0,
     }
 }
@@ -1157,6 +1160,7 @@ impl FxState {
             levels: [0.0; 3],
             ahead: (kind == FxKind::Limiter).then(Ahead::new),
             eq_filter: (kind == FxKind::EqFilter).then(|| Box::new(eqfilter::Player::new(rate))),
+            distortion: (kind == FxKind::Distortion).then(|| Box::new(distortion::Player::new(rate))),
             used: false,
         }
     }
@@ -1192,6 +1196,9 @@ impl FxState {
         if let Some(p) = &mut self.eq_filter {
             p.clear();
         }
+        if let Some(p) = &mut self.distortion {
+            p.clear();
+        }
     }
 
     pub fn run(&mut self, buf: &mut [[f32; 2]], effect: &Effect, s: &Scene) {
@@ -1202,6 +1209,7 @@ impl FxState {
             Effect::Eq(x) => self.eq(buf, x, s.rate),
             Effect::Bands(x) => self.bands(buf, x, s.rate),
             Effect::EqFilter(x) => self.eq_filter.as_mut().is_some_and(|p| p.run(buf, x, s)),
+            Effect::Distortion(x) => self.distortion.as_mut().is_some_and(|p| p.run(buf, x, s)),
             Effect::Comp(x) => self.comp(buf, x, s.rate),
             Effect::Shaper(x) => self.shaper(buf, x, s.rate),
             Effect::Chorus(x) => self.chorus(buf, x, s.rate),

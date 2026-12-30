@@ -92,6 +92,8 @@ Press F1 in the app for the shortcuts.
   blend between, eight filters in a row or side by side with distortion, comb and vowel sounds, and movements, drawn
   patterns, a follower, macro knobs and a pad that turn any of it. With a Character switch, 27 ready-made sounds, a view
   of the sound as it plays, and two versions to compare
+- Distortion, one effect for everything from warmth to destruction: three stages with nine curves and one to draw, three
+  bands, digital damage, five pedals, and an amplifier with a speaker box. It keeps the volume even, so more is not louder
 - Tracks stay in time when a plugin delays its sound
 
 **Files**
@@ -166,6 +168,7 @@ note only reach the built-in instruments, not VST3 ones. A sampler plays one rec
 | `src/notes.rs` | Chords, scales and tools that change notes |
 | `src/dsp.rs` | Voices and effects |
 | `src/eqfilter.rs`, `src/dsp/eqfilter.rs` | EQ and filters: its settings, and its sound |
+| `src/distortion.rs`, `src/dsp/distortion.rs` | Distortion |
 | `src/parts.rs` | Makes the settings of a large effect out of parts |
 | `src/moves.rs`, `src/dsp/moves.rs` | What turns the knobs of a large effect by itself |
 | `src/effects.rs`, `src/effects.json` | Ready-made sounds and patterns for the large effects |

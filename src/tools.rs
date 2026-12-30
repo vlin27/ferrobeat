@@ -47,7 +47,7 @@ fn tool(name: &str, about: &str, props: Value, required: &[&str]) -> Value {
     })
 }
 
-const KINDS: [&str; 11] = ["synth", "bass", "fm", "pluck", "drum", "struck", "held", "organ", "sample", "effects", "EqFilter"];
+const KINDS: [&str; 12] = ["synth", "bass", "fm", "pluck", "drum", "struck", "held", "organ", "sample", "effects", "EqFilter", "Distortion"];
 
 pub fn list() -> Value {
     let int = json!({"type": "integer", "minimum": 0});
@@ -348,6 +348,7 @@ pub fn list() -> Value {
             "Change a mixer insert; 0 is the master. 'effects' is its whole chain of effects, in the order they run, any kind any number of times; what is left out is removed. \
              'fx' is the quick way for the first effect of each kind: any settings listed by get_sounds with settings 'effects', in one object, and the effect's switch such as reverb_on. An effect that is not there yet is added where it usually belongs. \
              The large effect EqFilter takes its settings together: 'fx': {\"EqFilter\": {\"preset\": \"...\", \"curve3.gain\": -4}}, listed by get_sounds with settings 'EqFilter'. \
+             So does Distortion, for warmth, grit, digital damage, pedals and amplifiers: {\"Distortion\": {\"drive1.kind\": \"Tape\", \"drive1.drive\": 12}}. \
              For sidechain ducking, set duck_on and duck_from to the kick's insert. For a loud finished song, put a Limiter last on the master.",
             json!({"insert": int, "name": text, "volume": num, "pan": num, "mute": flag, "solo": flag, "fx": object, "effects": {"type": "array", "items": effect},
                 "output": {"type": "integer", "minimum": 0, "description": "Where it goes: 0 for the master, or another insert to group them"},

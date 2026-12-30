@@ -513,9 +513,10 @@ pub trait Edit<E> {
 
 /// The large effects have tabs, and many more settings. They sit in a box so that the others stay small.
 pub type EqFilterFx = Box<crate::eqfilter::EqFilter>;
+pub type DistortionFx = Box<crate::distortion::Distortion>;
 impl FxKind {
     pub fn large(self) -> bool {
-        matches!(self, FxKind::EqFilter)
+        matches!(self, FxKind::EqFilter | FxKind::Distortion)
     }
 }
 
@@ -524,6 +525,9 @@ impl Effect {
     pub fn be_quick(&mut self) {
         if let Effect::EqFilter(x) = self {
             (x.sound.whole.linear, x.sound.whole.fine) = (false, false);
+        }
+        if let Effect::Distortion(x) = self {
+            x.sound.whole.quality = crate::distortion::Quality::Plain;
         }
     }
 }
@@ -535,6 +539,7 @@ effects! {
     Eq(EqFx) "EQ" "eq_on" "Simple bass, middle and treble";
     Bands(BandsFx) "Full EQ" "bands_on" "Seven free bands with a curve to drag";
     EqFilter(EqFilterFx) "EQ and filters" "eqfilter_on" "Shapes the tone in every way: a curve with eight bands, curves to draw, eight filters to connect, and movement in time with the song";
+    Distortion(DistortionFx) "Distortion" "distortion_on" "Adds warmth, grit or destruction: three stages with a curve to draw, digital damage, pedals, an amplifier with a speaker box, and movement in time with the song";
     Comp(CompFx) "Compressor" "comp_on" "Holds loud parts down, so everything is more even";
     Shaper(ShaperFx) "Transient shaper" "shaper_on" "Makes the start of each hit harder or softer, and its tail longer or shorter";
     Chorus(ChorusFx) "Chorus" "chorus_on" "Thickens with wavering copies";
