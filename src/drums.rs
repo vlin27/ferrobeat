@@ -444,9 +444,13 @@ impl Pad {
         }
         self.morph_to = self.morph_to.filter(|i| *i < PADS);
     }
-    /// Everything that differs from a silent pad in the same place.
+    /// Everything that differs from a silent pad in the same place, or from the ready-made drum it names.
     fn changed(&self, i: usize) -> Map<String, Value> {
-        let base = Pad::empty(i);
+        // Against the ready-made drum it came from, if it did.
+        let mut base = Pad::empty(i);
+        if let Some(p) = crate::drumkits::drum(&self.ready) {
+            base.load(p);
+        }
         let mut m = changed(&self.sound, &base.sound).as_object().cloned().unwrap_or_default();
         let mut put = |k: &str, on: bool, v: Value| {
             if on {
@@ -464,8 +468,8 @@ impl Pad {
         put("output", self.output.is_some(), json!(self.output));
         put("send_to", self.send_to.is_some(), json!(self.send_to));
         put("morph_to", self.morph_to.is_some(), json!(self.morph_to.map(|m| m + 1)));
-        put("layers", !self.layers.is_empty(), self.layers.iter().map(|l| changed(l, &Layer::default())).collect());
-        put("links", !self.links.is_empty(), json!(self.links));
+        put("layers", self.layers != base.layers, self.layers.iter().map(|l| changed(l, &Layer::default())).collect());
+        put("links", self.links != base.links, json!(self.links));
         m
     }
     fn put(&mut self, name: &str, v: &Value) -> Option<Result<(), String>> {

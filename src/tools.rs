@@ -1922,6 +1922,69 @@ mod tests {
     }
 
     #[test]
+    fn a_drum_kit_can_be_built_and_played_from_nothing() {
+        let mut p = Project::demo();
+        let n = p.channels.len();
+        let before = p.clone();
+        call(&mut p, "add_channel", json!({"name": "Drums", "kind": "drums"})).unwrap();
+        let set = |p: &mut Project, s: Value| call(p, "set_channel", json!({"channel": n, "settings": s}));
+        set(&mut p, json!({
+            "kit": "Slow tide", "hats": -4.5, "character": "Warm", "limit": true,
+            "pad1.pitch_end": 47.25, "pad1.drive_character": "Aggressive",
+            "pad17": {"name": "Zap", "sound": "Laser drop", "level": -9, "key": "C5", "cut_group": 2},
+            "pad3.links": [{"from": "Velocity", "to": "noise_decay", "amount": 0.2}],
+            "links": [{"from": "Macro1", "to": "cutoff", "amount": -0.5}], "macro1.name": "Dark",
+            "pattern.1": {"Kick": "X---", "Zap": "---- --[63*3]-", "steps": 32}, "pattern.2": "Broken stairs",
+            "line.swing": 0.3, "effects": [{"kind": "Reverb"}], "fx1.reverb_mix": 0.12,
+        })).unwrap();
+        let read = |p: &Project| describe(p)["channels"][n]["settings"].clone();
+        let s = read(&p);
+        assert_eq!((&s["hats"], &s["pad1"]["pitch_end"], &s["pad1"]["sound_character"]), (&json!(-4.5), &json!(47.25), &json!("Warm")), "{s}");
+        assert_eq!((&s["pad17"]["name"], &s["pad17"]["cuts"], &s["pad17"]["key"]), (&json!("Zap"), &json!(2), &json!(60)), "{s}");
+        // What is read can be written: the same kit comes out, for another assistant to go on from.
+        call(&mut p, "add_channel", json!({"name": "Copy", "kind": "drums"})).unwrap();
+        let blank: Map<String, Value> = (1..=16).map(|i| (format!("pad{i}"), Value::Null)).collect();
+        call(&mut p, "set_channel", json!({"channel": n + 1, "settings": blank})).unwrap();
+        let mut again = s.clone();
+        again["effects"][0].as_object_mut().unwrap().remove("slot"); // it is a new effect there
+        call(&mut p, "set_channel", json!({"channel": n + 1, "settings": again})).unwrap();
+        assert_eq!(describe(&p)["channels"][n + 1]["settings"], s);
+        // Notes by the names of the pads, as a grid, a list and a row.
+        let pat = call(&mut p, "add_pattern", json!({"name": "Beat", "steps": 16})).unwrap()["pattern"].as_u64().unwrap() as usize;
+        let mut write = |a: Value| {
+            let mut a = a;
+            (a["pattern"], a["channel"]) = (json!(pat), json!(n));
+            call(&mut p, "write_notes", a).map(|_| p.patterns[pat].notes[n].iter().map(|n| (n.start / STEP, n.key)).collect::<Vec<_>>())
+        };
+        assert_eq!(write(json!({"rows": {"Kick": "x-------", "Snare": "----x---"}})).unwrap(), [(0, 36), (8, 36), (4, 38), (12, 38)]);
+        assert_eq!(write(json!({"notes": [{"step": 3, "key": "Hat"}, {"step": 5, "key": "F#3"}]})).unwrap(), [(3, 42), (5, 42)]);
+        assert_eq!(write(json!({"hits": "x---x---", "key": "Zap", "replace": false})).unwrap().len(), 6);
+        assert!(write(json!({"rows": "Concrete"})).unwrap().len() > 10);
+        assert!(write(json!({"rows": {"Cowbell": "x"}})).unwrap_err().contains("no pad 'Cowbell'"));
+        for (bad, says) in [
+            (json!({"pad1.pitch_end": 5}), "from 10 to 12000"),
+            (json!({"pad1.pich_end": 50}), "pich_end"),
+            (json!({"pad40.tune": 1}), "There are 32 pads"),
+            (json!({"pad1.sound": "Nope"}), "no ready-made drum 'Nope'"),
+            (json!({"kit": "Nope"}), "no kit 'Nope'"),
+            (json!({"pattern.1": {"Kick": "x?"}}), "'?' is not a hit"),
+            (json!({"pad2.links": [{"from": "Lfo1", "to": "repeats", "amount": 0.1}]}), "can be linked"),
+            (json!({"pad2.output": 9999}), "no insert 9999"),
+            (json!({"effects": [{"kind": "Duck"}]}), "mixer only"),
+        ] {
+            let e = call(&mut p, "set_channel", json!({"channel": n, "settings": bad})).unwrap_err();
+            assert!(e.contains(says), "{bad}: {e}");
+        }
+        // 'rows' means nothing to other channels, and a kit is one sound to choose.
+        assert!(call(&mut p, "write_notes", json!({"pattern": 0, "channel": 0, "rows": {"Kick": "x"}})).is_err());
+        call(&mut p, "set_channel", json!({"channel": n, "preset": "Night shift"})).unwrap();
+        assert!(read(&p)["pattern.2"].is_object(), "the patterns stay: {}", read(&p));
+        // Saving and opening keeps every bit of it.
+        let back: Project = serde_json::from_str(&serde_json::to_string(&p).unwrap()).unwrap();
+        assert!(back == p && before.channels.len() == n);
+    }
+
+    #[test]
     fn tracks_and_sections_can_be_dressed_up() {
         let mut p = Project::demo();
         let a = json!({"lane": 1, "name": "Bass 2", "icon": "bolt", "color": "#ff8000", "hidden": true, "to": 0});

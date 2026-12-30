@@ -236,7 +236,8 @@ impl App {
                         ui.vertical(|ui| content(ui, d, *pad, &mut ask));
                     });
                 } else {
-                    let w = ui.available_width();
+                    let seen = ui.clip_rect().right() - ui.cursor().left() - 10.0;
+                    let w = ui.available_width().min(seen.max(240.0));
                     pads(ui, d, pad, w, 30.0, &mut ask, over);
                     content(ui, d, *pad, &mut ask);
                 }
@@ -444,20 +445,24 @@ fn pad_menu(ui: &mut Ui, d: &mut Drums, i: usize) {
     }
 }
 
-/// A layer of the sound with a switch. One that is off takes hardly any room.
-fn part_of(ui: &mut Ui, at: (usize, usize), p: &mut Pad, title: &str, tip: &str, level: &str, add: impl FnOnce(&mut Ui, &mut Pad)) {
-    section(ui, title, |ui| {
-        let mut on = p.sound.knob(level).is_some_and(|k| *k.0 > SILENT);
-        if ui.checkbox(&mut on, "").on_hover_text(tip).changed()
-            && let Some((v, _)) = p.sound.knob(level)
-        {
-            *v = if on { -3.0 } else { SILENT };
-        }
-        if on {
+/// The layers a pad's sound is made of: which knob is its loudness, its name, and what it is good for.
+const PARTS: [(&str, &str, &str); 6] = [
+    ("tone_level", "Tone", "A tone that slides from one pitch to another: the body of a kick, a tom or a snare"),
+    ("second_level", "Second tone", "Another tone beside it, for the skin of a snare or for bells"),
+    ("click_level", "Click", "A few thousandths of a second at the start, which cuts through a busy song"),
+    ("noise_level", "Noise and metal", "Hiss for snares, claps and hi-hats, or six clashing waves for the metal of a drum machine"),
+    ("skin_level", "Skin", "A drum skin or plate worked out from how it really moves"),
+    ("real_level", "Real drum", "A drum rebuilt from measurements of a real one"),
+];
+/// The knobs of a layer, unless it is off.
+fn part_of(ui: &mut Ui, at: (usize, usize), p: &mut Pad, level: &str, add: impl FnOnce(&mut Ui, &mut Pad)) {
+    let title = PARTS.iter().find(|x| x.0 == level).map_or("", |x| x.1);
+    if p.sound.knob(level).is_some_and(|k| *k.0 > SILENT) {
+        section(ui, title, |ui| {
             knob(ui, at, p, level, "Level", level_db);
             add(ui, p);
-        }
-    });
+        });
+    }
 }
 
 fn sound(ui: &mut Ui, at: (usize, usize), p: &mut Pad) {
@@ -467,8 +472,18 @@ fn sound(ui: &mut Ui, at: (usize, usize), p: &mut Pad) {
         ui.label(RichText::new("Character").color(DIM));
         all_of(ui, "pad character", p.character(), |c| p.set_character(c));
     });
+    ui.horizontal_wrapped(|ui| {
+        ui.label(RichText::new("Made of").color(DIM));
+        for (level, name, tip) in PARTS {
+            let Some((v, _)) = p.sound.knob(level) else { continue };
+            let mut on = *v > SILENT;
+            if ui.toggle_value(&mut on, name).on_hover_text(tip).changed() {
+                *v = if on { -3.0 } else { SILENT };
+            }
+        }
+    });
     flow(ui, |ui| {
-        part_of(ui, at, p, "Tone", "A tone that slides from one pitch to another: the body of a kick, a tom or a snare", "tone_level", |ui, p| {
+        part_of(ui, at, p, "tone_level", |ui, p| {
             choose(ui, "wave", &mut p.sound.tone_wave, ToneWave::ALL, ToneWave::label);
             for (n, l, f) in [
                 ("pitch_start", "Starts at", hz as fn(f32) -> String),
@@ -487,7 +502,7 @@ fn sound(ui: &mut Ui, at: (usize, usize), p: &mut Pad) {
                 knob(ui, at, p, n, l, f);
             }
         });
-        part_of(ui, at, p, "Second tone", "Another tone beside it, for the skin of a snare or for bells", "second_level", |ui, p| {
+        part_of(ui, at, p, "second_level", |ui, p| {
             for (n, l, f) in [
                 ("second_ratio", "Pitch", times as fn(f32) -> String),
                 ("second_slide", "Slides", pct),
@@ -500,7 +515,7 @@ fn sound(ui: &mut Ui, at: (usize, usize), p: &mut Pad) {
                 knob(ui, at, p, n, l, f);
             }
         });
-        part_of(ui, at, p, "Click", "A few thousandths of a second at the start, which cuts through a busy song", "click_level", |ui, p| {
+        part_of(ui, at, p, "click_level", |ui, p| {
             for (n, l, f) in [
                 ("click_noise", "Noise", pct as fn(f32) -> String),
                 ("click_freq", "Pitch", hz),
@@ -510,7 +525,7 @@ fn sound(ui: &mut Ui, at: (usize, usize), p: &mut Pad) {
                 knob(ui, at, p, n, l, f);
             }
         });
-        part_of(ui, at, p, "Noise and metal", "Hiss for snares, claps and hi-hats, or six clashing waves for the metal of a drum machine", "noise_level", |ui, p| {
+        part_of(ui, at, p, "noise_level", |ui, p| {
             for (n, l, f) in [
                 ("metal", "Metal", pct as fn(f32) -> String),
                 ("metal_pitch", "Metal pitch", times),
@@ -532,7 +547,7 @@ fn sound(ui: &mut Ui, at: (usize, usize), p: &mut Pad) {
             knob(ui, at, p, "clap_gap", "Hands apart", secs);
             ui.checkbox(&mut p.sound.noise_same, "Same each time").on_hover_text("Exactly the same noise on every hit, as from a machine");
         });
-        part_of(ui, at, p, "Skin", "A drum skin or plate worked out from how it really moves", "skin_level", |ui, p| {
+        part_of(ui, at, p, "skin_level", |ui, p| {
             for (n, l, f) in [
                 ("skin_pitch", "Pitch", hz as fn(f32) -> String),
                 ("skin_decay", "Ring", secs),
@@ -545,7 +560,7 @@ fn sound(ui: &mut Ui, at: (usize, usize), p: &mut Pad) {
                 knob(ui, at, p, n, l, f);
             }
         });
-        part_of(ui, at, p, "Real drum", "A drum rebuilt from measurements of a real one", "real_level", |ui, p| {
+        part_of(ui, at, p, "real_level", |ui, p| {
             let now = p.sound.real;
             ComboBox::from_id_salt("real").width(104.0).selected_text(real_name(now)).show_ui(ui, |ui| {
                 for b in Body::all().filter(|b| !b.pitched()) {
@@ -946,7 +961,7 @@ fn step_grid(ui: &mut Ui, d: &mut Drums, slot: usize, picked: &mut usize, ask: &
         if !down {
             paint = None;
         }
-        let wide = ((ui.available_width() - 96.0) / steps as f32 - 2.0).clamp(14.0, 34.0);
+        let wide = ((ui.available_width() - 116.0) / steps as f32 - 2.0).clamp(14.0, 34.0);
         for i in 0..d.pads.len() {
             let p = &d.pads[i];
             if !p.sounds() && b.row(i).is_none() {
@@ -955,7 +970,7 @@ fn step_grid(ui: &mut Ui, d: &mut Drums, slot: usize, picked: &mut usize, ask: &
             let color = color_of(p);
             ui.horizontal(|ui| {
                 let name = Button::selectable(*picked == i, p.title(i)).truncate();
-                if ui.add_sized([90.0, 20.0], name).clicked() {
+                if ui.add_sized([110.0, 20.0], name).clicked() {
                     *picked = i;
                     *ask = Some(Ask::Hit(p.key, 0.8));
                 }
