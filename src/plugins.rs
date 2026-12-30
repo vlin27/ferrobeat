@@ -266,6 +266,10 @@ impl Node {
     pub fn effect(&self, wait: bool, buf: &mut [[f32; 2]], now: Moment, reset: bool) {
         self.run(wait, buf, now, true, |_| {}, reset);
     }
+
+    fn waiting(&self) -> bool {
+        lock(&self.moves, true).is_some_and(|m| !m.is_empty())
+    }
 }
 
 /// The main thread's side of a loaded plugin.
@@ -277,6 +281,8 @@ pub struct Live {
     pub params: Vec<Parameter>,
     pub has_window: bool,
     path: String,
+    /// For how many frames in a row a turned knob has waited for the plugin.
+    stuck: u8,
 }
 
 fn shown(p: &Parameter) -> bool {
@@ -313,6 +319,7 @@ impl Live {
             params: params.into_iter().filter(shown).collect(),
             has_window,
             path: r.path.clone(),
+            stuck: 0,
         })
     }
 
@@ -350,6 +357,17 @@ impl Live {
     pub fn set_param(&self, id: u32, v: f64) {
         self.node.turn(id, v, true);
     }
+    /// Plugins take changes in with a block of sound. When none comes, because there is no sound
+    /// device or the plugin is off, this gives it a silent one.
+    pub fn settle(&self) {
+        if self.node.waiting() {
+            let now = Moment { playing: false, bpm: 120.0, ticks: 0.0, secs: 0.0, rate: self.rate() };
+            self.node.effect(true, &mut [[0.0; 2]; 64], now, false);
+        }
+    }
+    fn rate(&self) -> f64 {
+        lock(&self.node.plugin, true).map_or(48_000.0, |p| p.sample_rate())
+    }
 
     pub fn window_open(&self) -> bool {
         self.window.is_some()
@@ -369,6 +387,11 @@ impl Live {
 
     /// Regular upkeep, once per frame. True if the plugin now delays the sound by a different amount.
     pub fn service(&mut self) -> bool {
+        self.stuck = if self.node.waiting() { self.stuck + 1 } else { 0 };
+        if self.stuck > 9 {
+            self.stuck = 0;
+            self.settle();
+        }
         let before = self.node.late.load(Relaxed);
         let asked = self.link.take_restart_flags();
         if (asked.latency_changed() || asked.io_changed())

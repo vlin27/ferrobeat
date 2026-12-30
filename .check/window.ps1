@@ -23,7 +23,7 @@ Click 24 128; Start-Sleep 1; [Windows.Forms.SendKeys]::SendWait('^s'); Start-Sle
 $b = (Get-Content -Raw song.fbeat | ConvertFrom-Json); "muted: $(($b.channels | Where-Object mute).name -join ',') version $($b.version)"
 Click 135 48; Click 169 97; Start-Sleep 1; Shot 3-ai
 Click 38 99; Start-Sleep 1; Shot 4-ai-on
-foreach ($t in 'ai','drill','techno') { "--- $t"; python .check\$t.py 2>&1 | Select-Object -First 40 }
+foreach ($t in 'ai','house') { "--- $t"; python .check\$t.py 2>&1 | Select-Object -First 40 }
 Shot 5-made
 "running: $(!$p.HasExited)"; Get-ChildItem shots | Select-Object Name, Length
 Remove-Item shots\*.wav, shots\*.flac

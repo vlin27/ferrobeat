@@ -271,6 +271,10 @@ impl App {
                             break;
                         }
                     }
+                    if state == old {
+                        l.settle();
+                        state = l.state();
+                    }
                     for p in self.project.plugins_mut().filter(|p| p.id == id) {
                         p.state = state.clone().unwrap_or_default();
                         p.edits += 1;
