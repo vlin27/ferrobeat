@@ -41,6 +41,11 @@ macro_rules! settings {
             $(#[doc = $odoc] pub $of: $ot,)*
             $(#[doc = $doc] pub $f: f32,)*
         }
+        #[allow(dead_code)]
+        impl $t {
+            /// The names of all numbers.
+            pub const NUMBERS: &'static [&'static str] = &[$(stringify!($f)),*];
+        }
         impl Default for $t {
             fn default() -> Self {
                 Self { $($of: $od,)* $($f: $d,)* }

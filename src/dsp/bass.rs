@@ -26,14 +26,14 @@ struct Held {
 }
 
 /// Falls from 1 to exactly 0 between 0 and 1, fast at first.
-fn fall(x: f32) -> f32 {
+pub(super) fn fall(x: f32) -> f32 {
     const END: f32 = 0.006_737_947; // e^-5
     if x >= 1.0 { 0.0 } else { ((-5.0 * x).exp() - END) / (1.0 - END) }
 }
 
 /// Where an envelope is.
 #[derive(Clone, Copy, Default)]
-struct Curve {
+pub(super) struct Curve {
     /// Seconds since it began, or since it was let go.
     t: f32,
     from: f32,
@@ -42,15 +42,15 @@ struct Curve {
     done: bool,
 }
 impl Curve {
-    fn start(&mut self) {
+    pub(super) fn start(&mut self) {
         *self = Curve { from: self.now, now: self.now, ..Curve::default() };
     }
-    fn stop(&mut self) {
+    pub(super) fn stop(&mut self) {
         if !self.off {
             *self = Curve { from: self.now, now: self.now, off: true, ..Curve::default() };
         }
     }
-    fn step(&mut self, e: &Env, dt: f32) -> f32 {
+    pub(super) fn step(&mut self, e: &Env, dt: f32) -> f32 {
         self.t += dt;
         if self.off {
             self.now = self.from * fall(self.t / e.release);
@@ -74,13 +74,13 @@ impl Curve {
 }
 
 #[derive(Clone, Copy, Default)]
-struct Wave1 {
-    at: f64,
+pub(super) struct Wave1 {
+    pub(super) at: f64,
     /// The last two random values, for the shapes that need them.
-    rnd: [f32; 2],
+    pub(super) rnd: [f32; 2],
 }
 impl Wave1 {
-    fn step(&mut self, l: &Lfo, dt: f32, ticks: f64, since: f32, rng: &mut Rng) -> f32 {
+    pub(super) fn step(&mut self, l: &Lfo, dt: f32, ticks: f64, since: f32, rng: &mut Rng) -> f32 {
         let far = if l.sync { ticks / (l.steps as f64 * STEP as f64) } else { (l.rate * dt) as f64 };
         let t = (self.at + l.phase as f64).fract() as f32;
         let y = match l.shape {
@@ -104,9 +104,9 @@ impl Wave1 {
 
 /// Four one-pole filters in a row with feedback around them, as in acid machines.
 #[derive(Clone, Copy, Default)]
-struct Ladder([f32; 4]);
+pub(super) struct Ladder([f32; 4]);
 impl Ladder {
-    fn run(&mut self, x: f32, g: f32, k: f32, shape: fn(f32) -> f32) -> f32 {
+    pub(super) fn run(&mut self, x: f32, g: f32, k: f32, shape: fn(f32) -> f32) -> f32 {
         let a = g / (1.0 + g);
         // What comes out this instant is found first, so the feedback has no delay and the pitch is right.
         let b = 1.0 / (1.0 + g);
@@ -127,10 +127,10 @@ impl Ladder {
 
 // How each character bends a wave inside the filter. All of them leave quiet sound alone, so that the
 // cutoff stays where the knob says.
-fn soft(x: f32, top: f32) -> f32 {
+pub(super) fn soft(x: f32, top: f32) -> f32 {
     x / (1.0 + (x / top) * (x / top)).sqrt()
 }
-fn bend(c: Character) -> fn(f32) -> f32 {
+pub(super) fn bend(c: Character) -> fn(f32) -> f32 {
     match c {
         Character::Clean => |x| x.clamp(-8.0, 8.0),
         Character::Warm => |x| soft(x, 2.6),
@@ -158,7 +158,7 @@ fn shape(c: Character, x: f32) -> f32 {
         }
     }
 }
-fn distort(c: Character, x: f32, drive_db: f32) -> f32 {
+pub(super) fn distort(c: Character, x: f32, drive_db: f32) -> f32 {
     if drive_db <= 0.0 {
         return x;
     }
@@ -178,15 +178,15 @@ fn distort(c: Character, x: f32, drive_db: f32) -> f32 {
 /// Halves the rate again after the parts that are worked out twice as fast, so that distortion does not
 /// fold back as noise.
 #[derive(Clone, Copy, Default)]
-struct Halve {
+pub(super) struct Halve {
     buf: [f32; 32],
     i: usize,
 }
 /// How many frames later the sound comes out of it.
-const WAIT: usize = 7;
+pub(super) const WAIT: usize = 7;
 impl Halve {
     /// The first eight of the odd steps from the middle of a 31-point filter. All even ones are zero.
-    fn run(&mut self, a: f32, b: f32) -> f32 {
+    pub(super) fn run(&mut self, a: f32, b: f32) -> f32 {
         const H: [f32; 8] =
             [0.31433344, -0.09460322, 0.04605905, -0.02374255, 0.01162484, -0.00503746, 0.00176030, -0.00039440];
         self.buf[self.i] = a;

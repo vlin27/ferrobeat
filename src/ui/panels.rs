@@ -147,10 +147,10 @@ impl App {
     }
 
     fn editor_bar(&mut self, ui: &mut Ui) {
-        let own = if self.project.channels.get(self.channel).is_some_and(|c| c.instrument.is_bass()) {
-            (Editor::Sampler, "Bass", "Everything the bass can do: its sound, movement, patterns and effects")
-        } else {
-            (Editor::Sampler, "Sampler", "The recording a sampler plays, to trim, loop and slice")
+        let own = match self.project.channels.get(self.channel).map(|c| &c.instrument) {
+            Some(Instrument::Bass(_)) => (Editor::Sampler, "Bass", "Everything the bass can do: its sound, movement, patterns and effects"),
+            Some(Instrument::Drums(_)) => (Editor::Sampler, "Drums", "Everything the drums can do: pads, sounds, samples, movement, beats and effects"),
+            _ => (Editor::Sampler, "Sampler", "The recording a sampler plays, to trim, loop and slice"),
         };
         for (e, name, tip) in [
             (Editor::Steps, "Steps", "A grid to click drum hits into (F5)"),

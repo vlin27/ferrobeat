@@ -2,6 +2,7 @@
 
 use crate::auto::Target;
 pub use crate::bass::Bass;
+pub use crate::drums::Drums;
 pub use crate::sounds::*;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::sync::Arc;
@@ -13,7 +14,7 @@ pub const INSERTS: usize = 33; // 0 is the master
 pub const LANES: usize = 24;
 pub const STEP_KEY: u8 = 60;
 pub const MAX_CHANNELS: usize = 128;
-pub const FORMAT_VERSION: u32 = 9;
+pub const FORMAT_VERSION: u32 = 12;
 pub const MAX_TICK: u32 = BAR * 2000;
 
 /// A plugin's own settings, as the plugin wrote them. Shared, so copies of a project stay cheap.
@@ -65,6 +66,7 @@ pub struct PluginSlot {
 pub enum Instrument {
     Synth(Synth),
     Bass(Box<Bass>),
+    Drums(Box<Drums>),
     Fm(Fm),
     Pluck(Pluck),
     Drum(Drum),
@@ -78,6 +80,18 @@ pub enum Instrument {
 impl Instrument {
     pub fn is_bass(&self) -> bool {
         matches!(self, Instrument::Bass(_))
+    }
+    pub fn is_drums(&self) -> bool {
+        matches!(self, Instrument::Drums(_))
+    }
+    /// Has pages of its own, rather than one panel of knobs.
+    pub fn is_large(&self) -> bool {
+        self.is_bass() || self.is_drums()
+    }
+    /// The sound file of every sample of every pad, `LAYERS` for each pad, empty where there is none.
+    pub fn pad_files(&self) -> impl Iterator<Item = &str> {
+        let pads = if let Instrument::Drums(d) = self { &d.pads[..] } else { &[] };
+        pads.iter().flat_map(|p| (0..crate::drums::LAYERS).map(|i| p.layers.get(i).map_or("", |l| &l.path)))
     }
     pub fn is_sampler(&self) -> bool {
         matches!(self, Instrument::Sampler(_))
@@ -556,7 +570,8 @@ impl Project {
     pub fn kick(&self) -> Option<usize> {
         let named = |c: &Channel| c.name.to_lowercase().contains("kick") || c.sound.to_lowercase().contains("kick");
         let made = |c: &Channel| matches!(&c.instrument, Instrument::Drum(d) if d.kind == DrumKind::Kick);
-        self.channels.iter().position(|c| made(c) || named(c))
+        let pad = |c: &Channel| matches!(&c.instrument, Instrument::Drums(d) if d.has_kick());
+        self.channels.iter().position(|c| made(c) || named(c) || pad(c))
     }
 
     pub fn add_pattern(&mut self) -> usize {
@@ -641,6 +656,7 @@ impl Project {
             match &mut c.instrument {
                 Instrument::Synth(s) => s.tame(),
                 Instrument::Bass(s) => s.tame(),
+                Instrument::Drums(s) => s.tame(),
                 Instrument::Fm(s) => s.tame(),
                 Instrument::Pluck(s) => s.tame(),
                 Instrument::Drum(s) => s.tame(),

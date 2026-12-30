@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 mod acoustic;
 pub mod bass;
+pub mod drums;
 
 pub fn db(x: f32) -> f32 {
     10f32.powf(x / 20.0)
@@ -358,7 +359,7 @@ impl Voice {
             match play.ins {
                 Instrument::Synth(s) => self.synth(part, s, key, play),
                 // Has a player of its own, see `bass`.
-                Instrument::Bass(_) => self.active = false,
+                Instrument::Bass(_) | Instrument::Drums(_) => self.active = false,
                 Instrument::Fm(s) => self.fm(part, s, key, play),
                 Instrument::Pluck(s) => self.pluck(part, s, key, play),
                 Instrument::Drum(s) => self.drum(part, s, key, play),

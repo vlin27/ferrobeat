@@ -19,11 +19,17 @@ impl Preset {
     pub fn put_on(&self, c: &mut Channel) {
         let old = std::mem::replace(&mut c.instrument, self.instrument.clone());
         // The ready-made basses are sounds only, so what the song plays with them stays.
-        if let (Instrument::Bass(old), Instrument::Bass(new)) = (old, &mut c.instrument) {
-            new.dip_from = old.dip_from;
-            if new.patterns.is_empty() {
+        match (old, &mut c.instrument) {
+            (Instrument::Bass(old), Instrument::Bass(new)) => {
+                new.dip_from = old.dip_from;
+                if new.patterns.is_empty() {
+                    (new.patterns, new.line) = (old.patterns, old.line);
+                }
+            }
+            (Instrument::Drums(old), Instrument::Drums(new)) if new.patterns.is_empty() => {
                 (new.patterns, new.line) = (old.patterns, old.line);
             }
+            _ => {}
         }
         (c.mono, c.glide) = (self.mono, self.glide);
         c.sound = self.name.clone();
@@ -75,6 +81,7 @@ pub fn all() -> &'static [Preset] {
     ALL.get_or_init(|| {
         let mut v = crate::instruments::all();
         v.extend(crate::basses::sounds());
+        v.extend(crate::drumkits::sounds());
         v.extend(synthetic());
         v
     })

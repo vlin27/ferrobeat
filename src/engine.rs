@@ -4,11 +4,12 @@
 
 use crate::auto::{self, Curve, Target, Tempo};
 use crate::dsp::bass::{Beat, Hit, Player};
+use crate::dsp::drums::{self, Out};
 use crate::dsp::*;
 use crate::model::*;
 use crate::plugins::{Moment, Node, Nodes};
 use rtrb::{Consumer, Producer, RingBuffer};
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicU8, AtomicUsize, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
 
 const CHUNK: usize = crate::plugins::BLOCK;
@@ -34,6 +35,8 @@ pub struct Event {
 pub struct Song {
     pub project: Project,
     pub samples: Vec<Option<Arc<Sample>>>,
+    /// The samples of each channel that plays Drums, pad by pad, `LAYERS` for each. Empty for all others.
+    pub layers: Vec<Vec<Option<Arc<Sample>>>>,
     pub pattern: (Vec<Event>, f64),
     pub song: (Vec<Event>, f64),
     /// The loaded plugin of each channel, and of each insert's slots that are switched on.
@@ -55,6 +58,10 @@ pub struct Song {
 #[derive(Default)]
 struct Own {
     player: Option<Box<Player>>,
+    kit: Option<Box<drums::Player>>,
+    /// The inserts that single pads of a kit go to, each with a line that keeps it in time.
+    outs: Vec<Out>,
+    lines: Vec<Line>,
     fx: Vec<FxState>,
     /// Pushes the channel down when another one hits.
     dip: Option<Box<FxState>>,
@@ -280,6 +287,7 @@ impl Song {
             }
         }
         Song {
+            layers: vec![vec![]; samples.len()],
             samples,
             autos,
             audio: vec![None; project.audio.len()],
@@ -302,6 +310,13 @@ impl Song {
         self
     }
 
+    /// Gives each kit of drums the samples of its pads, in the order `pad_files` lists them.
+    pub fn with_layers(mut self, list: Vec<Vec<Option<Arc<Sample>>>>) -> Song {
+        self.layers = list;
+        self.layers.resize(self.project.channels.len(), vec![]);
+        self
+    }
+
     /// Makes room for the effects to work in. Without it, those the engine does not know yet are skipped.
     pub fn prepare(&mut self, rate: f32) {
         let slots = |i: &Insert| i.fx.iter().map(|s| FxState::new(s.id, s.effect.kind(), rate)).collect();
@@ -311,7 +326,20 @@ impl Song {
                 player: Some(Box::new(Player::new())),
                 fx: b.fx.iter().map(|s| FxState::new(s.id, s.effect.kind(), rate)).collect(),
                 dip: Some(Box::new(FxState::new(0, FxKind::Duck, rate))),
+                ..Own::default()
             },
+            Instrument::Drums(d) => {
+                let mut to: Vec<usize> = d.pads.iter().flat_map(|p| [p.output, p.send_to]).flatten().collect();
+                to.sort_unstable();
+                to.dedup();
+                Own {
+                    kit: Some(Box::new(drums::Player::new())),
+                    fx: d.fx.iter().map(|s| FxState::new(s.id, s.effect.kind(), rate)).collect(),
+                    lines: to.iter().map(|_| Line::new()).collect(),
+                    outs: to.into_iter().map(|insert| Out { insert, buf: [[0.0; 2]; CHUNK] }).collect(),
+                    ..Own::default()
+                }
+            }
             _ => Own::default(),
         };
         self.own = self.project.channels.iter().map(own).collect();
@@ -389,6 +417,8 @@ pub struct Shared {
     pub load: AtomicU32,
     pub voices: AtomicUsize,
     pub midi_channel: AtomicUsize,
+    /// The last key pressed on a MIDI keyboard, or 255 once it is read.
+    pub last_key: AtomicU8,
     /// When the first sound after the last Play reaches the speakers, on the clock of `record::clock`.
     pub started: AtomicU64,
     /// The sample rate of an input to play through the mixer, or zero, and the insert it goes to.
@@ -404,6 +434,7 @@ impl Default for Shared {
             load: Default::default(),
             voices: Default::default(),
             midi_channel: Default::default(),
+            last_key: AtomicU8::new(u8::MAX),
             started: Default::default(),
             mic_rate: Default::default(),
             mic_insert: Default::default(),
@@ -676,6 +707,12 @@ impl Engine {
             }
             return;
         }
+        if let Instrument::Drums(d) = &c.instrument {
+            if let Some(p) = self.own.get_mut(ev.channel).and_then(|o| o.kit.as_mut()) {
+                p.play(Hit { key: ev.key, vel: ev.vel, gate: ev.len, slide: ev.slide, feel: ev.feel }, delay, d, self.rate);
+            }
+            return;
+        }
         if ev.slide {
             for v in self.voices.iter_mut().filter(|v| v.channel == ev.channel && v.held()) {
                 v.slide_to(ev.key as f32 + ev.feel.fine / 100.0, (ev.len / frame) as f32);
@@ -724,9 +761,14 @@ impl Engine {
     fn release_all(&mut self) {
         self.voices.iter_mut().for_each(Voice::release);
         self.players().for_each(Player::let_go_all);
+        self.kits().for_each(drums::Player::let_go_all);
     }
     fn players(&mut self) -> impl Iterator<Item = &mut Player> {
         self.own.iter_mut().filter_map(|o| o.player.as_deref_mut())
+    }
+
+    fn kits(&mut self) -> impl Iterator<Item = &mut drums::Player> {
+        self.own.iter_mut().filter_map(|o| o.kit.as_deref_mut())
     }
 
     fn jump(&mut self) {
@@ -752,6 +794,14 @@ impl Engine {
                     if n.player.is_some() && o.player.is_some() {
                         std::mem::swap(&mut n.player, &mut o.player);
                         std::mem::swap(&mut n.dip, &mut o.dip);
+                    }
+                    if n.kit.is_some() && o.kit.is_some() {
+                        std::mem::swap(&mut n.kit, &mut o.kit);
+                        for (a, l) in n.outs.iter().zip(&mut n.lines) {
+                            if let Some(i) = o.outs.iter().position(|b| b.insert == a.insert) {
+                                std::mem::swap(l, &mut o.lines[i]);
+                            }
+                        }
                     }
                     for n in &mut n.fx {
                         if let Some(o) = o.fx.iter_mut().find(|o| o.id == n.id && o.kind == n.kind) {
@@ -828,11 +878,15 @@ impl Engine {
                 if let Some(p) = self.own.get_mut(channel).and_then(|o| o.player.as_mut()) {
                     p.let_go(key);
                 }
+                if let Some(p) = self.own.get_mut(channel).and_then(|o| o.kit.as_mut()) {
+                    p.let_go(key);
+                }
                 self.record(false, channel, key, 0.0);
             }
             Cmd::Panic => {
                 self.voices.iter_mut().for_each(Voice::kill);
                 self.players().for_each(Player::silence);
+                self.kits().for_each(drums::Player::silence);
                 self.own.iter_mut().flat_map(|o| &mut o.fx).for_each(FxState::clear);
                 self.fx.iter_mut().flatten().for_each(FxState::clear);
                 self.reset_plugins = true;
@@ -862,7 +916,8 @@ impl Engine {
         s.pos.store(self.pos.to_bits(), Relaxed);
         s.playing.store(self.playing, Relaxed);
         let playing = self.own.iter().filter(|o| o.player.as_ref().is_some_and(|p| p.sounding)).count();
-        s.voices.store(self.voices.iter().filter(|v| v.active).count() + playing, Relaxed);
+        let hits: usize = self.own.iter().filter_map(|o| o.kit.as_ref()).map(|k| k.sounding()).sum();
+        s.voices.store(self.voices.iter().filter(|v| v.active).count() + playing + hits, Relaxed);
         let load = t0.elapsed().as_secs_f32() * self.rate / out.len().max(1) as f32;
         let old = f32::from_bits(s.load.load(Relaxed));
         s.load.store((old + (load - old) * 0.05).to_bits(), Relaxed);
@@ -1033,6 +1088,30 @@ impl Engine {
                     scene.key = &key[..n];
                     dip.duck(&mut tmp[..n], &DuckFx { duck: b.sound.dip, duck_release: b.sound.dip_release, duck_from: 0 }, &scene);
                 }
+            } else if let Instrument::Drums(d) = &c.instrument {
+                let Some(own) = self.own.get_mut(ci) else { continue };
+                let Some(kit) = &mut own.kit else { continue };
+                any = kit.busy() || own.fx.iter().any(FxState::rings);
+                own.outs.iter_mut().for_each(|o| o.buf[..n].fill([0.0; 2]));
+                let layers = song.layers.get(ci).map_or(&[][..], |l| l);
+                let mut kicks = [[0.0f32; 2]; CHUNK];
+                kit.render(&mut tmp[..n], &mut own.outs, &mut kicks[..n], d, layers, &Beat { rate, ticks: tps, pitch: c.pitch });
+                let scene = Scene { rate, bpm, pos: self.playing.then_some(self.at), ticks: tps, key: &[] };
+                for (slot, state) in d.fx.iter().zip(&mut own.fx) {
+                    if any && slot.on && slot.id == state.id && slot.effect.kind() == state.kind {
+                        state.run(&mut tmp[..n], &slot.effect, &scene);
+                    }
+                }
+                kit.finish(&mut tmp[..n], &mut own.outs, d, rate);
+                for (o, l) in own.outs.iter_mut().zip(&mut own.lines) {
+                    // These skip the channel's own line, since another insert may need another wait.
+                    let to_insert = o.insert.min(INSERTS - 1);
+                    l.run(&mut o.buf[..n], song.graph.clips[to_insert]);
+                    mix(&mut self.buses[to_insert][..n], &o.buf[..n], from, to);
+                }
+                if keyed {
+                    self.ch_keys[ci][..n].copy_from_slice(&kicks[..n]);
+                }
             } else {
                 let sample = song.samples.get(ci).and_then(|s| s.as_ref());
                 let play = Play { ins: &c.instrument, sample, rate, ticks: tps, pitch: c.pitch };
@@ -1041,7 +1120,7 @@ impl Engine {
                     v.render(&mut tmp[..n], &play);
                 }
             }
-            if keyed {
+            if keyed && !c.instrument.is_drums() {
                 self.ch_keys[ci][..n].copy_from_slice(&tmp[..n]);
             }
             let wait = song.graph.channels.get(ci).copied().unwrap_or(0);
@@ -1053,6 +1132,10 @@ impl Engine {
                     let at = v.len();
                     v.resize(at + n, [0.0; 2]);
                     mix(&mut v[at..], &tmp[..n], from, to);
+                    // Pads with an insert of their own are still this channel's.
+                    for o in self.own.get(ci).into_iter().flat_map(|o| &o.outs) {
+                        mix(&mut v[at..], &o.buf[..n], from, to);
+                    }
                 }
             } else if let Some(t) = &mut self.taps {
                 let v = &mut t.channels[ci];

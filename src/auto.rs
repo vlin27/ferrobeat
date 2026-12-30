@@ -90,6 +90,7 @@ pub fn setting<'a>(p: &'a mut Project, t: &Target) -> Option<Setting<'a>> {
                 ("pitch", _) => (&mut c.pitch, PITCH),
                 (n, Instrument::Synth(s)) => s.knob(n)?,
                 (n, Instrument::Bass(s)) => s.knob(n)?,
+                (n, Instrument::Drums(s)) => s.knob(n)?,
                 (n, Instrument::Fm(s)) => s.knob(n)?,
                 (n, Instrument::Pluck(s)) => s.knob(n)?,
                 (n, Instrument::Drum(s)) => s.knob(n)?,

@@ -234,13 +234,17 @@ impl Links {
     }
     /// Turns the knobs of `t` by what the links say, given how far each source is.
     pub fn bend<T: Settings>(&self, t: &mut T, now: &[f32; SOURCES]) {
-        for l in &self.links {
-            let by = now[l.from as usize] * now[l.by as usize] * l.amount;
-            if by != 0.0
-                && let Some((v, r)) = t.knob(&l.to)
-            {
-                *v = r.real(r.height(*v) + by).clamp(r.lo, r.hi);
-            }
+        turn(&self.links, t, now);
+    }
+}
+/// Turns the knobs of `t` that these links name, given how far each source is.
+pub fn turn<T: Settings>(links: &[Link], t: &mut T, now: &[f32; SOURCES]) {
+    for l in links {
+        let by = now[l.from as usize] * now[l.by as usize] * l.amount;
+        if by != 0.0
+            && let Some((v, r)) = t.knob(&l.to)
+        {
+            *v = r.real(r.height(*v) + by).clamp(r.lo, r.hi);
         }
     }
 }

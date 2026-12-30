@@ -47,7 +47,7 @@ fn tool(name: &str, about: &str, props: Value, required: &[&str]) -> Value {
     })
 }
 
-const KINDS: [&str; 10] = ["synth", "bass", "fm", "pluck", "drum", "struck", "held", "organ", "sample", "effects"];
+const KINDS: [&str; 11] = ["synth", "bass", "drums", "fm", "pluck", "drum", "struck", "held", "organ", "sample", "effects"];
 
 pub fn list() -> Value {
     let int = json!({"type": "integer", "minimum": 0});
@@ -189,7 +189,7 @@ pub fn list() -> Value {
             "add_channel",
             "Add an instrument: a preset, a plain one of some kind, or a sound file. Each goes to its own mixer insert unless 'insert' is given.",
             with(
-                json!({"kind": {"type": "string", "enum": ["synth", "bass", "fm", "pluck", "struck", "held", "organ", "kick", "snare", "clap", "hat", "sample"]},
+                json!({"kind": {"type": "string", "enum": ["synth", "bass", "drums", "fm", "pluck", "struck", "held", "organ", "kick", "snare", "clap", "hat", "sample"]},
                 "path": {"type": "string", "description": "The sound file of a sample: WAV, FLAC, MP3 or OGG"},
                 "clip": {"type": "integer", "minimum": 0, "description": "Or the part of the file that this audio clip plays"}})
             ),
@@ -296,7 +296,8 @@ pub fn list() -> Value {
             "Write notes for one channel of a pattern, as a list, as a row of hits for drums, or both. Replaces that channel's notes there unless 'replace' is false. An empty list clears them.",
             json!({"pattern": int, "channel": int, "notes": {"type": "array", "items": note}, "replace": flag,
                 "hits": {"type": "string", "description": "One character per step: x hit, X accent, o soft, - rest, 2 to 8 that many quick repeats within the step. Spaces and | are ignored. A row shorter than the pattern repeats. Example: x---x---x---x-3-"},
-                "key": {"type": ["integer", "string"], "description": "The key of the hits. Default C5"}}),
+                "key": {"type": ["integer", "string"], "description": "The key of the hits. Default C5"},
+                "rows": {"type": ["object", "string"], "description": "Drums only: a row of hits for each pad, by its name or number, such as {\"Kick\": \"x---\", \"Hat\": \"x-o-\"}, or the name of a ready-made beat. [63] is a hit at 63 of 100, [63*3] three quick ones"}}),
             &["pattern", "channel"]
         ),
         tool(
@@ -614,6 +615,41 @@ pub fn turn_bass(b: &mut Bass, patch: &Value, channels: usize) -> Result<(), Str
         _ => Ok(()),
     }
 }
+/// Turns the settings of Drums, whose names reach into its pads, such as `pad3.tune`.
+pub fn turn_drums(d: &mut Drums, patch: &Value) -> Result<(), String> {
+    let all = patch.as_object().ok_or("Settings must be an object")?;
+    // A kit replaces everything, patterns find their pads by name, and an effect has to be there to be turned.
+    let order = |k: &str| match k {
+        "kit" => 0,
+        "effects" => 1,
+        "character" => 2,
+        k if k.starts_with("pattern.") => 4,
+        _ => 3,
+    };
+    let mut keys: Vec<_> = all.keys().collect();
+    keys.sort_by_key(|k| order(k));
+    for k in keys {
+        let v = &all[k];
+        if k == "effects" {
+            let list: Vec<Value> = serde_json::from_value(v.clone()).map_err(|_| "'effects' must be a list")?;
+            chain(&mut d.fx, &list)?;
+            if let Some(s) = d.fx.iter().find(|s| !crate::drums::fits(s.effect.kind())) {
+                return Err(format!("{:?} works in the mixer only. Use set_mixer. The kit has 'limit' of its own.", s.effect.kind()));
+            }
+        } else if let Some((x, r)) = d.knob(k) {
+            let new = v.as_f64().ok_or_else(|| format!("'{k}' must be a number"))?;
+            if !(r.lo as f64 - 1e-6..=r.hi as f64 + 1e-6).contains(&new) {
+                return Err(format!("'{k}' must be from {} to {}", round(r.lo), round(r.hi)));
+            }
+            *x = new as f32;
+        } else {
+            d.put(k, v).unwrap_or_else(|| {
+                Err(format!("There is no setting '{k}'. get_sounds lists them with settings 'drums'."))
+            })?;
+        }
+    }
+    Ok(())
+}
 /// Puts together the whole chain again, from effects that are there and new ones.
 fn chain(fx: &mut Vec<Slot>, list: &[Value]) -> Result<(), String> {
     if list.len() > MAX_SLOTS {
@@ -684,7 +720,15 @@ fn round(v: f32) -> f64 {
     (v as f64 * 1e4).round() / 1e4
 }
 
-fn parse_key(v: Option<&Value>) -> Result<u8, String> {
+/// A key, or for Drums the name or number of a pad.
+fn key_in(c: &Channel, v: Option<&Value>) -> Result<u8, String> {
+    let pad = |d: &Drums| v.and_then(Value::as_str).and_then(|n| d.find(n)).map(|i| d.pads[i].key);
+    match (&c.instrument, parse_key(v)) {
+        (Instrument::Drums(d), Err(e)) => pad(d).ok_or(e),
+        (_, k) => k,
+    }
+}
+pub fn parse_key(v: Option<&Value>) -> Result<u8, String> {
     let bad = || format!("'{}' is not a key. Use 0-127 or a name such as F#4.", v.unwrap_or(&Value::Null));
     let k = match v {
         None => STEP_KEY as i64,
@@ -729,6 +773,7 @@ fn sound_of(i: &Instrument) -> (&'static str, Value) {
     match i {
         Instrument::Synth(s) => ("synth", changed(s, &Synth::default())),
         Instrument::Bass(s) => ("bass", s.changed()),
+        Instrument::Drums(s) => ("drums", s.changed()),
         Instrument::Fm(s) => ("fm", changed(s, &Fm::default())),
         Instrument::Pluck(s) => ("pluck", changed(s, &Pluck::default())),
         Instrument::Drum(d) => ("drum", changed(d, &Drum::default())),
@@ -986,6 +1031,7 @@ pub fn run(p: &mut Project, name: &str, a: &Value, own: &[Preset]) -> Result<Opt
                 None if a.get("preset").is_none() => return Err("Give a 'preset' or a 'kind'.".into()),
                 None | Some("synth") => Instrument::Synth(Synth::default()),
                 Some("bass") => Instrument::Bass(Box::default()),
+                Some("drums") => Instrument::Drums(Box::default()),
                 Some("fm") => Instrument::Fm(Fm::default()),
                 Some("pluck") => Instrument::Pluck(Pluck::default()),
                 Some("struck") => Instrument::Struck(Struck::default()),
@@ -1199,11 +1245,11 @@ pub fn run(p: &mut Project, name: &str, a: &Value, own: &[Preset]) -> Result<Opt
             ok("Removed the pattern".into())
         }
         "write_notes" => {
-            no_strangers(a, &["pattern", "channel", "notes", "replace", "hits", "key"])?;
+            no_strangers(a, &["pattern", "channel", "notes", "replace", "hits", "key", "rows"])?;
             let i = index(a, "pattern", p.patterns.len())?;
             let ch = index(a, "channel", p.channels.len())?;
-            if a.get("notes").is_none() && a.get("hits").is_none() {
-                return Err("Give 'notes' or 'hits'.".into());
+            if a.get("notes").is_none() && a.get("hits").is_none() && a.get("rows").is_none() {
+                return Err("Give 'notes', 'hits' or 'rows'.".into());
             }
             let mut new = vec![];
             for n in arg::<Vec<Value>>(a, "notes")?.unwrap_or_default() {
@@ -1228,7 +1274,7 @@ pub fn run(p: &mut Project, name: &str, a: &Value, own: &[Preset]) -> Result<Opt
                 let note = Note {
                     start: (step * STEP as f64).round() as u32,
                     len: ((len * STEP as f64).round() as u32).max(1),
-                    key: parse_key(n.get("key"))?,
+                    key: key_in(&p.channels[ch], n.get("key"))?,
                     vel: number(&n, "velocity", 0.0, 1.0)?.unwrap_or(0.8) as f32,
                     slide: arg(&n, "slide")?.unwrap_or(false),
                     feel,
@@ -1240,7 +1286,13 @@ pub fn run(p: &mut Project, name: &str, a: &Value, own: &[Preset]) -> Result<Opt
             }
             let pat = &mut p.patterns[i];
             if let Some(h) = arg::<String>(a, "hits")? {
-                new.extend(hits(&h, pat.steps, parse_key(a.get("key"))?)?);
+                new.extend(hits(&h, pat.steps, key_in(&p.channels[ch], a.get("key"))?)?);
+            }
+            if let Some(r) = a.get("rows") {
+                let Instrument::Drums(d) = &p.channels[ch].instrument else {
+                    return Err("'rows' is for the pads of a Drums channel. Use 'hits' here.".into());
+                };
+                new.extend(d.read_beat(r)?.notes(&d.pads, pat.steps));
             }
             if arg(a, "replace")?.unwrap_or(true) {
                 pat.notes[ch].clear();
@@ -1643,6 +1695,7 @@ fn set_channel(p: &mut Project, i: usize, mut patch: Map<String, Value>, own: &[
         match &mut c.instrument {
             Instrument::Synth(x) => turn(x, &s)?,
             Instrument::Bass(x) => turn_bass(x, &s, channels)?,
+            Instrument::Drums(x) => turn_drums(x, &s)?,
             Instrument::Fm(x) => turn(x, &s)?,
             Instrument::Pluck(x) => turn(x, &s)?,
             Instrument::Drum(x) => turn(x, &s)?,
@@ -1767,6 +1820,7 @@ fn sounds(a: &Value, own: &[Preset]) -> Result<Value, String> {
         return Ok(match k.as_str() {
             "synth" => Synth::describe(),
             "bass" => Bass::describe(),
+            "drums" => Drums::describe(),
             "fm" => Fm::describe(),
             "pluck" => Pluck::describe(),
             "drum" => Drum::describe(),
@@ -1808,7 +1862,12 @@ fn sounds(a: &Value, own: &[Preset]) -> Result<Value, String> {
     let riffs: Map<_, _> = (crate::basses::riffs().iter())
         .map(|r| (r.name.clone(), json!(format!("{}. {}", r.about, r.riff.text()))))
         .collect();
-    Ok(json!({"presets": groups, "kits": kits, "bass_patterns": riffs, "chords": chords, "scales": scales}))
+    let mut drums = Map::new();
+    for d in crate::drumkits::drums() {
+        drums.entry(d.group.clone()).or_insert_with(|| json!({}))[&d.name] = json!(d.about);
+    }
+    let beats: Map<_, _> = crate::drumkits::beats().iter().map(|b| (b.name.clone(), json!(b.about))).collect();
+    Ok(json!({"presets": groups, "kits": kits, "drums": drums, "beats": beats, "bass_patterns": riffs, "chords": chords, "scales": scales}))
 }
 
 #[cfg(test)]

@@ -1,10 +1,11 @@
 //! The Bass instrument on the screen, one tab at a time.
 
 use super::mixer;
+use super::motion::{flow, movement, round, section};
 use super::widgets::*;
 use super::*;
 use crate::bass::*;
-use crate::motion::{ENVS, Env, LFOS, Lfo, Link, MACROS, MAX_LINKS, Shape, Source};
+use crate::motion::{Link, MAX_LINKS, Source};
 
 #[derive(Clone, Copy, PartialEq, Default)]
 enum Tab {
@@ -60,22 +61,6 @@ const KNOBS: &[(&str, &str)] = &[
     ("glide", "Notes: slide"),
     ("level", "Volume"),
 ];
-/// What a link can turn in the movements themselves.
-const MOVES: &[(&str, &str)] = &[
-    ("lfo1.steps", "Wobble 1: length"),
-    ("lfo1.rate", "Wobble 1: speed"),
-    ("lfo2.steps", "Wobble 2: length"),
-    ("lfo2.rate", "Wobble 2: speed"),
-    ("lfo3.steps", "Wobble 3: length"),
-    ("lfo3.rate", "Wobble 3: speed"),
-    ("env1.decay", "Envelope 1: decay"),
-    ("env2.decay", "Envelope 2: decay"),
-    ("env3.decay", "Envelope 3: decay"),
-];
-pub fn knob_name(k: &str) -> String {
-    MOVES.iter().chain(KNOBS).find(|x| x.0 == k).map_or_else(|| k.replace(['_', '.'], " "), |x| x.1.into())
-}
-
 fn level_db(v: f32) -> String {
     if v <= SILENT { "off".into() } else { dbs(v) }
 }
@@ -98,47 +83,6 @@ fn knob(ui: &mut Ui, ch: usize, b: &mut Bass, name: &str, label: &str, fmt: fn(f
     let k = Knob::new(v, r.lo..=r.hi, start, label).auto(Owner::Channel(ch), name).fmt(fmt);
     let k = if linkable { k.links(linked) } else { k };
     ui.add(if r.log { k.log() } else { k })
-}
-fn roomy(ui: &Ui) -> bool {
-    ui.max_rect().width() > 700.0
-}
-/// Groups next to each other if there is room, or below each other.
-fn flow(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
-    let space = vec2(4.0, 4.0);
-    if roomy(ui) {
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = space;
-            add(ui);
-        });
-    } else {
-        ui.vertical(|ui| {
-            ui.spacing_mut().item_spacing = space;
-            add(ui);
-        });
-    }
-}
-/// A titled group of knobs. Where there is little room its knobs go on to another row.
-fn section(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui)) {
-    if roomy(ui) {
-        return super::widgets::section(ui, title, add);
-    }
-    let wide = ui.available_width();
-    Frame::new().fill(BG).inner_margin(4.0).show(ui, |ui| {
-        ui.vertical(|ui| {
-            ui.set_width(wide - 10.0);
-            ui.spacing_mut().item_spacing.y = 2.0;
-            ui.label(RichText::new(title).size(11.0).color(DIM));
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = vec2(1.0, 4.0);
-                add(ui);
-            });
-        });
-    });
-}
-fn round(r: Response, v: &mut f32) {
-    if r.changed() || r.drag_stopped() {
-        *v = if r.dragged() { *v } else { v.round() };
-    }
 }
 fn character(ui: &mut Ui, id: &str, c: &mut Character) {
     choose(ui, id, c, Character::ALL, Character::label);
@@ -189,7 +133,12 @@ impl App {
             Tab::Sound => {
                 flow(ui, |ui| sound(ui, ch, b, &names, kick));
             }
-            Tab::Movement => movement(ui, ch, b),
+            Tab::Movement => {
+                let Some((on, r)) = b.sound.knob("wobble") else { return };
+                movement(ui, ch, &mut b.motion, KNOBS, "Or right-click a knob on the Sound tab", |ui| {
+                    ui.add(Knob::new(on, r.lo..=r.hi, 0.0, "Moves filter").auto(Owner::Channel(ch), "wobble").fmt(octaves));
+                });
+            }
             Tab::Pattern => pattern(ui, ch, b),
             Tab::Effects => {
                 ui.checkbox(&mut b.sound.fx_sub, "The low layer too").on_hover_text("Off keeps the low notes clean and in the middle");
@@ -338,205 +287,6 @@ fn guitar(n: &str) -> &'static str {
         "upright_bass" => "Upright",
         _ => "Fingered",
     }
-}
-
-/// The names of the settings of one envelope or wobble, which automation needs whole.
-fn part(ui: &mut Ui, ch: usize, b: &mut Bass, head: &str, start: f32, name: &str, label: &str, fmt: fn(f32) -> String) {
-    let full = format!("{head}.{name}");
-    let Some((v, r)) = b.motion.knob(&full) else { return };
-    let k = Knob::new(v, r.lo..=r.hi, start, label).auto(Owner::Channel(ch), &full).fmt(fmt);
-    ui.add(if r.log { k.log() } else { k });
-}
-
-/// Draws a movement over its length.
-fn drawing(ui: &mut Ui, f: impl Fn(f32) -> f32) {
-    let (r, _) = ui.allocate_exact_size(vec2(112.0, 44.0), Sense::hover());
-    let p = ui.painter();
-    p.rect_filled(r, 0.0, EDGE);
-    p.hline(r.x_range(), r.center().y, Stroke::new(1.0, LINE_BEAT));
-    let n = 112;
-    let line = (0..=n).map(|i| {
-        let t = i as f32 / n as f32;
-        pos2(r.left() + t * r.width(), r.center().y - f(t) * (r.height() / 2.0 - 3.0))
-    });
-    p.add(epaint::Shape::line(line.collect(), Stroke::new(1.5, ACCENT)));
-}
-
-fn movement(ui: &mut Ui, ch: usize, b: &mut Bass) {
-    let id = Id::unique("bass moves");
-    let (mut lfo, mut env) = ui.data(|d| d.get_temp::<(usize, usize)>(id)).unwrap_or_default();
-    flow(ui, |ui| {
-        section(ui, "Wobbles: movements that repeat", |ui| {
-            ui.vertical(|ui| {
-                ui.horizontal(|ui| (0..LFOS).for_each(|i| drop(ui.selectable_value(&mut lfo, i, (i + 1).to_string()))));
-                let l = &b.motion.lfo[lfo];
-                let (shape, up, phase) = (l.shape, l.up, l.phase);
-                drawing(ui, |t| {
-                    let y = wave(shape, (t * 2.0 + phase).fract(), t);
-                    if up { y * 0.5 + 0.5 } else { y }
-                });
-            });
-            ui.vertical(|ui| {
-                let l = &mut b.motion.lfo[lfo];
-                choose(ui, "shape", &mut l.shape, Shape::ALL, Shape::label);
-                ui.checkbox(&mut l.sync, "In time").on_hover_text("Follow the tempo of the song");
-                ui.checkbox(&mut l.free, "Keeps running").on_hover_text("Do not start over with every note");
-                ui.checkbox(&mut l.up, "Only up");
-            });
-            let head = format!("lfo{}", lfo + 1);
-            let d = Lfo::default();
-            if b.motion.lfo[lfo].sync {
-                part(ui, ch, b, &head, d.steps, "steps", "Length", super::widgets::steps);
-            } else {
-                part(ui, ch, b, &head, d.rate, "rate", "Speed", hz2);
-            }
-            part(ui, ch, b, &head, 0.0, "phase", "Starts at", pct);
-            part(ui, ch, b, &head, 0.0, "rise", "Fades in", secs);
-            if lfo == 0 {
-                knob(ui, ch, b, "wobble", "Moves filter", octaves);
-            }
-        });
-        section(ui, "Envelopes: shapes that every note plays", |ui| {
-            ui.vertical(|ui| {
-                ui.horizontal(|ui| (0..ENVS).for_each(|i| drop(ui.selectable_value(&mut env, i, (i + 1).to_string()))));
-                let e = b.motion.env[env].clone();
-                let held = e.delay + e.attack + e.hold + e.decay;
-                let all = held * 1.3 + e.release;
-                drawing(ui, |t| shape_of(&e, t * all, held * 1.3) * 2.0 - 1.0);
-                ui.checkbox(&mut b.motion.env[env].again, "Repeats").on_hover_text("Start over for as long as the note is held");
-            });
-            let head = format!("env{}", env + 1);
-            let d = Env::default();
-            for (n, label, start, f) in [
-                ("delay", "Delay", d.delay, secs as fn(f32) -> String),
-                ("attack", "Attack", d.attack, secs),
-                ("hold", "Hold", d.hold, secs),
-                ("decay", "Decay", d.decay, secs),
-                ("sustain", "Sustain", d.sustain, pct),
-                ("release", "Release", d.release, secs),
-            ] {
-                part(ui, ch, b, &head, start, n, label, f);
-            }
-        });
-        section(ui, "Macro knobs: one knob that turns several", |ui| {
-            for i in 0..MACROS {
-                ui.vertical(|ui| {
-                    let name = format!("macro{}", i + 1);
-                    let label = if b.motion.names[i].is_empty() { format!("Macro {}", i + 1) } else { b.motion.names[i].clone() };
-                    let k = Knob::new(&mut b.motion.macros[i], 0.0..=1.0, 0.0, &label).auto(Owner::Channel(ch), &name).fmt(pct);
-                    ui.add(k);
-                    ui.add(TextEdit::singleline(&mut b.motion.names[i]).hint_text("name").desired_width(48.0).char_limit(24).font(FontId::proportional(11.0)));
-                });
-            }
-        });
-        section(ui, "Pad", |ui| pad(ui, ch, b));
-        section(ui, "Links: what turns which knob", |ui| links(ui, b));
-    });
-    ui.data_mut(|d| d.insert_temp(id, (lfo, env)));
-}
-
-fn wave(s: Shape, t: f32, at: f32) -> f32 {
-    let rnd = |i: i32| ((i as f32 * 12.9898).sin() * 43758.547).fract();
-    match s {
-        Shape::Sine => (t * std::f32::consts::TAU).sin(),
-        Shape::Triangle => 1.0 - 4.0 * ((t + 0.25).fract() - 0.5).abs(),
-        Shape::Rise => 2.0 * t - 1.0,
-        Shape::Fall => 1.0 - 2.0 * t,
-        Shape::Square => if t < 0.5 { 1.0 } else { -1.0 },
-        Shape::Steps => rnd((at * 8.0) as i32),
-        Shape::Drift => {
-            let (i, f) = ((at * 6.0) as i32, (at * 6.0).fract());
-            rnd(i) + (rnd(i + 1) - rnd(i)) * (0.5 - 0.5 * (f * std::f32::consts::PI).cos())
-        }
-    }
-}
-fn shape_of(e: &Env, t: f32, off: f32) -> f32 {
-    let fall = |x: f32| if x >= 1.0 { 0.0 } else { (-5.0 * x).exp() };
-    if t >= off {
-        return shape_of(e, off - 1e-4, off) * fall((t - off) / e.release);
-    }
-    match t - e.delay {
-        t if t < 0.0 => 0.0,
-        t if t < e.attack => t / e.attack,
-        t => e.sustain + (1.0 - e.sustain) * fall((t - e.attack - e.hold).max(0.0) / e.decay),
-    }
-}
-
-fn pad(ui: &mut Ui, ch: usize, b: &mut Bass) {
-    let (r, c) = ui.allocate_exact_size(vec2(110.0, 78.0), Sense::click_and_drag());
-    let at = &mut b.motion.pad;
-    if let Some(q) = c.interact_pointer_pos().filter(|_| c.dragged() || c.clicked()) {
-        *at = [((q.x - r.left()) / r.width()).clamp(0.0, 1.0), ((r.bottom() - q.y) / r.height()).clamp(0.0, 1.0)];
-    }
-    let p = ui.painter();
-    p.rect_filled(r, 0.0, EDGE);
-    let q = pos2(r.left() + at[0] * r.width(), r.bottom() - at[1] * r.height());
-    p.hline(r.x_range(), q.y, Stroke::new(1.0, LINE_BEAT));
-    p.vline(q.x, r.y_range(), Stroke::new(1.0, LINE_BEAT));
-    p.circle_filled(q, 5.0, ACCENT);
-    c.context_menu(|ui| {
-        for (n, name) in [("pad.x", "Automate left to right"), ("pad.y", "Automate bottom to top")] {
-            if ui.button(name).clicked() {
-                ask(ui.ctx(), Owner::Channel(ch).target(n));
-            }
-        }
-    });
-    c.on_hover_text("Drag to turn two things at once. Add links from the pad to say what");
-    ui.vertical(|ui| {
-        for (i, n) in ["pad.x", "pad.y"].into_iter().enumerate() {
-            ui.add(Knob::new(&mut b.motion.pad[i], 0.0..=1.0, 0.0, if i == 0 { "Across" } else { "Up" }).auto(Owner::Channel(ch), n).fmt(pct));
-        }
-    });
-}
-
-fn links(ui: &mut Ui, b: &mut Bass) {
-    let pick = |ui: &mut Ui, id: (&str, usize), s: &mut Source, none: &str| {
-        let name = |s: Source| if s == Source::Always { none.to_string() } else { s.label().to_string() };
-        ComboBox::from_id_salt(id).width(110.0).selected_text(name(*s)).show_ui(ui, |ui| {
-            for x in Source::ALL {
-                ui.selectable_value(s, *x, name(*x));
-            }
-        });
-    };
-    ui.vertical(|ui| {
-        let mut gone = None;
-        if !b.motion.links.is_empty() {
-            Grid::new("links").num_columns(5).spacing(vec2(6.0, 3.0)).show(ui, |ui| {
-                for t in ["This", "turns this", "by", "scaled by", ""] {
-                    ui.label(RichText::new(t).size(11.0).color(DIM));
-                }
-                ui.end_row();
-                for (i, l) in b.motion.links.iter_mut().enumerate() {
-                    pick(ui, ("from", i), &mut l.from, "Always");
-                    ComboBox::from_id_salt(("to", i)).width(150.0).selected_text(knob_name(&l.to)).show_ui(ui, |ui| {
-                        for (k, n) in KNOBS.iter().chain(MOVES) {
-                            if ui.selectable_label(l.to == *k, *n).clicked() {
-                                l.to = (*k).into();
-                            }
-                        }
-                    });
-                    let mut v = l.amount * 100.0;
-                    if ui.add(DragValue::new(&mut v).range(-100.0..=100.0).speed(0.2).max_decimals(1).suffix("%")).on_hover_text("How far, as a part of the knob's whole way. Below 0 turns it down").changed() {
-                        l.amount = v / 100.0;
-                    }
-                    pick(ui, ("by", i), &mut l.by, "nothing");
-                    if ui.small_button("Remove").clicked() {
-                        gone = Some(i);
-                    }
-                    ui.end_row();
-                }
-            });
-        }
-        if let Some(i) = gone {
-            b.motion.links.remove(i);
-        }
-        ui.horizontal(|ui| {
-            if ui.add_enabled(b.motion.links.len() < MAX_LINKS, Button::new("+ Link")).clicked() {
-                b.motion.links.push(Link { from: Source::Lfo1, by: Source::Always, to: "cutoff".into(), amount: 0.2 });
-            }
-            ui.label(RichText::new("Or right-click a knob on the Sound tab").size(11.0).color(DIM));
-        });
-    });
 }
 
 fn pattern(ui: &mut Ui, ch: usize, b: &mut Bass) {
@@ -749,9 +499,6 @@ mod tests {
         let mut s = BassSound::default();
         for (k, _) in KNOBS {
             assert!(s.knob(k).is_some() && crate::bass::linkable(k), "{k}");
-        }
-        for (k, _) in MOVES {
-            assert!(crate::motion::Links::default().moves(k), "{k}");
         }
         for n in GUITARS {
             assert!(crate::measured::Body::new(n).is_some(), "{n}");
