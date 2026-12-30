@@ -4,7 +4,7 @@
 //! say which knobs to turn, and `apply_recipe` and `start_song` can turn them.
 
 use crate::model::*;
-use crate::presets::{self, Preset};
+use crate::presets::Preset;
 use crate::sounds::effect_with;
 use crate::styles::{self, Style};
 use crate::tools;
@@ -49,6 +49,9 @@ pub struct Recipe {
     /// Decibels above or below the usual level.
     #[serde(default)]
     levels: BTreeMap<String, f64>,
+    /// Finished loudness in LUFS, where it is not the genre's usual one.
+    #[serde(default)]
+    pub loudness: Option<f64>,
     /// What is left to do by hand.
     #[serde(default)]
     then: String,
@@ -278,7 +281,7 @@ pub fn turn(p: &mut Project, r: &Recipe, only: Option<&[String]>, own: &[Preset]
 pub fn levels(p: &Project, recipes: &[&Recipe], style: &Style) -> BTreeMap<String, f64> {
     let mut out: BTreeMap<String, f64> = BTreeMap::new();
     for (track, db) in recipes.iter().flat_map(|r| &r.levels) {
-        for i in inserts(p, track) {
+        for i in moved(p, track, *db) {
             let name = &p.inserts[i].name;
             if let Some(usual) = styles::target(name, Some(style)) {
                 *out.entry(name.clone()).or_insert(usual) += db;
@@ -291,6 +294,17 @@ fn inserts(p: &Project, track: &str) -> BTreeSet<usize> {
     let mut all: BTreeSet<usize> = tracks(p, track).into_iter().map(|t| t.1).collect();
     if track.eq_ignore_ascii_case("bass") {
         all.extend(tracks(p, "sub").into_iter().map(|t| t.1)); // the two move together
+    }
+    all
+}
+
+/// The inserts a change of level is for. A louder bass is one that is heard better, so the sub stays:
+/// more of it only eats the room the rest needs. A quieter bass takes the sub along.
+fn moved(p: &Project, track: &str, db: f64) -> BTreeSet<usize> {
+    let mut all = inserts(p, track);
+    if db > 0.0 && track.eq_ignore_ascii_case("bass") {
+        let loud: BTreeSet<usize> = tracks(p, track).into_iter().map(|t| t.1).collect();
+        all.retain(|i| loud.contains(i));
     }
     all
 }
@@ -328,7 +342,7 @@ pub fn apply(p: &mut Project, a: &Value, own: &[Preset]) -> Result<Value, String
         }
     }
     for (track, db) in &r.levels {
-        for i in inserts(p, track) {
+        for i in moved(p, track, *db) {
             let named = |o: &String| inserts(p, o).contains(&i);
             if only.as_ref().is_some_and(|o| !o.iter().any(named)) {
                 continue;
@@ -458,6 +472,9 @@ fn recipe(r: &Recipe) -> String {
     if !r.levels.is_empty() {
         let all: Vec<_> = r.levels.iter().map(|(k, v)| format!("{k} {v:+} dB")).collect();
         s += &format!("- levels: {}\n", all.join(", "));
+    }
+    if let Some(l) = r.loudness {
+        s += &format!("- finished loudness: {l} LUFS\n");
     }
     if !r.then.is_empty() {
         s += &format!("- by hand: {}\n", r.then);
@@ -727,7 +744,7 @@ mod tests {
     fn listed_presets_exist() {
         for r in BOOK.words.iter().chain(BOOK.genres.iter().flat_map(|g| &g.kinds)) {
             for n in r.start.get("sounds").and_then(Value::as_object).into_iter().flat_map(|m| m.values()) {
-                assert!(presets::find(n.as_str().unwrap(), &[]).is_some(), "{}: {n}", r.name);
+                assert!(crate::presets::find(n.as_str().unwrap(), &[]).is_some(), "{}: {n}", r.name);
             }
         }
     }

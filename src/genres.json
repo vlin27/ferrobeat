@@ -2012,6 +2012,7 @@
      "means": "Loud, fast, many drums",
      "start": {"bpm": 104, "energy": 0.9, "brightness": 0.6, "scale": "major"},
      "drums": {"Kick": "x---X---x---X---", "Shaker": "XxxXXxxXXxxXXxxX"},
+     "loudness": -11,
      "levels": {"Kick": 6, "Shaker": 5},
      "then": "Here the tempo is the normal count. Add Conga and Tambourine channels with write_notes."
     },
@@ -2068,6 +2069,7 @@
      "start": {"bpm": 104, "energy": 0.7, "brightness": 0.55, "swing": 0.15, "sounds": {"bass": "Slap bass", "chords": "Suitcase piano", "lead": "Tenor sax"}},
      "drums": {"Ride": "x-x-x-x-x-x-x-x-", "Pedal hat": "", "Kick": "X--x--X---X--x--", "Snare": "----X--o-o--X---"},
      "rows": {"bass": ["1--1--5-8-1-7-5-"]},
+     "loudness": -12,
      "levels": {"Kick": 10, "Snare": 9, "Ride": -4},
      "then": "Here the tempo is the normal count."
     }
@@ -2155,6 +2157,7 @@
      "start": {"bpm": 108, "energy": 0.5, "brightness": 0.45, "without": ["strings"]},
      "drums": {"Snare": "ooooXoooooooXooo", "Hat": "", "Shaker": "", "Rim": ""},
      "rows": {"bass": ["1===----5===----"]},
+     "loudness": -14,
      "turn": [{"track": "reverb", "fx": {"size": 0.35}, "why": "Small and dry"}],
      "levels": {"Snare": -2}
     },
@@ -2169,6 +2172,7 @@
       "sounds": {"chords": "Nylon guitar", "pluck": "Steel guitar", "lead": "Fiddle"},
       "without": ["drums"]
      },
+     "loudness": -15,
      "levels": {"pluck": 3, "chords": -2},
      "then": "Let the picked part carry the chords and enter with the tune only in the second verse."
     },
@@ -2220,6 +2224,7 @@
       "sounds": {"chords": "Epic brass", "pad": "Epic choir", "strings": "Marcato strings"}
      },
      "drums": {"Taiko": "X--X--X-X--XX-X-", "Bass drum": "X-------X-------"},
+     "loudness": -10,
      "turn": [{"track": "reverb", "fx": {"size": 0.92}, "why": "A large hall"}, {"track": "Taiko", "fx": {"low": 3}, "why": "Weight"}],
      "levels": {"Taiko": 4, "chords": 2, "strings": 2},
      "then": "Put Big impact on the first beat of each climax and leave half a bar of silence before it."
@@ -2229,6 +2234,7 @@
      "also": ["cinematic score", "emotional score", "movie", "drama"],
      "means": "Quiet, emotional, grows slowly",
      "start": {"bpm": 68, "energy": 0.35, "brightness": 0.4, "sounds": {"chords": "Soft piano", "pad": "Slow strings", "lead": "Cello"}},
+     "loudness": -18,
      "turn": [{"track": "chords", "fx": {"high": -3}, "why": "Close felt piano"}],
      "levels": {"chords": 2},
      "then": "Automate the volume of the strings over 16 bars, from almost nothing."
@@ -2245,6 +2251,7 @@
       "sounds": {"bass": "Cello", "chords": "String quartet", "pad": "Violas", "lead": "Violin", "pluck": "Harpsichord"},
       "without": ["drums"]
      },
+     "loudness": -19,
      "turn": [{"track": "reverb", "fx": {"size": 0.6}, "why": "A wooden hall"}],
      "then": "Write the inner voices by hand, so each instrument has a tune of its own."
     },
@@ -2267,6 +2274,7 @@
       "sounds": {"pad": "Tremolo strings", "strings": "Bowed glass", "lead": "Whispering choir", "pluck": "Music box"},
       "without": ["chords"]
      },
+     "loudness": -20,
      "turn": [{"track": "strings", "fx": {"reverb_on": true, "reverb_mix": 0.5}, "why": "Far away"}],
      "levels": {"pad": -3},
      "then": "Add notes a half step apart in the high strings. Use Big impact twice in the song, after silence."

@@ -15,7 +15,7 @@ description: How to turn any request for music into a finished song in Ferrobeat
 6. **Check it** as the skill `mix-and-check` describes: `listen`, fix what it warns about, `listen` again.
 7. **Tell the person** in two or three lines what you made and which choices you made for them, and ask what to change. Explain any music term in plain words. Play it with `transport` if they want to hear it.
 
-When they answer with a change, read the skill `change-a-song`. Do not start over for a small wish.
+When they answer with a change, follow the skill `change-a-song`: one question at a time and only if something is missing, one change, and a note of what they said, what you changed and how they liked it. Do not start over for a small wish.
 
 ## If the genre is not there
 

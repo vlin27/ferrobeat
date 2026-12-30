@@ -1297,8 +1297,10 @@ pub fn start(p: &mut Project, a: &Value, own: &[Preset]) -> Result<Value, String
             .map(|(i, c)| json!({"channel": i, "name": c.name, "insert": c.insert}))
             .collect();
     Ok(json!({
-        "done": format!("Started a {} song in {key_name} at {bpm} BPM", style.name),
-        "style": style.name, "energy": energy, "seed": seed, "bpm": bpm, "swing": swing, "key": key_name,
+        "done": format!("Started a song: {}, {key_name}, {bpm} BPM", style.name),
+        // Full force is a little louder than calm, unless the song type names its own loudness.
+        "loudness": recipes.iter().find_map(|r| r.loudness).unwrap_or(style.loudness + (energy - 0.5) * 2.0),
+        "style": style.name, "seed": seed, "bpm": bpm, "swing": swing, "key": key_name,
         "chords": written, "bars_per_chord": m.chord / 16, "round_of_chords_bars": cycle,
         "sounds": chosen, "channels": channels, "form": form_name, "sections": sections, "bars": at,
         "minutes": (at as f64 * 4.0 / bpm * 100.0).round() / 100.0,
