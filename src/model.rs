@@ -403,7 +403,22 @@ pub struct Project {
     pub sections: Vec<crate::sections::Section>,
 }
 
-pub const PALETTE: [[u8; 3]; 8] = [
+pub const PALETTE: [[u8; 3]; 12] = [
+    [201, 105, 92],
+    [78, 156, 163],
+    [205, 177, 78],
+    [108, 143, 203],
+    [185, 117, 149],
+    [168, 156, 124],
+    [184, 80, 90],
+    [142, 128, 194],
+    [134, 183, 208],
+    [156, 114, 86],
+    [141, 149, 158],
+    [165, 165, 87],
+];
+/// The colors that channels were given before the redesign, in the order of their replacements.
+const OLD_PALETTE: [[u8; 3]; 8] = [
     [240, 138, 75],
     [94, 184, 172],
     [231, 196, 84],
@@ -563,6 +578,11 @@ impl Project {
     /// Makes a project loaded from disk safe to play: every index in range, every number finite.
     pub fn sanitize(&mut self) {
         use crate::sounds::tame as fix;
+        for c in &mut self.channels {
+            if let Some(i) = OLD_PALETTE.iter().position(|o| *o == c.color) {
+                c.color = PALETTE[i];
+            }
+        }
         fix(&mut self.bpm, 20.0, 400.0);
         fix(&mut self.swing, 0.0, 1.0);
         let base = Project::empty().inserts;

@@ -30,10 +30,7 @@ impl App {
     fn strip(&mut self, ui: &mut Ui, i: usize) {
         let ins = &mut self.project.inserts[i];
         let selected = self.insert == i;
-        let frame = Frame::new()
-            .fill(if selected { Color32::from_rgb(58, 64, 75) } else { BG })
-            .corner_radius(4.0)
-            .inner_margin(5.0);
+        let frame = Frame::new().fill(if selected { HOVER } else { BG }).corner_radius(4.0).inner_margin(5.0);
         let r = frame.show(ui, |ui| {
             ui.allocate_ui_with_layout(vec2(58.0, 190.0), Layout::top_down(Align::Center), |ui| {
                 ui.set_width(58.0);
@@ -69,12 +66,12 @@ impl App {
                     ins.volume = 0.8;
                 }
                 let x = rect.left() + 13.0;
-                p.vline(x, track.y_range(), Stroke::new(3.0, Color32::from_rgb(18, 20, 23)));
+                p.vline(x, track.y_range(), Stroke::new(3.0, EDGE));
                 let unity = track.bottom() - track.height() * 0.8;
                 p.hline(x - 9.0..=x + 9.0, unity, Stroke::new(1.0, LINE_BAR));
                 let y = track.bottom() - ins.volume / 1.25 * track.height();
                 let cap = Rect::from_center_size(pos2(x, y), vec2(22.0, 13.0));
-                p.rect_filled(cap, 2.0, Color32::from_rgb(120, 129, 143));
+                p.rect_filled(cap, 2.0, Color32::from_rgb(140, 136, 129));
                 p.hline(cap.x_range(), y, Stroke::new(1.5, if f.dragged() { ACCENT } else { Color32::WHITE }));
                 automate_menu(&f, || (Owner::Insert(i).target("volume"), None));
                 f.on_hover_text(format!("{}\nDouble-click to reset, right-click to automate", fader_db(ins.volume)));
@@ -143,12 +140,12 @@ impl App {
                 let (r, _) = ui.allocate_exact_size(vec2(text.size().x + 32.0, 24.0), Sense::hover());
                 let c = ui.interact(r, ui.scope_id().with(("slot", s.id)), Sense::click_and_drag());
                 let chosen = self.slot == s.id;
-                let fill = if chosen { Color32::from_rgb(72, 80, 94) } else { RAISED };
+                let fill = if chosen { HOVER } else { RAISED };
                 let edge = Stroke::new(1.0, if chosen { ACCENT } else { LINE_BAR });
                 let p = ui.painter();
                 p.rect(r, 12.0, fill, edge, StrokeKind::Inside);
                 let dot = r.left_center() + vec2(13.0, 0.0);
-                p.circle(dot, 4.5, if s.on { GREEN } else { BG }, Stroke::new(1.0, LINE_BAR));
+                p.circle(dot, 4.5, if s.on { ACCENT } else { BG }, Stroke::new(1.0, LINE_BAR));
                 p.galley(pos2(r.left() + 22.0, r.center().y - text.size().y / 2.0), text, TEXT);
                 if i + 1 < n {
                     p.hline(r.right()..=r.right() + 4.0, r.center().y, Stroke::new(1.0, LINE_BAR));
@@ -446,7 +443,7 @@ fn eq_curve(ui: &mut Ui, owner: Owner, f: &mut BandsFx) {
             RAISED
         };
         p.circle(c, 7.0, fill, Stroke::new(1.0, LINE_BAR));
-        let ink = if i == now || b.works() { Color32::BLACK } else { DIM };
+        let ink = if i == now || b.works() { INK } else { DIM };
         p.text(c, Align2::CENTER_CENTER, i + 1, FontId::proportional(10.0), ink);
     }
     g.on_hover_text("Drag a number to move its band. Scroll to make it wider or narrower, double-click to flatten it");

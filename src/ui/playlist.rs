@@ -475,11 +475,7 @@ impl App {
         let g = ui.painter_at(grid);
         for l in 0..LANES {
             let row = Rect::from_min_size(pos2(grid.left(), y_of(l)), vec2(grid.width(), LANE));
-            g.rect_filled(
-                row,
-                0.0,
-                if l % 2 == 0 { Color32::from_rgb(38, 43, 50) } else { Color32::from_rgb(34, 38, 44) },
-            );
+            g.rect_filled(row, 0.0, if l % 2 == 0 { BG } else { Color32::from_rgb(37, 35, 32) });
         }
         grid_lines(&g, grid, vx, zx, PPQ);
         let side = ui.painter_at(Rect::from_min_max(pos2(full.left(), grid.top()), grid.left_bottom()));
@@ -487,7 +483,7 @@ impl App {
             let row = Rect::from_min_size(pos2(full.left(), y_of(l)), vec2(NAMES - 2.0, LANE - 1.0));
             let mute = self.project.lane_mute(l);
             side.rect_filled(row, 2.0, PANEL);
-            side.circle_filled(row.left_bottom() + vec2(10.0, -10.0), 4.0, if mute { BG } else { GREEN });
+            side.circle_filled(row.left_bottom() + vec2(10.0, -10.0), 4.0, if mute { BG } else { ACCENT });
             let c = if mute { LINE_BAR } else { DIM };
             side.with_clip_rect(row.intersect(side.clip_rect())).text(
                 row.left_top() + vec2(5.0, 5.0),
@@ -528,7 +524,7 @@ impl App {
             let head = Rect::from_min_size(b.min, vec2(b.width(), 14.0));
             g.rect_filled(head, 3.0, color);
             let bp = g.with_clip_rect(b.intersect(grid));
-            bp.text(b.min + vec2(4.0, 1.0), Align2::LEFT_TOP, &pat.name, FontId::proportional(11.0), Color32::BLACK);
+            bp.text(b.min + vec2(4.0, 1.0), Align2::LEFT_TOP, &pat.name, FontId::proportional(11.0), INK);
             // Miniature of the notes, repeated the way the clip plays.
             let body = Rect::from_min_max(pos2(b.left(), b.top() + 16.0), b.max - vec2(0.0, 3.0));
             let all = || pat.notes.iter().enumerate().flat_map(|(ch, v)| v.iter().map(move |n| (ch, n)));
@@ -588,12 +584,12 @@ impl App {
             if !b.intersects(grid) {
                 continue;
             }
-            let color = Color32::from_rgb(122, 176, 214);
+            let color = Color32::from_rgb(141, 149, 158);
             g.rect_filled(b, 3.0, BG.lerp_to_gamma(color, 0.3));
             g.rect_filled(Rect::from_min_size(b.min, vec2(b.width(), 14.0)), 3.0, color);
             let seen = b.intersect(grid);
             let bp = g.with_clip_rect(seen);
-            bp.text(b.min + vec2(4.0, 1.0), Align2::LEFT_TOP, &c.name, FontId::proportional(11.0), Color32::BLACK);
+            bp.text(b.min + vec2(4.0, 1.0), Align2::LEFT_TOP, &c.name, FontId::proportional(11.0), INK);
             let mid = b.top() + 15.0 + (b.height() - 16.0) / 2.0;
             match self.samples.get(&c.path) {
                 Some(Ok(s)) => {
@@ -642,12 +638,12 @@ impl App {
             if !b.intersects(grid) {
                 continue;
             }
-            g.rect_filled(b, 3.0, BG.lerp_to_gamma(GREEN, 0.16));
+            g.rect_filled(b, 3.0, BG.lerp_to_gamma(CURVE, 0.16));
             let name = self.project.target_name(&c.target);
             let bp = g.with_clip_rect(b.intersect(grid));
-            bp.text(b.min + vec2(4.0, 1.0), Align2::LEFT_TOP, name, FontId::proportional(11.0), GREEN);
-            curve::draw(&bp, Rect::from_min_max(b.min + vec2(0.0, 16.0), b.max - vec2(0.0, 3.0)), c, GREEN);
-            let edge = if i == self.curve.shown { TEXT } else { GREEN.gamma_multiply(0.5) };
+            bp.text(b.min + vec2(4.0, 1.0), Align2::LEFT_TOP, name, FontId::proportional(11.0), CURVE);
+            curve::draw(&bp, Rect::from_min_max(b.min + vec2(0.0, 16.0), b.max - vec2(0.0, 3.0)), c, CURVE);
+            let edge = if i == self.curve.shown { TEXT } else { CURVE.gamma_multiply(0.5) };
             g.rect_stroke(b, 3.0, Stroke::new(1.0, edge), StrokeKind::Inside);
         }
         for i in self.playlist.selection.clone() {

@@ -112,7 +112,7 @@ impl App {
 
     fn rack_row(&mut self, ui: &mut Ui, i: usize, act: &mut Option<Act>) {
         let c = &mut self.project.channels[i];
-        if led(ui, !c.mute, GREEN, "On or muted. Right-click for solo").clicked() {
+        if led(ui, !c.mute, ACCENT, "On or muted. Right-click for solo").clicked() {
             c.mute = !c.mute;
         }
         let (lr, lresp) = ui.allocate_exact_size(vec2(14.0, 20.0), Sense::click());
@@ -134,7 +134,7 @@ impl App {
                 .fmt(fader_db),
         );
         let selected = self.channel == i;
-        let b = Button::new(RichText::new(&c.name).color(if selected { Color32::BLACK } else { TEXT }))
+        let b = Button::new(RichText::new(&c.name).color(if selected { INK } else { TEXT }))
             .truncate()
             .fill(if selected { col(c.color) } else { RAISED })
             .stroke(Stroke::new(1.0, col(c.color)));
@@ -195,8 +195,7 @@ impl App {
                 if !ui.is_rect_visible(q) {
                     continue;
                 }
-                let base =
-                    if (s / 4) % 2 == 0 { Color32::from_rgb(80, 88, 101) } else { Color32::from_rgb(61, 67, 77) };
+                let base = if (s / 4) % 2 == 0 { Color32::from_rgb(86, 83, 78) } else { Color32::from_rgb(64, 61, 57) };
                 let on = notes.iter().find(|n| n.start == s * STEP);
                 let fill = on.map_or(base, |n| base.lerp_to_gamma(color, 0.45 + 0.55 * n.vel));
                 p.rect_filled(q, 3.0, fill);

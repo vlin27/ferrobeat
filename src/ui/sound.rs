@@ -107,7 +107,7 @@ fn wet_knob(ui: &mut Ui, insert: &mut Insert, k: FxKind, name: &str) {
 }
 
 fn row(ui: &mut Ui, on: bool, text: &str) -> Response {
-    let t = RichText::new(text).color(if on { Color32::BLACK } else { TEXT });
+    let t = RichText::new(text).color(if on { INK } else { TEXT });
     let b = Button::new(t).fill(if on { ACCENT } else { Color32::TRANSPARENT }).stroke(Stroke::NONE).truncate();
     ui.add(b)
 }

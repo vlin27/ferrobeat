@@ -19,6 +19,7 @@ mod record;
 mod sections;
 mod sounds;
 mod stretch;
+mod styles;
 mod tools;
 mod ui;
 

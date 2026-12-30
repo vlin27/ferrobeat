@@ -500,7 +500,7 @@ impl App {
         for k in keys.clone() {
             let row = Rect::from_min_size(pos2(grid.left(), y_of(k)), vec2(grid.width(), ROW));
             let dark = scale.map_or(black(k), |(root, s)| !notes::in_scale(k as u8, root, s));
-            let mut c = if dark { Color32::from_rgb(33, 37, 43) } else { Color32::from_rgb(41, 46, 53) };
+            let mut c = if dark { Color32::from_rgb(28, 26, 23) } else { Color32::from_rgb(36, 34, 31) };
             if scale.is_some_and(|s| s.0 as i32 == k % 12) {
                 c = c.lerp_to_gamma(ACCENT, 0.16);
             }
@@ -515,7 +515,7 @@ impl App {
         let end = x_of(self.project.patterns[self.pattern].len() as f32);
         g.rect_filled(Rect::from_min_max(pos2(end, grid.top()), grid.max), 0.0, Color32::from_black_alpha(110));
         let vp = ui.painter_at(vel);
-        vp.rect_filled(vel, 0.0, Color32::from_rgb(33, 37, 43));
+        vp.rect_filled(vel, 0.0, BG);
         if self.piano.bars != Bars::Velocity {
             vp.hline(vel.x_range(), vel.bottom() - (vel.height() - 6.0) / 2.0, Stroke::new(1.0, LINE_BAR));
         }
@@ -605,9 +605,9 @@ impl App {
                 if lit {
                     ACCENT
                 } else if black(k) {
-                    Color32::from_rgb(20, 22, 26)
+                    EDGE
                 } else {
-                    Color32::from_rgb(205, 209, 215)
+                    ACCENT
                 },
             );
             if k % 12 == 0 {
@@ -651,7 +651,7 @@ pub fn grid_lines(p: &Painter, r: Rect, vx: f32, zx: f32, snap: u32) {
         .filter(|u| *u >= snap)
         .find(|u| *u as f32 * zx > 5.0)
         .unwrap_or(BAR * 8);
-    for (u, c) in [(unit, LINE), (PPQ, Color32::from_rgb(60, 66, 76)), (BAR, LINE_BAR)] {
+    for (u, c) in [(unit, LINE), (PPQ, LINE_BEAT), (BAR, LINE_BAR)] {
         if u < unit {
             continue;
         }
