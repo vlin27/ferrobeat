@@ -9,6 +9,7 @@ mod easy;
 mod distortion;
 mod echoroom;
 mod eqfilter;
+mod loudness;
 mod heads;
 mod icons;
 mod large;
