@@ -118,6 +118,8 @@ pub struct Settings {
     pub output: String,
     pub input: String,
     pub buffer: Option<u32>,
+    /// Sounds the person saved.
+    pub presets: Vec<crate::presets::Preset>,
 }
 fn settings_file() -> Option<std::path::PathBuf> {
     let var = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(std::path::PathBuf::from);
@@ -141,13 +143,57 @@ impl Settings {
     }
 }
 
+/// Writes a sound file in the format its name asks for.
+pub fn write_audio(path: &Path, frames: &[[f32; 2]], rate: u32) -> Result<(), String> {
+    if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("flac")) {
+        write_flac(path, frames, rate)
+    } else {
+        write_wav(path, frames, rate)
+    }
+}
+
+fn write_flac(path: &Path, frames: &[[f32; 2]], rate: u32) -> Result<(), String> {
+    let whole = |s: f32| (s.clamp(-1.0, 1.0) * 8_388_607.0) as i32;
+    let frames: Vec<[i32; 2]> = frames.iter().map(|f| f.map(whole)).collect();
+    std::fs::write(path, crate::flac::encode(&frames, rate)).map_err(|e| format!("Could not export: {e}"))
+}
+
+/// Writes the song, and with `tracks` each mixer insert beside it, as "name - 3 Bass.wav".
+/// Returns how many files it wrote.
+pub fn write_song(
+    path: &Path,
+    r: &crate::engine::Rendered,
+    p: &Project,
+    rate: u32,
+    tracks: bool,
+) -> Result<usize, String> {
+    write_audio(path, &r.master, rate)?;
+    let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+    let ext = path.extension().unwrap_or_default().to_string_lossy();
+    let mut n = 1;
+    for (i, v) in r.taps.inserts.iter().enumerate().filter(|_| tracks) {
+        if v.iter().flatten().all(|s| s.abs() < 1e-6) {
+            continue;
+        }
+        let safe = |c: char| if c.is_alphanumeric() || " -_".contains(c) { c } else { '_' };
+        let name: String = p.inserts[i].name.chars().map(safe).collect();
+        let to = path.with_file_name(format!("{stem} - {i} {}.{ext}", name.trim()));
+        if to.exists() {
+            return Err(format!("{} exists already, so not every track was written.", to.display()));
+        }
+        write_audio(&to, v, rate)?;
+        n += 1;
+    }
+    Ok(n)
+}
+
 pub fn write_wav(path: &Path, frames: &[[f32; 2]], rate: u32) -> Result<(), String> {
     let spec =
         hound::WavSpec { channels: 2, sample_rate: rate, bits_per_sample: 24, sample_format: hound::SampleFormat::Int };
     let run = || -> hound::Result<()> {
         let mut w = hound::WavWriter::create(path, spec)?;
         for s in frames.iter().flatten() {
-            w.write_sample((s * 8_388_607.0) as i32)?;
+            w.write_sample((s.clamp(-1.0, 1.0) * 8_388_607.0) as i32)?;
         }
         w.finalize()
     };
@@ -178,5 +224,18 @@ mod tests {
         assert_eq!(s.rate, 48000.0);
         assert!((s.frames[0][0] - 0.5).abs() < 1e-5 && (s.frames[1][1] + 1.0).abs() < 1e-5);
         std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn flac_comes_back_as_it_was() {
+        let x: Vec<[f32; 2]> =
+            (0..30_000).map(|i| [(i as f32 * 0.05).sin() * 0.5, (i as f32 * 0.31).sin() * 0.9]).collect();
+        let dir = std::env::temp_dir();
+        let p = dir.join(format!("fb-{}.flac", std::process::id()));
+        write_audio(&p, &x, 48000).unwrap();
+        let s = load_audio(&p).unwrap();
+        std::fs::remove_file(&p).unwrap();
+        assert_eq!((s.rate, s.frames.len()), (48000.0, x.len()));
+        assert!(s.frames.iter().zip(&x).all(|(a, b)| (a[0] - b[0]).abs() < 1e-6 && (a[1] - b[1]).abs() < 1e-6));
     }
 }

@@ -10,19 +10,37 @@ use std::collections::BTreeMap;
 const DRUMS: u8 = 9; // channel 10, counting from 1
 
 fn drum_of(key: u8) -> DrumKind {
+    use DrumKind::*;
     match key {
-        35 | 36 | 41 | 43 | 45 | 47 | 48 | 50 => DrumKind::Kick,
-        37 | 38 | 40 => DrumKind::Snare,
-        39 => DrumKind::Clap,
-        _ => DrumKind::Hat,
+        35 | 36 => Kick,
+        38 | 40 => Snare,
+        37 => Rim,
+        39 => Clap,
+        41 | 43 | 45 | 47 | 48 | 50 => Tom,
+        46 => OpenHat,
+        49 | 52 | 55 | 57 => Crash,
+        51 | 53 | 59 => Ride,
+        56 => Cowbell,
+        60..=66 => Conga,
+        54 | 69 | 70 | 82 => Shaker,
+        _ => Hat,
     }
 }
 fn drum_key(k: DrumKind) -> u8 {
+    use DrumKind::*;
     match k {
-        DrumKind::Kick => 36,
-        DrumKind::Snare => 38,
-        DrumKind::Clap => 39,
-        DrumKind::Hat => 42,
+        Kick => 36,
+        Snare => 38,
+        Clap | Snap => 39,
+        Hat | Vinyl => 42,
+        OpenHat => 46,
+        Ride => 51,
+        Crash => 49,
+        Tom => 47,
+        Conga => 63,
+        Rim => 37,
+        Cowbell => 56,
+        Shaker => 70,
     }
 }
 
@@ -73,8 +91,8 @@ pub fn import(p: &mut Project, bytes: &[u8]) -> Result<usize, String> {
                         let start = scale(from);
                         let vel = vel as f32 / 127.0;
                         part.2.push(match kind {
-                            Some(_) => Note { start, len: STEP, key: STEP_KEY, vel },
-                            None => Note { start, len: scale(now).saturating_sub(start).max(1), key, vel },
+                            Some(_) => Note::new(start, STEP, STEP_KEY, vel),
+                            None => Note::new(start, scale(now).saturating_sub(start).max(1), key, vel),
                         });
                     }
                 }
@@ -96,7 +114,7 @@ pub fn import(p: &mut Project, bytes: &[u8]) -> Result<usize, String> {
     tempos.dedup_by_key(|t| t.1);
     let climb = (tempos.len() > 1).then(|| {
         let s = setting(p, &Target::Tempo);
-        let height = |v: f32| s.as_ref().map_or(0.0, |s| s.height(v));
+        let height = |v: f32| s.as_ref().map_or(0.0, |s| s.range.height(v));
         tempos.iter().map(|&(tick, v)| Point { tick, value: height(v), hold: true }).collect::<Vec<_>>()
     });
     const LONG: u32 = BAR * 16;
@@ -119,7 +137,7 @@ pub fn import(p: &mut Project, bytes: &[u8]) -> Result<usize, String> {
             pat.notes[*ch] = here.map(|n| Note { start: n.start - from, ..*n }).collect();
         }
         if pat.notes.iter().any(|n| !n.is_empty()) {
-            p.clips.push(Clip { pattern: at, lane, start: from, len: bars * BAR });
+            p.clips.push(Clip::new(at, lane, from, bars * BAR));
         } else {
             p.remove_pattern(at);
         }
@@ -170,7 +188,7 @@ pub fn export(p: &Project) -> Result<Vec<u8>, String> {
         };
         // Note-offs sort before note-ons at the same moment, so repeated notes stay separate.
         let mut list = vec![];
-        for e in song.song.0.iter().filter(|e| e.channel == ci) {
+        for e in song.song.0.iter().filter(|e| e.channel == ci && !e.slide) {
             let key = u7::new(drum.map_or(e.key, drum_key));
             let from = e.tick.round() as u32;
             let to = ((e.tick + e.len).round() as u32).max(from + 1);
@@ -240,9 +258,9 @@ mod tests {
     #[test]
     fn long_files_split_and_bad_ones_are_refused() {
         let mut p = Project::empty();
-        p.patterns[0].notes[0].push(Note { start: 0, len: STEP, key: STEP_KEY, vel: 0.8 });
+        p.patterns[0].notes[0].push(Note::new(0, STEP, STEP_KEY, 0.8));
         for bar in [0, 40] {
-            p.clips.push(Clip { pattern: 0, lane: 0, start: bar * BAR, len: BAR });
+            p.clips.push(Clip::new(0, 0, bar * BAR, BAR));
         }
         let file = export(&p).unwrap();
         let mut q = Project::empty();

@@ -54,7 +54,7 @@ enum Job {
     MidiIn(PathBuf),
     MidiOut(PathBuf),
     Relink(usize, PathBuf),
-    Export(PathBuf, bool),
+    Export(PathBuf, bool, bool),
     Exported(Result<PathBuf, String>),
     Stretched(u64, String, Arc<Sample>),
     Scanned(Vec<crate::plugins::Found>, Vec<String>),
@@ -83,6 +83,8 @@ pub struct App {
     settings_saved: files::Settings,
     /// A recording in progress, and the tick it starts at once playback runs.
     take: Option<(record::Take, Option<f64>)>,
+    /// The microphone, when it plays through the mixer.
+    monitor: Option<record::Monitor>,
     inputs: Vec<String>,
     devices: Vec<String>,
 
@@ -112,6 +114,9 @@ pub struct App {
     /// Unsaved work left by a crash.
     recovered: Option<Project>,
     rack_paint: Option<bool>,
+    preset_name: String,
+    /// The effect whose knobs show in the mixer.
+    fx_shown: FxKind,
     held: HashMap<Key, (usize, u8)>,
     rec_held: HashMap<(usize, u8), (f64, f32)>,
     levels: [[f32; 2]; INSERTS],
@@ -150,6 +155,7 @@ impl App {
             settings: files::Settings::load(),
             settings_saved: files::Settings::load(),
             take: None,
+            monitor: None,
             inputs: vec![],
             devices: vec![],
             channel: 4,
@@ -175,6 +181,8 @@ impl App {
             fx_panel: None,
             recovered: plugins::recovery_file().and_then(|p| files::load(&p).ok()),
             rack_paint: None,
+            preset_name: String::new(),
+            fx_shown: FxKind::Eq,
             held: HashMap::new(),
             rec_held: HashMap::new(),
             levels: [[0.0; 2]; INSERTS],
@@ -205,6 +213,7 @@ impl App {
 
     fn connect(&mut self) {
         self.playing = false;
+        let listening = self.monitor.take().is_some();
         self.audio = Err(String::new()); // closes the old device before opening the next
         let song = self.compile(false);
         self.audio = audio::open(&self.settings.output, self.settings.buffer, song, self.shared.clone());
@@ -214,6 +223,16 @@ impl App {
         self.send(Cmd::Metronome(self.metronome));
         if let Err(e) = &self.audio {
             self.status = (format!("No sound: {e}"), true);
+        } else if listening {
+            self.start_monitor();
+        }
+    }
+    /// Plays the microphone through the mixer.
+    fn start_monitor(&mut self) {
+        let Ok(a) = &self.audio else { return };
+        match record::Monitor::start(&self.settings.input, a.remote.mic.clone(), self.shared.clone()) {
+            Ok(m) => self.monitor = Some(m),
+            Err(e) => self.fail(e),
         }
     }
 
@@ -421,7 +440,7 @@ impl App {
                 let start = ((from / q).round() * q) as u32 % total;
                 let len = ((len / q).round() * q).max(q) as u32;
                 notes.retain(|n| !(n.start == start && n.key == r.key));
-                notes.push(Note { start, len, key: r.key, vel });
+                notes.push(Note::new(start, len, r.key, vel));
             }
         }
     }
@@ -452,8 +471,8 @@ impl App {
         }
         while let Some(c) = self.ai.as_ref().and_then(|a| a.calls.try_recv().ok()) {
             self.commit(); // the person's own work so far stays a separate undo step
-            if c.tool == "export_wav" {
-                if let Err(e) = self.ai_export(&c, ctx) {
+            if c.tool == "export" || c.tool == "listen" {
+                if let Err(e) = if c.tool == "export" { self.ai_export(&c) } else { self.ai_listen(&c) } {
                     let _ = c.reply.send(Err(e));
                 }
                 continue;
@@ -501,9 +520,11 @@ impl App {
                     Err("There is no audio device to play through.".into())
                 }
             }
+            "get_plugins" | "add_plugin" | "set_plugin" => self.ai_plugins(tool, a),
             _ => {
-                let mut r =
-                    tools::edit(&mut self.project, tool, a).unwrap_or_else(|| Err(format!("Unknown tool: {tool}")));
+                let own = self.settings.presets.clone();
+                let mut r = tools::edit(&mut self.project, tool, a, &own)
+                    .unwrap_or_else(|| Err(format!("Unknown tool: {tool}")));
                 if let (Ok(v), "get_song") = (&mut r, tool) {
                     v["playing"] = json!(self.playing);
                     v["pattern_on_screen"] = json!(self.pattern);
@@ -512,38 +533,108 @@ impl App {
             }
         }
     }
+    /// The song as it should sound for a request, without touching what is on screen.
+    fn compile_as(&mut self, pattern: Option<usize>, change: impl FnOnce(&mut Project)) -> Song {
+        let old = (self.project.clone(), self.pattern);
+        self.pattern = pattern.unwrap_or(self.pattern);
+        change(&mut self.project);
+        let song = self.compile(true);
+        (self.project, self.pattern) = old;
+        song
+    }
+    fn ai_listen(&mut self, c: &mcp::Call) -> Result<(), String> {
+        let a = &c.args;
+        let get = |k: &str, lo: f64| a.get(k).and_then(|v| v.as_f64()).unwrap_or(lo).max(0.0);
+        let pattern = a.get("pattern").map(|_| tools::index(a, "pattern", self.project.patterns.len())).transpose()?;
+        let only = a.get("channel").map(|_| tools::index(a, "channel", self.project.channels.len())).transpose()?;
+        let end = pattern.map_or(self.project.song_len(), |p| self.project.patterns[p].len()) as f64 / BAR as f64;
+        let from = if pattern.is_some() { 0.0 } else { get("bar", 0.0) };
+        if from >= end {
+            return Err(format!("The song ends at bar {end}."));
+        }
+        let bars = get("bars", if pattern.is_some() { end } else { end - from }).clamp(0.25, 64.0);
+        let to = if pattern.is_some() { from + bars } else { (from + bars).min(end) };
+        let song = self.compile_as(pattern, |p| {
+            if let Some(i) = only {
+                p.channels.iter_mut().for_each(|c| c.solo = false);
+                (p.channels[i].solo, p.channels[i].mute) = (true, false);
+                p.audio.clear();
+            }
+        });
+        let rate = self.export_rate();
+        let (p, reply, ctx) = (self.project.clone(), c.reply.clone(), self.ctx.clone());
+        self.say("AI: listening...");
+        std::thread::spawn(move || {
+            let tempo = if pattern.is_some() { auto::Tempo::flat(p.bpm) } else { auto::Tempo::new(&p) };
+            let start = tempo.secs(from * BAR as f64);
+            let marks: Vec<usize> = (0..=(to - from).ceil() as u32)
+                .map(|b| (from + b as f64).min(to) * BAR as f64)
+                .map(|t| ((tempo.secs(t) - start) * rate as f64) as usize)
+                .collect();
+            let part = Some((from * BAR as f64, to * BAR as f64));
+            let r = engine::render_part(song, pattern.is_none(), rate, part, true);
+            let _ = reply.send(Ok(crate::listen::report(&p, &r, rate, &marks, from as u32)));
+            ctx.request_repaint();
+        });
+        Ok(())
+    }
     /// Loaded plugins run at the sound card's rate, so an export with plugins has to match it.
     fn export_rate(&self) -> u32 {
         let plugins = self.project.plugins().next().is_some();
         self.audio.as_ref().ok().filter(|_| plugins).map_or(48000, |a| a.rate)
     }
-    fn ai_export(&mut self, c: &mcp::Call, ctx: &Context) -> Result<(), String> {
+    fn ai_export(&mut self, c: &mcp::Call) -> Result<(), String> {
         let path = PathBuf::from(tools::need::<String>(&c.args, "path")?);
-        if !path.is_absolute() || path.extension().is_none_or(|e| !e.eq_ignore_ascii_case("wav")) {
-            return Err("Give a full path that ends in .wav.".into());
+        let kind = path.extension().unwrap_or_default().to_string_lossy().to_lowercase();
+        if !path.is_absolute() || !["wav", "flac", "mid", files::EXT].contains(&kind.as_str()) {
+            return Err("Give a full path that ends in .wav, .flac, .mid or .fbeat.".into());
         }
         if path.exists() {
             return Err("That file exists already. Choose a new name.".into());
         }
-        let song = self.compile(true);
-        let (reply, tx, ctx) = (c.reply.clone(), self.tx.clone(), ctx.clone());
-        let rate = self.export_rate();
-        self.exporting = true;
-        self.say("AI: exporting...");
-        std::thread::spawn(move || {
-            let out = engine::render(song, true, rate);
-            let r = files::write_wav(&path, &out, rate).map(|_| path);
-            let _ = reply
-                .send(r.clone().map(|p| serde_json::json!({"exported": p, "seconds": out.len() as f64 / rate as f64})));
-            let _ = tx.send(Job::Exported(r));
-            ctx.request_repaint();
-        });
+        let tracks = c.args.get("tracks").and_then(|v| v.as_bool()).unwrap_or(false);
+        let done = serde_json::json!({"exported": path});
+        if kind == "mid" {
+            let b = midi::export(&self.project)?;
+            std::fs::write(&path, b).map_err(|e| format!("Could not export: {e}"))?;
+            let _ = c.reply.send(Ok(done));
+            return Ok(());
+        }
+        if kind == files::EXT {
+            self.pull_states();
+            files::save(&self.project, &path)?;
+            let _ = c.reply.send(Ok(done));
+            return Ok(());
+        }
+        self.start_export(path, true, tracks, Some(c.reply.clone()));
         Ok(())
     }
+    fn start_export(&mut self, path: PathBuf, song_mode: bool, tracks: bool, reply: Option<Sender<mcp::Reply>>) {
+        let song = self.compile(true);
+        let rate = self.export_rate();
+        self.exporting = true;
+        self.say("Exporting...");
+        let (p, tx, ctx) = (self.project.clone(), self.tx.clone(), self.ctx.clone());
+        std::thread::spawn(move || {
+            let out = engine::render_part(song, song_mode, rate, None, tracks);
+            let r = files::write_song(&path, &out, &p, rate, tracks);
+            if let Some(reply) = reply {
+                let secs = out.master.len() as f64 / rate as f64;
+                let _ = reply.send(r.clone().map(
+                    |n| serde_json::json!({"exported": path, "files": n, "seconds": (secs * 10.0).round() / 10.0}),
+                ));
+            }
+            let _ = tx.send(Job::Exported(r.map(|_| path)));
+            ctx.request_repaint();
+        });
+    }
     fn undo(&mut self, back: bool) {
-        let (from, to) = if back { (&mut self.undo, &mut self.redo) } else { (&mut self.redo, &mut self.undo) };
+        let from = if back { &mut self.undo } else { &mut self.redo };
         if let Some(p) = from.pop() {
-            to.push(std::mem::replace(&mut self.project, p));
+            let before = std::mem::replace(&mut self.project, p);
+            self.restore_plugins(&before);
+            let to = if back { &mut self.redo } else { &mut self.undo };
+            to.push(before);
             self.base = self.project.clone();
             self.piano.selection.clear();
             self.clamp();
@@ -654,10 +745,10 @@ impl App {
             }
         });
     }
-    fn export_dialog(&self, ctx: &Context, song: bool) {
+    fn export_dialog(&self, ctx: &Context, ext: &'static str, song: bool, tracks: bool) {
         self.dialog(ctx, move |d| {
-            let p = d.add_filter("WAV audio", &["wav"]).set_file_name("song.wav").save_file()?;
-            Some(Job::Export(with_ext(p, "wav"), song))
+            let p = d.add_filter(ext.to_uppercase(), &[ext]).set_file_name(format!("song.{ext}")).save_file()?;
+            Some(Job::Export(with_ext(p, ext), song, tracks))
         });
     }
     fn import_midi(&mut self, p: &Path) {
@@ -682,7 +773,7 @@ impl App {
                     let path = p.to_string_lossy().into_owned();
                     self.samples.insert(path.clone(), Ok(Arc::new(s)));
                     let name = p.file_stem().unwrap_or_default().to_string_lossy().into_owned();
-                    let s = Sampler { path, root: 60, one_shot: true, attack: 0.0, release: 0.05 };
+                    let s = Sampler { path, ..Sampler::default() };
                     self.channel = self.project.add_channel(&name, Instrument::Sampler(s));
                     self.say(format!("Added {name}."));
                 }
@@ -723,18 +814,7 @@ impl App {
                     }
                     Err(e) => self.fail(e),
                 },
-                Job::Export(p, song_mode) => {
-                    let song = self.compile(true);
-                    let rate = self.export_rate();
-                    self.exporting = true;
-                    self.say("Exporting...");
-                    let (tx, ctx) = (self.tx.clone(), ctx.clone());
-                    std::thread::spawn(move || {
-                        let out = engine::render(song, song_mode, rate);
-                        let _ = tx.send(Job::Exported(files::write_wav(&p, &out, rate).map(|_| p)));
-                        ctx.request_repaint();
-                    });
-                }
+                Job::Export(p, song_mode, tracks) => self.start_export(p, song_mode, tracks, None),
                 Job::Scanned(found, bad) => {
                     self.plug.scanning = false;
                     self.plug.found = found;
@@ -877,7 +957,14 @@ impl App {
                 }
                 ui.add_enabled_ui(!self.exporting, |ui| {
                     if ui.button("Export song to WAV...").clicked() {
-                        self.export_dialog(&ctx, true);
+                        self.export_dialog(&ctx, "wav", true, false);
+                    }
+                    if ui.button("Export song to FLAC...").clicked() {
+                        self.export_dialog(&ctx, "flac", true, false);
+                    }
+                    let r = ui.button("Export song and every track to WAV...");
+                    if r.on_hover_text("One more file for each mixer insert, to finish the mix elsewhere").clicked() {
+                        self.export_dialog(&ctx, "wav", true, true);
                     }
                     if ui.button("Export notes to MIDI...").clicked() {
                         self.dialog(&ctx, |d| {
@@ -886,7 +973,7 @@ impl App {
                         });
                     }
                     if ui.button("Export pattern to WAV...").clicked() {
-                        self.export_dialog(&ctx, false);
+                        self.export_dialog(&ctx, "wav", false, false);
                     }
                 });
                 ui.separator();
@@ -964,6 +1051,18 @@ impl App {
             let mut mic = self.take.is_some();
             if toggle(ui, &mut mic, "Mic", RED, "Record a microphone or instrument onto the playlist").clicked() {
                 if mic { self.begin_take() } else { self.set_playing(false) }
+            }
+            let mut on = self.monitor.is_some();
+            let tip = "Hear the microphone through the selected mixer insert and its effects. Use headphones, or it will howl.";
+            if toggle(ui, &mut on, "Listen", ACCENT, tip).clicked() {
+                self.monitor = None;
+                if on {
+                    self.start_monitor();
+                    let to = self.project.inserts[self.insert].name.clone();
+                    if self.monitor.is_some() {
+                        self.say(format!("The microphone plays through {to}. Select another insert to move it."));
+                    }
+                }
             }
             if toggle(ui, &mut self.metronome, "Click", ACCENT, "Metronome").clicked() {
                 self.send(Cmd::Metronome(self.metronome));
@@ -1113,12 +1212,16 @@ impl App {
                 ui.end_row();
                 ui.label("Input");
                 let name = |s: &str| if s.is_empty() { "System default".to_string() } else { s.to_string() };
+                let old = self.settings.input.clone();
                 ComboBox::from_id_salt("in").width(280.0).selected_text(name(&self.settings.input)).show_ui(ui, |ui| {
                     ui.selectable_value(&mut self.settings.input, String::new(), "System default");
                     for d in &self.inputs {
                         ui.selectable_value(&mut self.settings.input, d.clone(), d);
                     }
                 });
+                if self.settings.input != old && self.monitor.take().is_some() {
+                    self.start_monitor();
+                }
                 ui.end_row();
                 ui.label("Buffer");
                 let name = |b: Option<u32>| b.map_or("Automatic".into(), |b| format!("{b} samples"));
@@ -1191,8 +1294,12 @@ impl App {
                     ("Left click", "Add a step, note or clip; drag to move it"),
                     ("Drag right edge", "Change length"),
                     ("Right click", "Delete"),
-                    ("Ctrl + drag", "Select notes"),
-                    ("Ctrl + A / C / V, Delete", "Select all, copy, paste, delete notes"),
+                    ("Ctrl + drag", "Select notes or clips"),
+                    ("Ctrl + A / C / X / V, Delete", "Select all, copy, cut, paste, delete notes or clips"),
+                    ("Ctrl + B", "Repeat the selected clips after themselves"),
+                    ("Shift + click a clip", "Cut it in two"),
+                    ("Shift or Ctrl + Up / Down", "Move notes by a semitone or an octave"),
+                    ("Ctrl + Q, Ctrl + L", "Quantize notes, join each to the next"),
                     ("Alt while dragging", "Ignore the grid"),
                     ("Wheel, Shift + wheel", "Scroll"),
                     ("Ctrl + wheel", "Zoom"),
@@ -1233,6 +1340,11 @@ impl eframe::App for App {
         self.jobs(ctx);
         self.take_recording();
         self.watch_take();
+        self.shared.mic_insert.store(self.insert, Relaxed);
+        if self.monitor.as_ref().is_some_and(|m| m.gone.load(Relaxed)) {
+            self.monitor = None;
+            self.fail("The microphone went away.");
+        }
         if self.settings != self.settings_saved {
             self.settings_saved = self.settings.clone();
             if let Err(e) = self.settings.save() {

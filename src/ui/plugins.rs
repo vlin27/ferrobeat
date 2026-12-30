@@ -160,19 +160,160 @@ impl App {
         }
     }
 
-    // ---- finding ----
+    // ---- for an AI assistant ----
 
-    pub fn open_picker(&mut self, pick: Pick, ctx: &Context) {
-        self.plug.pick = Some(pick);
-        self.plug.search.clear();
+    pub fn ai_plugins(&mut self, tool: &str, a: &serde_json::Value) -> mcp::Reply {
+        use serde_json::json;
+        let id = || -> Result<u64, String> {
+            tools::need::<String>(a, "id")?.parse().map_err(|_| "That is not a plugin's id.".to_string())
+        };
+        let named = |i: u64| self.project.plugins().any(|p| p.id == i);
+        match tool {
+            "get_plugins" if a.get("id").is_some() => {
+                let id = id()?;
+                let Some(Ok(l)) = self.plug.live.get(&id) else { return Err("That plugin is not loaded.".into()) };
+                let find = a.get("find").and_then(|f| f.as_str()).unwrap_or("").to_lowercase();
+                let list: Vec<_> = (l.params.iter())
+                    .filter(|p| p.name.to_lowercase().contains(&find))
+                    .take(150)
+                    .map(|p| {
+                        let v = l.param(p.id);
+                        json!([
+                            p.name,
+                            (v * 1e4).round() / 1e4,
+                            format!("{} {}", tidy(&l.param_text(p.id, v)), p.unit).trim()
+                        ])
+                    })
+                    .collect();
+                Ok(
+                    json!({"name": l.name, "settings": list, "of": l.params.len(), "columns": ["name", "value 0 to 1", "shown as"]}),
+                )
+            }
+            "get_plugins" => {
+                self.find_plugins();
+                if self.plug.scanning {
+                    return Err("Still looking for plugins. Ask again in a few seconds.".into());
+                }
+                let names = |i: bool| -> Vec<_> {
+                    self.plug
+                        .found
+                        .iter()
+                        .filter(|f| f.instrument == i)
+                        .map(|f| format!("{} ({})", f.name, f.vendor))
+                        .collect()
+                };
+                Ok(json!({"instruments": names(true), "effects": names(false)}))
+            }
+            "add_plugin" => {
+                self.find_plugins();
+                let name: String = tools::need(a, "plugin")?;
+                let insert = a.get("insert").map(|_| tools::index(a, "insert", INSERTS)).transpose()?;
+                let same = |f: &&Found| {
+                    f.instrument == insert.is_none()
+                        && (f.name.eq_ignore_ascii_case(&name) || format!("{} ({})", f.name, f.vendor) == name)
+                };
+                let Some(f) = self.plug.found.iter().find(same).cloned() else {
+                    let what = if insert.is_some() { "effect" } else { "instrument" };
+                    return Err(format!("There is no {what} plugin called '{name}'. get_plugins lists them."));
+                };
+                let r = f.make();
+                let id = r.id;
+                let channel = match insert {
+                    Some(i) => {
+                        self.project.inserts[i].plugins.push(PluginSlot { plugin: r, on: true });
+                        None
+                    }
+                    None if self.project.channels.len() >= MAX_CHANNELS => {
+                        return Err(format!("The limit is {MAX_CHANNELS} channels."));
+                    }
+                    None => Some(self.project.add_channel(&f.name, Instrument::Plugin(r))),
+                };
+                let ctx = self.ctx.clone();
+                self.plugin_upkeep(&ctx);
+                if let Some(Err(e)) = self.plug.live.get(&id) {
+                    let e = e.clone();
+                    self.project = self.base.clone();
+                    return Err(e);
+                }
+                Ok(json!({"done": format!("Added {}", f.name), "id": id.to_string(), "channel": channel}))
+            }
+            _ => {
+                let id = id()?;
+                if !named(id) {
+                    return Err("That plugin is not in the song. get_song shows their ids.".into());
+                }
+                self.pull_states(); // so that undo has something exact to go back to
+                if a.get("remove").and_then(|v| v.as_bool()) == Some(true) {
+                    self.project.inserts.iter_mut().for_each(|i| i.plugins.retain(|s| s.plugin.id != id));
+                    return Ok(json!({"done": "Removed the plugin"}));
+                }
+                if let Some(on) = a.get("on").and_then(|v| v.as_bool()) {
+                    let slots = self.project.inserts.iter_mut().flat_map(|i| &mut i.plugins);
+                    slots.filter(|s| s.plugin.id == id).for_each(|s| s.on = on);
+                }
+                let Some(Ok(l)) = self.plug.live.get(&id) else { return Err("That plugin is not loaded.".into()) };
+                let mut moves = vec![];
+                for (k, v) in a.get("settings").and_then(|s| s.as_object()).into_iter().flatten() {
+                    let p = l.params.iter().find(|p| p.name.eq_ignore_ascii_case(k));
+                    let p = p.ok_or_else(|| format!("{} has no setting '{k}'.", l.name))?;
+                    let v = v.as_f64().filter(|v| (0.0..=1.0).contains(v));
+                    moves.push((p.id, v.ok_or_else(|| format!("'{k}' must be from 0 to 1"))?));
+                }
+                moves.iter().for_each(|(p, v)| l.set_param(*p, *v));
+                if !moves.is_empty() {
+                    // The plugin takes them in with its next block of sound, so its state follows shortly.
+                    let old = l.state();
+                    let mut state = None;
+                    for _ in 0..10 {
+                        std::thread::sleep(std::time::Duration::from_millis(10));
+                        state = l.state();
+                        if state != old {
+                            break;
+                        }
+                    }
+                    if state == old {
+                        l.settle();
+                        state = l.state();
+                    }
+                    for p in self.project.plugins_mut().filter(|p| p.id == id) {
+                        p.state = state.clone().unwrap_or_default();
+                        p.edits += 1;
+                    }
+                }
+                Ok(json!({"done": format!("Turned {} settings of {}", moves.len(), l.name)}))
+            }
+        }
+    }
+    /// After undo or redo: loads plugins again whose settings an assistant had changed in between.
+    pub fn restore_plugins(&mut self, before: &Project) {
+        for p in self.project.plugins() {
+            if before.plugins().any(|b| b.id == p.id && b.edits != p.edits)
+                && let Some(Ok(mut l)) = self.plug.live.remove(&p.id)
+            {
+                l.close_window();
+                self.plug.leaving.push(l);
+                self.sent = None;
+            }
+        }
+    }
+    fn find_plugins(&mut self) {
         if self.plug.found.is_empty() && !self.plug.scanned {
             self.plug.scanned = true;
             let saved = list_file().and_then(|p| std::fs::read_to_string(p).ok());
             self.plug.found = saved.and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
             if self.plug.found.is_empty() {
-                self.scan_plugins(ctx);
+                let ctx = self.ctx.clone();
+                self.scan_plugins(&ctx);
             }
         }
+    }
+
+    // ---- finding ----
+
+    pub fn open_picker(&mut self, pick: Pick) {
+        self.plug.pick = Some(pick);
+        self.plug.search.clear();
+        self.find_plugins();
     }
     fn scan_plugins(&mut self, ctx: &Context) {
         self.plug.scanning = true;
@@ -386,7 +527,7 @@ impl App {
         });
         let slots = &mut self.project.inserts[insert].plugins;
         match change {
-            Some(Change::Add) => self.open_picker(Pick::Effect(insert), ui.ctx()),
+            Some(Change::Add) => self.open_picker(Pick::Effect(insert)),
             Some(Change::Remove(i)) => {
                 slots.remove(i);
             }

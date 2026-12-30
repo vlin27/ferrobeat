@@ -1,4 +1,5 @@
 use crate::auto::{Owner, Target};
+use crate::sounds::Settings;
 use eframe::egui::{self, *};
 use std::sync::Arc;
 
@@ -69,6 +70,49 @@ impl<'a> Knob<'a> {
         self.fmt = f;
         self
     }
+}
+
+/// A knob for a setting of an instrument or effect, with the range and default from its list.
+pub fn dial<S: Settings>(
+    ui: &mut Ui,
+    owner: Owner,
+    s: &mut S,
+    name: &'static str,
+    label: &str,
+    fmt: fn(f32) -> String,
+) -> Response {
+    let start = S::default().knob(name).map_or(0.0, |k| *k.0);
+    let Some((v, r)) = s.knob(name) else { return ui.label(name) };
+    let k = Knob::new(v, r.lo..=r.hi, start, label).auto(owner, name).fmt(fmt);
+    ui.add(if r.log { k.log() } else { k })
+}
+/// A titled group of knobs that stays together when the row wraps.
+pub fn section(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui)) {
+    // Moves to the next row when it did not fit in this much room the last time.
+    let id = ui.scope_id().with(title);
+    let last = ui.data(|d| d.get_temp::<f32>(id)).unwrap_or(200.0);
+    if ui.available_size_before_wrap().x < last && ui.cursor().left() > ui.max_rect().left() + 1.0 {
+        ui.end_row();
+    }
+    let r = Frame::new().fill(Color32::from_rgb(33, 37, 43)).corner_radius(4.0).inner_margin(4.0).show(ui, |ui| {
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 2.0;
+            ui.label(RichText::new(title).size(11.0).color(DIM));
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 1.0;
+                add(ui);
+            });
+        });
+    });
+    ui.data_mut(|d| d.insert_temp(id, r.response.rect.width()));
+}
+/// A drop-down for one of a few named choices.
+pub fn choose<T: Copy + PartialEq>(ui: &mut Ui, id: &str, v: &mut T, all: &[T], name: fn(T) -> &'static str) {
+    ComboBox::from_id_salt(id).width(78.0).selected_text(name(*v)).show_ui(ui, |ui| {
+        for x in all {
+            ui.selectable_value(v, *x, name(*x));
+        }
+    });
 }
 
 impl Widget for Knob<'_> {
@@ -151,6 +195,9 @@ pub fn automate_menu(r: &Response, what: impl Fn() -> (Target, Option<f32>)) {
         }
     });
 }
+pub fn ask(ctx: &Context, t: Target) {
+    ctx.data_mut(|d| d.insert_temp::<Request>(Id::NULL, Some((t, None))));
+}
 pub fn take_request(ctx: &Context) -> Request {
     ctx.data_mut(|d| d.remove_temp::<Request>(Id::NULL)).flatten()
 }
@@ -170,6 +217,30 @@ pub fn secs(v: f32) -> String {
 }
 pub fn hz(v: f32) -> String {
     if v < 1000.0 { format!("{v:.0} Hz") } else { format!("{:.1} kHz", v / 1000.0) }
+}
+pub fn semis(v: f32) -> String {
+    format!("{v:+.1} st")
+}
+pub fn cents(v: f32) -> String {
+    format!("{v:.0} ct")
+}
+pub fn octaves(v: f32) -> String {
+    format!("{v:.1} oct")
+}
+pub fn whole(v: f32) -> String {
+    format!("{v:.0}")
+}
+pub fn steps(v: f32) -> String {
+    format!("{v:.2} steps")
+}
+pub fn times(v: f32) -> String {
+    format!("x{v:.2}")
+}
+pub fn plain(v: f32) -> String {
+    format!("{v:.1}")
+}
+pub fn hz2(v: f32) -> String {
+    format!("{v:.2} Hz")
 }
 pub fn dbs(v: f32) -> String {
     format!("{v:+.1} dB")
@@ -212,9 +283,12 @@ pub fn meter(p: &Painter, r: Rect, level: f32) {
     p.rect_filled(Rect::from_min_max(pos2(r.left(), r.bottom() - r.height() * t), r.max), 1.0, c);
 }
 
-pub fn key_name(k: u8) -> String {
+pub fn note_name(k: u8) -> &'static str {
     const N: [&str; 12] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
-    format!("{}{}", N[k as usize % 12], k / 12)
+    N[k as usize % 12]
+}
+pub fn key_name(k: u8) -> String {
+    format!("{}{}", note_name(k), k / 12)
 }
 
 /// Shared pan and zoom for the two timeline editors.
