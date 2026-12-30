@@ -1,0 +1,25 @@
+name: CI
+on: [push, pull_request]
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libxkbcommon-dev libwayland-dev libxcb1-dev
+      - if: runner.os == 'Linux'
+        name: Install a plugin for the plugin test, where this Ubuntu has one
+        run: sudo apt-get install -y dpf-plugins-vst3 || true
+      - run: rustup update stable && rustup default stable
+      - run: cargo test --release
+      - run: cargo build --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ferrobeat-${{ runner.os }}
+          path: |
+            target/release/ferrobeat
+            target/release/ferrobeat.exe

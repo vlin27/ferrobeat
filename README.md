@@ -2,7 +2,7 @@
 
 A pattern-based music studio for Linux and Windows, written in Rust.
 
-![The demo song playing](docs/screenshot.png)
+![A synthwave beat made through the AI tools, playing](docs/screenshot.png)
 
 ## Run it
 
@@ -27,19 +27,40 @@ Press F1 in the app for the shortcuts.
 
 ## What works
 
-- Channel rack with step buttons, any pattern length up to 256 steps, swing
-- Two-oscillator synth, four synthesised drums, sampler
-- Tracks stay in time when a plugin delays its sound
-- Piano roll with move, resize, select, copy and paste, velocity
-- Playlist with 12 lanes
-- Mixer with 8 inserts and a master: drive, EQ, compressor, delay, reverb
-- Live playing and recording from the computer keyboard or a MIDI keyboard
+**Sounds**
+
+- Synth with unison, sub, noise, pitch drop, filter and wobble; FM synth; plucked strings; 14 synthesised drums; sampler
+- 80 ready-made sounds and 12 drum kits, from trap and drill to house, techno, amapiano and rock. Save your own
+- 808s with slide notes, mono channels with glide, cut groups for hats
+- Slice a loop at every hit and play the slices from the keys
 - VST3 instruments and effects, with their own windows
-- Automation: right-click a knob, fader or plugin setting, choose Automate, then draw its curve
-- Audio clips on the playlist, from WAV, FLAC, MP3 and OGG files
+
+**Writing**
+
+- Channel rack with step buttons, patterns of up to 256 steps, swing per channel
+- Piano roll with chords, scales, slides, ghost notes, quantize, strum, arpeggio, humanize, chop and more
+- Live playing and recording from the computer keyboard or a MIDI keyboard
+- Playlist with 24 tracks: select, copy, repeat and cut clips, name and mute tracks
+- Automation: right-click a knob, fader, plugin setting or the tempo, choose Automate, then draw its curve
+- Undo for everything
+
+**Recordings**
+
+- Audio clips from WAV, FLAC, MP3 and OGG files. Fit tempo stretches one to the song without changing its pitch
 - Recording from a microphone or instrument onto the playlist, lined up with the song. Files go to `Music/Ferrobeat`
+- Hear the microphone through the mixer and its effects
 - Sample browser: click to listen, drag to the playlist, double-click for a sampler channel
-- Undo, project files, 24-bit WAV export, MIDI file import and export
+
+**Mixing**
+
+- 32 inserts and a master. Send any insert to others, to group tracks or share a reverb
+- Filter, bit crusher, drive, EQ, compressor, chorus, phaser, tremolo, delay, reverb, width and ducking (sidechain),
+  in any order
+- Tracks stay in time when a plugin delays its sound
+
+**Files**
+
+- Export to 24-bit WAV or FLAC, with every track in a file of its own if you like. MIDI file import and export
 
 ## Let an AI assistant edit the song
 
@@ -48,7 +69,8 @@ Ferrobeat has an MCP server. Turn it on under Options, AI control. That window a
     claude mcp add ferrobeat -- /path/to/ferrobeat --mcp
 
 It only listens on this computer, starts switched off every time, and each edit is one undo step. The assistant can
-edit, play and export to new WAV files. It cannot open project files or save over them.
+do everything above except record, and its `listen` tool measures the result: loudness, balance between tracks,
+spectrum and notes. It can export to new files. It cannot open project files or save over them.
 
 ## Use VST3 plugins
 
@@ -59,26 +81,30 @@ Linux. Then use Add channel, VST3 instrument, or "+ VST3 effect" in the mixer.
 - A plugin runs inside Ferrobeat, so one that crashes closes the app. Unsaved work is copied every minute and before
   a plugin loads, and offered back at the next start.
 - A song can only load plugins from the standard folders, never from a path hidden in the file.
-- Plugins that delay the sound, such as look-ahead limiters, are not lined up with the other tracks yet.
 - On Wayland, plugin windows need XWayland.
 
 ## Not there yet
 
-VST2 and CLAP plugins, tempo automation, time stretching, hearing the microphone through the app, ASIO.
+VST2 and CLAP plugins, ASIO, MP3 export, changing the pitch of an audio clip, time signatures other than 4/4.
 
 ## How the code is laid out
 
 | File | Job |
 | --- | --- |
 | `src/model.rs` | The song document. Plain data, saved as JSON |
+| `src/sounds.rs` | Every setting of the instruments and effects, with its range |
+| `src/presets.rs` | Ready-made sounds and drum kits |
+| `src/notes.rs` | Chords, scales and tools that change notes |
 | `src/dsp.rs` | Voices and effects |
 | `src/engine.rs` | Real-time engine: scheduling, mixing, offline render |
 | `src/auto.rs` | Automation curves and what they can control |
 | `src/plugins.rs` | Finding, loading and running VST3 plugins |
 | `src/record.rs` | Recording from a microphone or instrument |
 | `src/audio.rs` | Sound card and MIDI input |
-| `src/files.rs` | Projects, WAV reading and writing |
+| `src/files.rs` | Projects, reading and writing sound files |
 | `src/midi.rs` | MIDI files |
+| `src/stretch.rs` | Fitting recordings to the tempo, and slicing them |
+| `src/listen.rs` | Measuring a mix |
 | `src/tools.rs` | The edits an AI assistant can make |
 | `src/mcp.rs` | The MCP server and its link to the open app |
 | `src/ui/` | The window |

@@ -65,14 +65,14 @@ fn blep(t: f32, dt: f32) -> f32 {
         0.0
     }
 }
-fn osc(w: Wave, t: f32, dt: f32) -> f32 {
+fn osc(w: Wave, t: f32, dt: f32, pulse: f32) -> f32 {
     match w {
         Wave::Sine => (t * TAU).sin(),
         Wave::Triangle => 1.0 - 4.0 * (t - 0.5).abs(),
         Wave::Saw => 2.0 * t - 1.0 - blep(t, dt),
         Wave::Square => {
-            let s = if t < 0.5 { 1.0 } else { -1.0 };
-            s + blep(t, dt) - blep((t + 0.5).fract(), dt)
+            let s = if t < pulse { 1.0 } else { -1.0 };
+            s + blep(t, dt) - blep((t + 1.0 - pulse).fract(), dt)
         }
     }
 }
@@ -94,6 +94,15 @@ impl Svf {
         self.b = 2.0 * v2 - self.b;
         (v2, v1, x - k * v1 - v2)
     }
+    fn pick(&mut self, kind: Filter, x: f32, g: f32, k: f32) -> f32 {
+        let (low, band, high) = self.run(x, g, k);
+        match kind {
+            Filter::Low => low,
+            Filter::Band => band * k,
+            Filter::High => high,
+            Filter::Notch => low + high,
+        }
+    }
 }
 fn svf_g(hz: f32, rate: f32) -> f32 {
     (PI * hz.clamp(20.0, rate * 0.45) / rate).tan()
@@ -112,19 +121,81 @@ pub struct Voice {
     delay: usize,
     gate: f64, // ticks left until note-off
     released: bool,
+    /// Nothing has sounded yet.
+    fresh: bool,
     time: f32,
     env: f32,
     attacking: bool,
+    /// Where the pitch is now, where it slides to, and how far it moves per frame.
+    pitch: f32,
+    goal: f32,
+    slide: f32,
+    /// Phases of all the oscillators a voice can have.
+    ph: [f32; 16],
     pa: f32,
-    pb: f32,
-    filt: Svf,
-    filt2: Svf,
+    lfo: f32,
+    last: [f32; 2],
+    filt: [Svf; 2],
+    filt2: [Svf; 2],
     rng: Rng,
     pos: f64,
+    /// The moving string of a plucked note. Made once and kept, so that notes never allocate.
+    string: Vec<f32>,
+    at: usize,
     /// Fades a voice that was cut, so it does not click.
     kill: Option<f32>,
+    /// Frames until something cuts it off.
+    cut: Option<usize>,
     /// For plugin channels: the note as the plugin knows it, once it has been told.
     pub note: Option<vst3_host::NoteId>,
+}
+
+/// What a note needs to know to sound.
+pub struct Play<'a> {
+    pub ins: &'a Instrument,
+    pub sample: Option<&'a Arc<Sample>>,
+    pub rate: f32,
+    /// Ticks of the song per frame.
+    pub ticks: f64,
+    /// Semitones added to every note of the channel.
+    pub pitch: f32,
+}
+
+/// Settings that move are worked out again every so many frames.
+const SLICE: usize = 16;
+const STRING: usize = 8192;
+
+/// Fade-in, fall and fade-out as steps per frame.
+struct Adsr {
+    a: f32,
+    d: f32,
+    s: f32,
+    r: f32,
+}
+impl Adsr {
+    fn new(dt: f32, a: f32, d: f32, s: f32, r: f32) -> Self {
+        Self { a: dt / a, d: (-dt / (d * 0.35)).exp(), s, r: (-dt / (r * 0.35)).exp() }
+    }
+}
+
+/// Saturation that leaves a full-scale sound at full scale.
+fn saturate(x: f32, drive: f32) -> f32 {
+    if drive <= 0.0 {
+        return x;
+    }
+    let g = 1.0 + 11.0 * drive * drive;
+    (x * g).tanh() / g.tanh()
+}
+
+/// The uneven chord of square waves inside an old drum machine's cymbals.
+fn metal(ph: &mut [f32; 16], k: f32) -> f32 {
+    const HZ: [f32; 6] = [205.3, 304.4, 369.6, 522.7, 540.0, 800.0];
+    let mut y = 0.0;
+    for (p, hz) in ph.iter_mut().zip(HZ) {
+        *p = (*p + hz * k).fract();
+        y += if *p < 0.5 { 0.33 } else { -0.33 };
+    }
+    y
 }
 
 impl Voice {
@@ -139,21 +210,35 @@ impl Voice {
             delay: 0,
             gate: 0.0,
             released: false,
+            fresh: true,
             time: 0.0,
             env: 0.0,
             attacking: true,
+            pitch: 0.0,
+            goal: 0.0,
+            slide: 0.0,
+            ph: [0.0; 16],
             pa: 0.0,
-            pb: 0.0,
-            filt: Svf::default(),
-            filt2: Svf::default(),
+            lfo: 0.0,
+            last: [0.0; 2],
+            filt: Default::default(),
+            filt2: Default::default(),
             rng: Rng(0x1234_5678),
             pos: 0.0,
+            string: vec![],
+            at: 0,
             kill: None,
+            cut: None,
             note: None,
         }
     }
+    /// A silent voice that can play any instrument without allocating.
+    pub fn ready() -> Self {
+        Voice { string: vec![0.0; STRING], ..Voice::idle() }
+    }
     /// `gate` is in ticks; use infinity for live notes.
     pub fn start(&mut self, channel: usize, key: u8, vel: f32, gate: f64, delay: usize, age: u64) {
+        let string = std::mem::take(&mut self.string);
         *self = Voice {
             active: true,
             channel,
@@ -163,7 +248,10 @@ impl Voice {
             delay,
             live: gate.is_infinite(),
             age,
+            pitch: key as f32,
+            goal: key as f32,
             rng: Rng(0x9E37_79B9 ^ (age as u32).wrapping_mul(2_654_435_761) | 1),
+            string,
             ..Voice::idle()
         };
     }
@@ -172,6 +260,29 @@ impl Voice {
     }
     pub fn kill(&mut self) {
         self.kill.get_or_insert(1.0);
+    }
+    /// Fades out from `delay` frames into the next chunk.
+    pub fn cut_at(&mut self, delay: usize) {
+        self.cut.get_or_insert(delay);
+    }
+    pub fn begins_at(&self, delay: usize) -> bool {
+        self.fresh && self.delay == delay
+    }
+    /// Still held down, and not on its way out.
+    pub fn held(&self) -> bool {
+        self.active && self.kill.is_none() && self.cut.is_none() && self.gate > 0.0
+    }
+    pub fn pitch(&self) -> f32 {
+        self.pitch
+    }
+    /// Starts from another pitch and slides to its own.
+    pub fn from(&mut self, pitch: f32, frames: f32) {
+        self.pitch = pitch;
+        self.slide = (self.goal - pitch).abs() / frames.max(1.0);
+    }
+    pub fn slide_to(&mut self, key: f32, frames: f32) {
+        self.goal = key;
+        self.slide = (key - self.pitch).abs() / frames.max(1.0);
     }
 
     /// Plays this note on a plugin for the next `frames` frames instead of rendering it here.
@@ -190,7 +301,7 @@ impl Voice {
         }
         let left = (self.gate / ticks).max(0.0);
         self.gate -= (frames - at) as f64 * ticks;
-        if self.gate <= 0.0 || self.kill.is_some() {
+        if self.gate <= 0.0 || self.kill.is_some() || self.cut.is_some() {
             if let Some(id) = self.note {
                 let _ = p.note_off_at(id, (at + left as usize).min(frames - 1) as i32);
             }
@@ -198,145 +309,412 @@ impl Voice {
         }
     }
 
-    /// Adds this voice to `out`. Gains must already include the channel volume and pan.
-    pub fn render(
-        &mut self,
-        out: &mut [[f32; 2]],
-        ins: &Instrument,
-        sample: Option<&Arc<Sample>>,
-        rate: f32,
-        ticks: f64,
-    ) {
+    /// Adds this voice to `out`.
+    pub fn render(&mut self, out: &mut [[f32; 2]], play: &Play) {
         let skip = self.delay.min(out.len());
         self.delay -= skip;
-        let dt = 1.0 / rate;
-        match ins {
-            Instrument::Synth(s) => {
-                let hz_a = key_hz(self.key as f32 - s.detune / 200.0);
-                let hz_b = key_hz(self.key as f32 + s.semi_b + s.detune / 200.0);
-                let (da, db_) = ((hz_a * dt).min(0.49), (hz_b * dt).min(0.49));
-                let k = 2.0 - 1.9 * s.resonance;
-                let atk = dt / s.attack;
-                let dec = (-dt / (s.decay * 0.35)).exp();
-                let rel = (-dt / (s.release * 0.35)).exp();
-                let mut g = 0.0;
-                for (i, o) in out[skip..].iter_mut().enumerate() {
-                    self.tick_gate(ticks);
-                    if self.released {
-                        self.env *= rel;
-                        if self.env < 1e-4 {
-                            self.active = false;
-                            return;
-                        }
-                    } else if self.attacking {
-                        self.env += atk;
-                        if self.env >= 1.0 {
-                            self.env = 1.0;
-                            self.attacking = false;
-                        }
-                    } else {
-                        self.env = s.sustain + (self.env - s.sustain) * dec;
-                    }
-                    if i % 16 == 0 {
-                        let e = (-self.time / (s.env_decay * 0.5)).exp();
-                        g = svf_g(s.cutoff * 2f32.powf(s.env_amount * e), rate);
-                    }
-                    let mut x = osc(s.wave_a, self.pa, da) * (1.0 - s.mix) + osc(s.wave_b, self.pb, db_) * s.mix;
-                    x += self.rng.next() * s.noise;
-                    self.pa = (self.pa + da).fract();
-                    self.pb = (self.pb + db_).fract();
-                    self.time += dt;
-                    let y = self.filt.run(x, g, k).0 * self.env * self.vel * 0.5;
-                    if !self.emit(o, [y, y], dt) {
-                        return;
-                    }
+        let mut done = skip;
+        for part in out[skip..].chunks_mut(SLICE) {
+            // Close enough: within a third of a millisecond of the new note.
+            done += part.len();
+            if self.cut.is_some_and(|c| c < done) {
+                self.kill();
+            }
+            let far = self.slide * part.len() as f32;
+            self.pitch += (self.goal - self.pitch).clamp(-far, far);
+            let key = self.pitch + play.pitch;
+            match play.ins {
+                Instrument::Synth(s) => self.synth(part, s, key, play),
+                Instrument::Fm(s) => self.fm(part, s, key, play),
+                Instrument::Pluck(s) => self.pluck(part, s, key, play),
+                Instrument::Drum(s) => self.drum(part, s, key, play),
+                Instrument::Sampler(s) => self.sampler(part, s, key, play),
+                Instrument::Plugin(_) => self.active = false,
+            }
+            self.fresh = false;
+            if !self.active {
+                return;
+            }
+        }
+        self.cut = self.cut.map(|c| c.saturating_sub(out.len()));
+    }
+
+    fn synth(&mut self, out: &mut [[f32; 2]], s: &Synth, key: f32, play: &Play) {
+        let dt = 1.0 / play.rate;
+        let adsr = Adsr::new(dt, s.attack, s.decay, s.sustain, s.release);
+        let copies = (s.unison.round() as usize).clamp(1, 8);
+        let wide = copies > 1 && s.width > 0.0;
+        if self.fresh && copies > 1 {
+            // Copies that start together would sound like one loud click.
+            for p in &mut self.ph {
+                *p = self.rng.next() * 0.5 + 0.5;
+            }
+        }
+        let wobble = osc(s.lfo_wave, self.lfo, 0.0, 0.5);
+        let step = if s.lfo_sync { (play.ticks / (s.lfo_steps * STEP as f32) as f64) as f32 } else { s.lfo_rate * dt };
+        self.lfo = (self.lfo + step * out.len() as f32).fract();
+        let key = key + s.pitch_amount * (-self.time / (s.pitch_decay * 0.5)).exp() + s.lfo_pitch * wobble;
+        let da = key_hz(key - s.detune / 200.0) * dt;
+        let db_ = key_hz(key + s.semi_b + s.detune / 200.0) * dt;
+        let sub = (key_hz(key - 12.0) * dt).min(0.49);
+        let mut tune = [1.0f32; 8];
+        let mut side = [[1.0f32; 2]; 8];
+        if copies > 1 {
+            for i in 0..copies {
+                let t = i as f32 / (copies - 1) as f32 * 2.0 - 1.0;
+                tune[i] = 2f32.powf(t * s.spread / 1200.0);
+                let pan = if i % 2 == 0 { t } else { -t } * s.width;
+                side[i] = [1.0 - pan.max(0.0), 1.0 + pan.min(0.0)];
+            }
+        }
+        let level = 1.0 / (copies as f32).sqrt();
+        let k = 2.0 - 1.9 * s.resonance;
+        let open = s.env_amount * (-self.time / (s.env_decay * 0.5)).exp() + s.lfo_cutoff * wobble
+            - s.vel_cutoff * (1.0 - self.vel)
+            + s.key_track * (key - 60.0) / 12.0;
+        let g = svf_g(s.cutoff * 2f32.powf(open), play.rate);
+        let tremble = 1.0 - s.lfo_volume * (0.5 - 0.5 * wobble);
+        for o in out {
+            if !self.envelope(&adsr, play.ticks) {
+                return;
+            }
+            let mut x = [0.0f32; 2];
+            for i in 0..copies {
+                let (a, b) = ((da * tune[i]).min(0.49), (db_ * tune[i]).min(0.49));
+                let y = osc(s.wave_a, self.ph[i], a, s.pulse) * (1.0 - s.mix)
+                    + osc(s.wave_b, self.ph[i + 8], b, s.pulse) * s.mix;
+                self.ph[i] = (self.ph[i] + a).fract();
+                self.ph[i + 8] = (self.ph[i + 8] + b).fract();
+                x[0] += y * side[i][0];
+                x[1] += y * side[i][1];
+            }
+            let mut both = self.rng.next() * s.noise;
+            if s.sub > 0.0 {
+                both += (self.pa * TAU).sin() * s.sub;
+                self.pa = (self.pa + sub).fract();
+            }
+            self.time += dt;
+            let mut y = [0.0; 2];
+            for c in 0..if wide { 2 } else { 1 } {
+                let mut v = self.filt[c].pick(s.filter, x[c] * level + both, g, k);
+                if s.steep {
+                    v = self.filt2[c].pick(s.filter, v, g, 1.4);
+                }
+                y[c] = saturate(v * self.env, s.drive) * tremble * self.vel * 0.5;
+            }
+            if !wide {
+                y[1] = y[0];
+            }
+            if !self.emit(o, y, dt) {
+                return;
+            }
+        }
+    }
+
+    fn fm(&mut self, out: &mut [[f32; 2]], s: &Fm, key: f32, play: &Play) {
+        let dt = 1.0 / play.rate;
+        let adsr = Adsr::new(dt, s.attack, s.decay, s.sustain, s.release);
+        let wobble = (self.lfo * TAU).sin();
+        self.lfo = (self.lfo + s.lfo_rate * dt * out.len() as f32).fract();
+        let copies = if s.detune > 0.0 { 2 } else { 1 };
+        let soft = 1.0 - s.velocity * (1.0 - self.vel);
+        let fade = |decay: f32, sustain: f32| sustain + (1.0 - sustain) * (-self.time / (decay * 0.35)).exp();
+        let (ea, eb) = (fade(s.decay_a, s.sustain_a) * soft, fade(s.decay_b, s.sustain_b) * soft);
+        let mut step = [0.0f32; 2];
+        for (c, d) in step.iter_mut().enumerate().take(copies) {
+            let off = if copies == 1 { 0.0 } else { (c as f32 * 2.0 - 1.0) * s.detune / 200.0 };
+            *d = (key_hz(key + off + s.lfo_pitch * wobble) * dt).min(0.45);
+        }
+        // High notes get less bend, or their overtones would fold back as noise.
+        let room = |ratio: f32, amount: f32| amount.min((0.45 / (step[0] * ratio) - 1.0).max(0.0));
+        let (ma, mb) = (room(s.ratio_a, s.amount_a) * ea, room(s.ratio_b, s.amount_b) * eb);
+        let swing = [1.0, -1.0].map(|d: f32| match copies {
+            1 => 1.0 - s.lfo_volume * (0.5 - 0.5 * wobble),
+            _ => 1.0 - s.lfo_volume * (0.5 - 0.5 * wobble * d),
+        });
+        for o in out {
+            if !self.envelope(&adsr, play.ticks) {
+                return;
+            }
+            let mut y = [0.0; 2];
+            for c in 0..copies {
+                let p = &mut self.ph[c * 3..c * 3 + 3];
+                let b = (p[2] * TAU + self.last[c] * s.feedback * 1.5).sin();
+                self.last[c] = b;
+                let b = b * mb;
+                let a = (p[1] * TAU + if s.stack { b } else { 0.0 }).sin() * ma;
+                y[c] = (p[0] * TAU + a + if s.stack { 0.0 } else { b }).sin();
+                for (p, r) in p.iter_mut().zip([1.0, s.ratio_a, s.ratio_b]) {
+                    *p = (*p + step[c] * r).fract();
                 }
             }
-            Instrument::Drum(d) => {
-                let tune = 2f32.powf((d.tune + self.key as f32 - STEP_KEY as f32) / 12.0);
-                let end = d.decay * 7.0 + 0.05;
-                let g_hi = svf_g(
+            if copies == 1 {
+                y[1] = y[0];
+            } else {
+                // Not fully left and right, so it holds together in mono.
+                y = [y[0] * 0.7 + y[1] * 0.3, y[1] * 0.7 + y[0] * 0.3];
+            }
+            self.time += dt;
+            let amp = self.env * self.vel * 0.45;
+            if !self.emit(o, [y[0] * amp * swing[0], y[1] * amp * swing[1]], dt) {
+                return;
+            }
+        }
+    }
+
+    fn pluck(&mut self, out: &mut [[f32; 2]], s: &Pluck, key: f32, play: &Play) {
+        let n = self.string.len();
+        if n < 64 {
+            self.active = false;
+            return;
+        }
+        let dt = 1.0 / play.rate;
+        let hz = key_hz(key);
+        let dull = 0.55 - 0.53 * s.bright;
+        // The filter in the loop holds the wave back a little, which would make the note flat.
+        let len = (play.rate / hz - dull / (1.0 - dull)).clamp(4.0, n as f32 - 8.0);
+        if self.fresh {
+            self.string.fill(0.0);
+            // Fill the string with a burst of noise, softened, and hollowed out where it is plucked.
+            let (whole, gap) = (len as usize + 2, (len * s.position) as usize + 1);
+            let (mut lp, mut sum, mut top) = (0.0, 0.0, 1e-6f32);
+            for i in 0..whole {
+                lp += (self.rng.next() - lp) * (0.15 + 0.8 * s.bright * (0.4 + 0.6 * self.vel));
+                self.string[i + 4096 - whole.min(4096)] = lp;
+                sum += lp;
+            }
+            let base = 4096 - whole.min(4096);
+            let mean = sum / whole as f32;
+            for i in (0..whole).rev() {
+                let back = if i >= gap { self.string[base + i - gap] } else { mean };
+                let v = self.string[base + i] - back;
+                self.string[base + i] = v;
+                top = top.max(v.abs());
+            }
+            self.string[base..base + whole].iter_mut().for_each(|v| *v *= 0.8 / top);
+            self.at = base + whole;
+        }
+        let hold = 0.001f32.powf(1.0 / (hz * s.decay));
+        let mute = (-dt / (s.release * 0.35)).exp();
+        let (g1, g2) = (svf_g(115.0, play.rate), svf_g(230.0, play.rate));
+        let (whole, part) = (len as usize, len.fract());
+        if self.fresh {
+            self.env = 1.0;
+        }
+        for o in out {
+            self.tick_gate(play.ticks);
+            if self.released {
+                self.env *= mute;
+            }
+            let get = |back: usize| self.string[(self.at + n - back) % n];
+            // Cubic, because a plain blend would dull high strings.
+            let (a, b, c, d) = (get(whole - 1), get(whole), get(whole + 1), get(whole + 2));
+            let t = part;
+            let y = b + 0.5 * t * (c - a + t * (2.0 * a - 5.0 * b + 4.0 * c - d + t * (3.0 * (b - c) + d - a)));
+            self.last[0] = y * (1.0 - dull) + self.last[0] * dull;
+            self.string[self.at] = self.last[0] * hold;
+            self.at = (self.at + 1) % n;
+            self.time += dt;
+            // How loud the string still is, to know when it has faded.
+            self.last[1] = (self.last[1] * 0.9998).max(y.abs() * self.env);
+            if self.last[1] < 1e-4 && self.time > 0.05 {
+                self.active = false;
+                return;
+            }
+            let mut v = y + self.rng.next() * s.noise * (-self.time / 0.006).exp();
+            if s.body > 0.0 {
+                v += (self.filt[0].run(y, g1, 0.35).1 + self.filt[1].run(y, g2, 0.4).1) * s.body * 0.5;
+            }
+            let v = saturate(v * self.env * self.vel, s.drive) * 0.7;
+            if !self.emit(o, [v, v], dt) {
+                return;
+            }
+        }
+    }
+
+    fn drum(&mut self, out: &mut [[f32; 2]], d: &Drum, key: f32, play: &Play) {
+        let (dt, rate) = (1.0 / play.rate, play.rate);
+        let tune = 2f32.powf((d.tune + key - STEP_KEY as f32) / 12.0);
+        let noise_only = d.kind == DrumKind::Vinyl;
+        let end = if noise_only { f32::INFINITY } else { d.decay * 7.0 + 0.05 };
+        let g_hi = svf_g(
+            match d.kind {
+                DrumKind::Hat | DrumKind::OpenHat => (5000.0 + 5000.0 * d.tone) * tune,
+                DrumKind::Snare => (1200.0 + 3000.0 * d.tone) * tune,
+                DrumKind::Ride => (3500.0 + 4000.0 * d.tone) * tune,
+                DrumKind::Crash => (2500.0 + 4000.0 * d.tone) * tune,
+                DrumKind::Shaker => (4000.0 + 5000.0 * d.tone) * tune,
+                DrumKind::Snap => (1500.0 + 1400.0 * d.tone) * tune,
+                DrumKind::Rim => (1400.0 + 1600.0 * d.tone) * tune,
+                DrumKind::Cowbell => (1000.0 + 1800.0 * d.tone) * tune,
+                DrumKind::Vinyl => (900.0 + 3000.0 * d.tone) * tune,
+                _ => (800.0 + 1400.0 * d.tone) * tune,
+            },
+            rate,
+        );
+        let ring = tune * dt;
+        for o in out {
+            let t = self.time;
+            self.time += dt;
+            if noise_only {
+                self.tick_gate(play.ticks);
+            }
+            if t > end || self.released && noise_only {
+                self.kill();
+            }
+            let e = (-t / d.decay).exp();
+            let y = match d.kind {
+                DrumKind::Kick => {
+                    let hz = (46.0 + 380.0 * d.punch * (-t / 0.028).exp()) * tune;
+                    self.pa = (self.pa + hz * dt).fract();
+                    let click = self.rng.next() * (-t / 0.003).exp() * d.tone * 0.5;
+                    ((self.pa * TAU).sin() * e * 1.6 + click).tanh()
+                }
+                DrumKind::Snare => {
+                    let hz = (175.0 + 180.0 * d.punch * (-t / 0.02).exp()) * tune;
+                    self.pa = (self.pa + hz * dt).fract();
+                    let body = (self.pa * TAU).sin() * (-t / (d.decay * 0.5)).exp();
+                    let n = self.filt[0].run(self.rng.next(), g_hi, 1.2).2;
+                    body * 0.6 * (1.2 - d.tone) + n * e * 0.6
+                }
+                DrumKind::Clap | DrumKind::Snap => {
+                    // Quick bursts, then the tail.
+                    let (gap, n) = if d.kind == DrumKind::Clap { (0.01, 3.0) } else { (0.007, 2.0) };
+                    let burst =
+                        if t < gap * n { (-(t % gap) / 0.003).exp() } else { (-(t - gap * n) / (d.decay * 0.6)).exp() };
+                    let k = if d.kind == DrumKind::Clap { 0.6 } else { 0.25 };
+                    self.filt[0].run(self.rng.next(), g_hi, k).1 * burst * if k < 0.5 { 0.8 } else { 1.3 }
+                }
+                DrumKind::Hat | DrumKind::OpenHat | DrumKind::Ride | DrumKind::Crash => {
+                    let mut x = self.rng.next();
+                    if d.metal > 0.0 {
+                        x += (metal(&mut self.ph, ring * 1.6) * 2.2 - x) * d.metal;
+                    }
+                    let n = self.filt[0].run(x, g_hi, 0.9).2;
+                    let n = self.filt2[0].run(n, g_hi, 1.2).2;
                     match d.kind {
-                        DrumKind::Hat => (5000.0 + 5000.0 * d.tone) * tune,
-                        DrumKind::Snare => (1200.0 + 3000.0 * d.tone) * tune,
-                        _ => (800.0 + 1400.0 * d.tone) * tune,
-                    },
-                    rate,
-                );
-                for o in &mut out[skip..] {
-                    let t = self.time;
-                    self.time += dt;
-                    if t > end {
-                        self.active = false;
-                        return;
-                    }
-                    let e = (-t / d.decay).exp();
-                    let y = match d.kind {
-                        DrumKind::Kick => {
-                            let hz = (46.0 + 190.0 * (-t / 0.028).exp()) * tune;
-                            self.pa = (self.pa + hz * dt).fract();
-                            let click = self.rng.next() * (-t / 0.003).exp() * d.tone * 0.5;
-                            ((self.pa * TAU).sin() * e * 1.6 + click).tanh()
+                        DrumKind::Ride => {
+                            // A bell under the wash, and the stick.
+                            self.pa = (self.pa + 1180.0 * ring).fract();
+                            let bell = (self.pa * TAU).sin() + (self.pa * 2.62 * TAU).sin() * 0.6;
+                            let tail = 0.35 * e + 0.65 * (-t / (d.decay * 0.15)).exp();
+                            n * tail * 0.6 + bell * 0.07 * e
                         }
-                        DrumKind::Snare => {
-                            let hz = (175.0 + 90.0 * (-t / 0.02).exp()) * tune;
-                            self.pa = (self.pa + hz * dt).fract();
-                            let body = (self.pa * TAU).sin() * (-t / (d.decay * 0.5)).exp();
-                            let n = self.filt.run(self.rng.next(), g_hi, 1.2).2;
-                            body * 0.6 * (1.2 - d.tone) + n * e * 0.6
-                        }
-                        DrumKind::Clap => {
-                            // Three quick bursts, then the tail.
-                            let burst = if t < 0.03 {
-                                (-(t % 0.01) / 0.003).exp()
-                            } else {
-                                (-(t - 0.03) / (d.decay * 0.6)).exp()
-                            };
-                            self.filt.run(self.rng.next(), g_hi, 0.6).1 * burst * 1.3
-                        }
-                        DrumKind::Hat => {
-                            let n = self.filt.run(self.rng.next(), g_hi, 0.9).2;
-                            self.filt2.run(n, g_hi, 1.2).2 * e * 0.7
-                        }
-                    } * self.vel
-                        * 0.8
-                        * (t / 0.0005).min(1.0);
-                    if !self.emit(o, [y, y], dt) {
-                        return;
+                        DrumKind::Crash => n * (0.75 * e + 0.6 * (-t / 0.03).exp()) * 0.75,
+                        _ => n * e * 0.7,
                     }
                 }
+                DrumKind::Tom | DrumKind::Conga => {
+                    let (hz, second) = if d.kind == DrumKind::Tom { (95.0, 1.59) } else { (210.0, 1.48) };
+                    let drop = 1.0 + 1.6 * d.punch * (-t / 0.03).exp();
+                    self.pa = (self.pa + hz * drop * ring).fract();
+                    self.ph[0] = (self.ph[0] + hz * second * drop * ring).fract();
+                    let over = (self.ph[0] * TAU).sin() * (-t / (d.decay * 0.3)).exp() * d.tone * 0.7;
+                    let skin = self.filt[0].run(self.rng.next(), g_hi, 1.0).1 * (-t / 0.008).exp() * d.tone;
+                    (self.pa * TAU).sin() * e * 0.9 + over * 0.6 + skin
+                }
+                DrumKind::Rim => {
+                    self.pa = (self.pa + 1720.0 * ring).fract();
+                    self.ph[0] = (self.ph[0] + 485.0 * ring).fract();
+                    let x = (self.pa * TAU).sin() * 0.6 + (self.ph[0] * TAU).sin() * 0.6;
+                    let click = self.filt[0].run(self.rng.next(), g_hi, 0.5).1 * (-t / 0.004).exp();
+                    (x * e + click * 0.8) * 0.8
+                }
+                DrumKind::Cowbell => {
+                    self.pa = (self.pa + 540.0 * ring).fract();
+                    self.ph[0] = (self.ph[0] + 800.0 * ring).fract();
+                    let x = osc(Wave::Square, self.pa, 540.0 * ring, 0.5)
+                        + osc(Wave::Square, self.ph[0], 800.0 * ring, 0.5);
+                    self.filt[0].run(x, g_hi, 0.7).1 * (0.6 * e + 0.4 * (-t / 0.015).exp()) * 0.6
+                }
+                DrumKind::Shaker => {
+                    // Grains fly up before they land.
+                    let rise = (t / 0.018).min(1.0);
+                    self.filt[0].run(self.rng.next(), g_hi, 0.8).2
+                        * rise
+                        * rise
+                        * (-(t - 0.018).max(0.0) / d.decay).exp()
+                        * 0.5
+                }
+                DrumKind::Vinyl => {
+                    let pop = self.rng.next();
+                    let x = if pop > 1.0 - 22.0 * dt { self.rng.next() * 3.5 } else { 0.0 };
+                    let hiss = self.rng.next() * 0.03;
+                    self.filt[0].run(x, g_hi, 0.8).0 + hiss
+                }
+            };
+            let y = saturate(y, d.drive) * self.vel * 0.8 * (t / 0.0005).min(1.0);
+            if !self.emit(o, [y, y], dt) {
+                return;
             }
-            Instrument::Plugin(_) => self.active = false,
-            Instrument::Sampler(s) => {
-                let Some(smp) = sample else {
+        }
+    }
+
+    fn sampler(&mut self, out: &mut [[f32; 2]], s: &Sampler, key: f32, play: &Play) {
+        let Some(smp) = play.sample else {
+            self.active = false;
+            return;
+        };
+        let dt = 1.0 / play.rate;
+        let frames = smp.frames.len() as f64;
+        let (mut lo, mut hi) = ((s.start as f64 * frames).floor(), (s.end as f64 * frames).ceil());
+        let mut key = key as f64;
+        if !s.slices.is_empty() {
+            let Some(i) = self.key.checked_sub(s.root).map(usize::from).filter(|i| *i < s.slices.len()) else {
+                self.active = false;
+                return;
+            };
+            lo = (s.slices[i] as f64 * smp.rate as f64).round();
+            hi = s.slices.get(i + 1).map_or(frames, |t| (*t as f64 * smp.rate as f64).round()).min(frames);
+            key += s.root as f64 - self.key as f64;
+        }
+        let len = hi - lo;
+        if len < 1.0 {
+            self.active = false;
+            return;
+        }
+        let step = 2f64.powf((key + s.tune as f64 - s.root as f64) / 12.0) * (smp.rate / play.rate) as f64;
+        let rel = (-dt / (s.release * 0.35)).exp();
+        let round = s.looped && !s.one_shot;
+        let blend = (smp.rate as f64 * 0.01).min(len / 2.0);
+        let edge = 0.002 * smp.rate as f64;
+        if self.fresh {
+            self.env = 1.0;
+        }
+        for o in out {
+            self.tick_gate(play.ticks);
+            if self.pos >= len {
+                if !round {
                     self.active = false;
                     return;
-                };
-                let step = 2f64.powf((self.key as f64 - s.root as f64) / 12.0) * (smp.rate / rate) as f64;
-                let rel = (-dt / (s.release * 0.35)).exp();
-                self.env = 1.0f32.min(if self.time == 0.0 { 1.0 } else { self.env });
-                for o in &mut out[skip..] {
-                    self.tick_gate(ticks);
-                    let i = self.pos as usize;
-                    if i >= smp.frames.len() {
-                        self.active = false;
-                        return;
-                    }
-                    if self.released && !s.one_shot {
-                        self.env *= rel;
-                        if self.env < 1e-4 {
-                            self.active = false;
-                            return;
-                        }
-                    }
-                    let amp = self.env * self.vel * if s.attack > 0.0 { (self.time / s.attack).min(1.0) } else { 1.0 };
-                    let y = smp.at(self.pos).map(|x| x * amp);
-                    self.pos += step;
-                    self.time += dt;
-                    if !self.emit(o, y, dt) {
-                        return;
-                    }
                 }
+                self.pos -= len;
+            }
+            if self.released && !s.one_shot {
+                self.env *= rel;
+                if self.env < 1e-4 {
+                    self.active = false;
+                    return;
+                }
+            }
+            let mut amp = self.env * self.vel * if s.attack > 0.0 { (self.time / s.attack).min(1.0) } else { 1.0 };
+            let get = |p: f64| smp.at(if s.reverse { hi - 1.0 - p } else { lo + p });
+            let mut y = get(self.pos);
+            let left = len - self.pos;
+            if round && left < blend {
+                // Blend into the start, so the seam does not click.
+                let (t, z) = ((1.0 - left / blend) as f32, get(self.pos - len));
+                y = [y[0] + (z[0] - y[0]) * t, y[1] + (z[1] - y[1]) * t];
+            } else if !round && (hi < frames || s.reverse) {
+                amp *= (left / edge).min(1.0) as f32;
+            }
+            if lo > 0.0 && self.time < 0.001 {
+                amp *= self.time / 0.001;
+            }
+            self.pos += step;
+            self.time += dt;
+            if !self.emit(o, y.map(|x| x * amp), dt) {
+                return;
             }
         }
     }
@@ -347,6 +725,25 @@ impl Voice {
         } else {
             self.gate -= ticks;
         }
+    }
+    /// Moves the volume envelope by one frame. False once the note has faded out.
+    fn envelope(&mut self, e: &Adsr, ticks: f64) -> bool {
+        self.tick_gate(ticks);
+        if self.released {
+            self.env *= e.r;
+        } else if self.attacking {
+            self.env += e.a;
+            if self.env >= 1.0 {
+                self.env = 1.0;
+                self.attacking = false;
+            }
+        } else {
+            self.env = e.s + (self.env - e.s) * e.d;
+        }
+        if self.env < 1e-4 && !self.attacking || self.released && self.env < 1e-4 {
+            self.active = false;
+        }
+        self.active
     }
 
     /// Returns false once a killed voice has faded out.
@@ -427,14 +824,63 @@ impl Comb {
     }
 }
 
+/// A round buffer of stereo frames that can be read between frames.
+struct Tape {
+    buf: Vec<[f32; 2]>,
+    i: usize,
+}
+impl Tape {
+    fn new(frames: usize) -> Self {
+        Self { buf: vec![[0.0; 2]; frames.max(4)], i: 0 }
+    }
+    fn back(&self, by: f32) -> [f32; 2] {
+        let n = self.buf.len();
+        let by = by.clamp(1.0, (n - 2) as f32);
+        let (whole, t) = (by as usize, by.fract());
+        let (a, b) = (self.buf[(self.i + n - whole) % n], self.buf[(self.i + n - whole - 1) % n]);
+        [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
+    }
+    fn push(&mut self, f: [f32; 2]) {
+        self.buf[self.i] = f;
+        self.i = (self.i + 1) % self.buf.len();
+    }
+}
+
 pub struct FxState {
+    filt: [[Svf; 2]; 2],
+    held: [f32; 2],
+    hold: f32,
     eq: [Biquad; 3],
     env: f32,
-    delay: Vec<[f32; 2]>,
-    di: usize,
+    chorus: Tape,
+    chorus_at: f32,
+    phaser: [[f32; 6]; 2],
+    phaser_last: [f32; 2],
+    phaser_at: f32,
+    trem_at: f64,
+    trem_gain: f32,
+    delay: Tape,
     dlen: f32,
+    tone: [f32; 2],
     combs: [Vec<Comb>; 2],
     aps: [Vec<Comb>; 2],
+    pre: Tape,
+    low_cut: [f32; 2],
+    duck: f32,
+    duck_peak: f32,
+    /// Something may still be sounding inside.
+    used: bool,
+}
+
+/// What effects need to know about the moment.
+pub struct Scene<'a> {
+    pub rate: f32,
+    pub bpm: f32,
+    /// The place in the song, if it is playing, and ticks per frame.
+    pub pos: Option<f64>,
+    pub ticks: f64,
+    /// The sound that pushes this insert down.
+    pub key: &'a [[f32; 2]],
 }
 
 impl FxState {
@@ -447,18 +893,39 @@ impl FxState {
         const C: [usize; 8] = [1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617];
         const A: [usize; 4] = [556, 441, 341, 225];
         Self {
+            filt: Default::default(),
+            held: [0.0; 2],
+            hold: 0.0,
             eq: Default::default(),
             env: 0.0,
-            delay: vec![[0.0; 2]; (rate * 4.0) as usize],
-            di: 0,
+            chorus: Tape::new((rate * 0.06) as usize),
+            chorus_at: 0.0,
+            phaser: [[0.0; 6]; 2],
+            phaser_last: [0.0; 2],
+            phaser_at: 0.0,
+            trem_at: 0.0,
+            trem_gain: 0.0,
+            delay: Tape::new((rate * 4.0) as usize),
             dlen: 0.0,
+            tone: [0.0; 2],
             combs: [mk(&C, 0), mk(&C, 23)],
             aps: [mk(&A, 0), mk(&A, 23)],
+            pre: Tape::new((rate * 0.21) as usize),
+            low_cut: [0.0; 2],
+            duck: 0.0,
+            duck_peak: 0.0,
+            used: false,
         }
     }
 
     pub fn clear(&mut self) {
-        self.delay.fill([0.0; 2]);
+        // Untouched memory costs nothing, so leave the effects that never ran alone.
+        if !std::mem::take(&mut self.used) {
+            return;
+        }
+        for t in [&mut self.delay, &mut self.chorus, &mut self.pre] {
+            t.buf.fill([0.0; 2]);
+        }
         for c in self.combs.iter_mut().chain(&mut self.aps).flatten() {
             c.buf.fill(0.0);
             c.lp = 0.0;
@@ -466,92 +933,254 @@ impl FxState {
         for e in &mut self.eq {
             e.z = [[0.0; 2]; 2];
         }
-        self.env = 0.0;
+        self.filt = Default::default();
+        self.phaser = [[0.0; 6]; 2];
+        (self.phaser_last, self.tone, self.low_cut) = ([0.0; 2], [0.0; 2], [0.0; 2]);
+        (self.env, self.duck, self.duck_peak) = (0.0, 0.0, 0.0);
     }
 
-    pub fn run(&mut self, buf: &mut [[f32; 2]], fx: &Fx, rate: f32, bpm: f32) {
-        if fx.drive_on {
-            let g = db(fx.drive);
-            let norm = 1.0 / g.powf(0.6);
-            for s in buf.iter_mut().flatten() {
-                *s = (*s * g).tanh() * norm;
-            }
+    pub fn run(&mut self, buf: &mut [[f32; 2]], fx: &Fx, s: &Scene) {
+        for k in &fx.order {
+            self.used |= match k {
+                FxKind::Filter if fx.filter_on => self.filter(buf, fx, s.rate),
+                FxKind::Crush if fx.crush_on => self.crush(buf, fx),
+                FxKind::Drive if fx.drive_on => drive(buf, fx),
+                FxKind::Eq if fx.eq_on => self.eq(buf, fx, s.rate),
+                FxKind::Comp if fx.comp_on => self.comp(buf, fx, s.rate),
+                FxKind::Chorus if fx.chorus_on => self.chorus(buf, fx, s.rate),
+                FxKind::Phaser if fx.phaser_on => self.phaser(buf, fx, s.rate),
+                FxKind::Tremolo if fx.trem_on => self.tremolo(buf, fx, s),
+                FxKind::Delay if fx.delay_on => self.echo(buf, fx, s),
+                FxKind::Reverb if fx.reverb_on => self.reverb(buf, fx, s.rate),
+                FxKind::Width if fx.width_on => width(buf, fx.width),
+                FxKind::Duck if fx.duck_on => self.duck(buf, fx, s),
+                _ => false,
+            };
         }
-        if fx.eq_on {
-            self.eq[0].set(0, 150.0, fx.low, rate);
-            self.eq[1].set(1, fx.mid_freq, fx.mid, rate);
-            self.eq[2].set(2, 5000.0, fx.high, rate);
-            for f in buf.iter_mut() {
-                for ch in 0..2 {
-                    for e in &mut self.eq {
-                        f[ch] = e.run(f[ch], ch);
-                    }
+    }
+
+    fn filter(&mut self, buf: &mut [[f32; 2]], fx: &Fx, rate: f32) -> bool {
+        let (g, k) = (svf_g(fx.filter_freq, rate), 2.0 - 1.9 * fx.filter_res);
+        for f in buf {
+            for (c, v) in f.iter_mut().enumerate() {
+                *v = self.filt[0][c].pick(fx.filter, *v, g, k);
+                if fx.filter_steep {
+                    *v = self.filt[1][c].pick(fx.filter, *v, g, 1.4);
                 }
             }
         }
-        if fx.comp_on {
-            let atk = (-1.0 / (0.005 * rate)).exp();
-            let rel = (-1.0 / (0.12 * rate)).exp();
-            let thr = db(fx.threshold);
-            let slope = 1.0 / fx.ratio - 1.0;
-            let makeup = db(fx.makeup);
-            for f in buf.iter_mut() {
-                let p = f[0].abs().max(f[1].abs());
-                let c = if p > self.env { atk } else { rel };
-                self.env = p + (self.env - p) * c;
-                let g = if self.env > thr { (self.env / thr).powf(slope) } else { 1.0 } * makeup;
+        true
+    }
+
+    fn crush(&mut self, buf: &mut [[f32; 2]], fx: &Fx) -> bool {
+        let steps = 2f32.powf(fx.crush_bits - 1.0);
+        for f in buf {
+            self.hold += 1.0;
+            if self.hold >= fx.crush_rate {
+                self.hold = (self.hold - fx.crush_rate).min(1.0);
+                self.held = f.map(|v| (v * steps).round() / steps);
+            }
+            *f = self.held;
+        }
+        true
+    }
+
+    fn eq(&mut self, buf: &mut [[f32; 2]], fx: &Fx, rate: f32) -> bool {
+        self.eq[0].set(0, 150.0, fx.low, rate);
+        self.eq[1].set(1, fx.mid_freq, fx.mid, rate);
+        self.eq[2].set(2, 5000.0, fx.high, rate);
+        for f in buf {
+            for (c, v) in f.iter_mut().enumerate() {
+                for e in &mut self.eq {
+                    *v = e.run(*v, c);
+                }
+            }
+        }
+        true
+    }
+
+    fn comp(&mut self, buf: &mut [[f32; 2]], fx: &Fx, rate: f32) -> bool {
+        // The shortest setting acts at once, or the very start of a plucked note would slip through.
+        let atk = if fx.comp_attack <= 0.0005 { 0.0 } else { (-1.0 / (fx.comp_attack * rate)).exp() };
+        let rel = (-1.0 / (fx.comp_release * rate)).exp();
+        let thr = db(fx.threshold);
+        let slope = 1.0 / fx.ratio - 1.0;
+        let makeup = db(fx.makeup);
+        for f in buf {
+            let p = f[0].abs().max(f[1].abs());
+            let c = if p > self.env { atk } else { rel };
+            self.env = p + (self.env - p) * c;
+            let g = if self.env > thr { (self.env / thr).powf(slope) } else { 1.0 } * makeup;
+            f[0] *= g;
+            f[1] *= g;
+        }
+        true
+    }
+
+    fn chorus(&mut self, buf: &mut [[f32; 2]], fx: &Fx, rate: f32) -> bool {
+        let step = fx.chorus_rate / rate;
+        for f in buf {
+            self.chorus.push(*f);
+            self.chorus_at = (self.chorus_at + step).fract();
+            let mut wet = [0.0; 2];
+            // Two taps per side, a quarter turn apart.
+            for (n, tap) in [0.0, 0.5].into_iter().enumerate() {
+                for (c, w) in wet.iter_mut().enumerate() {
+                    let turn = ((self.chorus_at + tap + c as f32 * 0.25) * TAU).sin();
+                    let ms = 12.0 + 6.0 * n as f32 + 5.0 * fx.chorus_depth * turn;
+                    *w += self.chorus.back(ms * 0.001 * rate)[c] * 0.6;
+                }
+            }
+            for c in 0..2 {
+                f[c] = f[c] * (1.0 - fx.chorus_mix * 0.4) + wet[c] * fx.chorus_mix;
+            }
+        }
+        true
+    }
+
+    fn phaser(&mut self, buf: &mut [[f32; 2]], fx: &Fx, rate: f32) -> bool {
+        for part in buf.chunks_mut(SLICE) {
+            self.phaser_at = (self.phaser_at + fx.phaser_rate * part.len() as f32 / rate).fract();
+            let a = [0.0, 0.25].map(|side| {
+                let turn = ((self.phaser_at + side) * TAU).sin();
+                let g = (PI * 800.0 * 2f32.powf(turn * 1.8) / rate).tan();
+                (g - 1.0) / (g + 1.0)
+            });
+            for f in part {
+                for c in 0..2 {
+                    let mut y = f[c] + self.phaser_last[c] * fx.phaser_feedback;
+                    for z in &mut self.phaser[c] {
+                        let v = a[c] * y + *z;
+                        *z = y - a[c] * v + 1e-20;
+                        y = v;
+                    }
+                    self.phaser_last[c] = y;
+                    f[c] = f[c] * (1.0 - fx.phaser_mix * 0.5) + y * fx.phaser_mix * 0.7;
+                }
+            }
+        }
+        true
+    }
+
+    fn tremolo(&mut self, buf: &mut [[f32; 2]], fx: &Fx, s: &Scene) -> bool {
+        let long = (fx.trem_steps * STEP as f32) as f64;
+        if let Some(p) = s.pos {
+            self.trem_at = p / long;
+        }
+        let ease = 1.0 - (-1.0 / (0.002 * s.rate)).exp();
+        for f in buf {
+            let t = self.trem_at.fract() as f32;
+            self.trem_at += s.ticks / long;
+            let want = if fx.trem_hard { if t < 0.5 { 1.0 } else { -1.0 } } else { (t * TAU).cos() };
+            self.trem_gain += (want - self.trem_gain) * if fx.trem_hard { ease } else { 1.0 };
+            let v = self.trem_gain;
+            if fx.trem_pan {
+                f[0] *= 1.0 - fx.trem_depth * v.max(0.0);
+                f[1] *= 1.0 + fx.trem_depth * v.min(0.0);
+            } else {
+                let g = 1.0 - fx.trem_depth * (0.5 - 0.5 * v);
                 f[0] *= g;
                 f[1] *= g;
             }
         }
-        if fx.delay_on {
-            let n = self.delay.len();
-            let want = (fx.delay_steps * 15.0 / bpm * rate).clamp(1.0, (n - 2) as f32);
-            if self.dlen == 0.0 {
-                self.dlen = want;
-            }
-            for f in buf.iter_mut() {
-                self.dlen += (want - self.dlen) * 0.0005;
-                let whole = self.dlen as usize;
-                let fr = self.dlen - whole as f32;
-                let a = self.delay[(self.di + n - whole) % n];
-                let b = self.delay[(self.di + n - whole - 1) % n];
-                let y = [a[0] + (b[0] - a[0]) * fr, a[1] + (b[1] - a[1]) * fr];
-                // Crossed feedback bounces the echoes between left and right.
-                self.delay[self.di] =
-                    [f[0] * 1.2 + y[1] * fx.feedback + 1e-20, f[1] * 0.4 + y[0] * fx.feedback + 1e-20];
-                self.di = (self.di + 1) % n;
-                f[0] += y[0] * fx.delay_mix;
-                f[1] += y[1] * fx.delay_mix;
-            }
-        }
-        if fx.reverb_on {
-            let fb = 0.7 + 0.28 * fx.size;
-            let damp = fx.damp * 0.6;
-            for f in buf.iter_mut() {
-                let x = (f[0] + f[1]) * 0.03;
-                for ch in 0..2 {
-                    let mut y = 0.0;
-                    for c in &mut self.combs[ch] {
-                        y += c.run(x, fb, damp);
-                    }
-                    for a in &mut self.aps[ch] {
-                        y = a.allpass(y);
-                    }
-                    f[ch] = f[ch] * (1.0 - fx.reverb_mix * 0.5) + y * fx.reverb_mix;
-                }
-            }
-        }
+        true
     }
+
+    fn echo(&mut self, buf: &mut [[f32; 2]], fx: &Fx, s: &Scene) -> bool {
+        let want = (fx.delay_steps * 15.0 / s.bpm * s.rate).clamp(1.0, (self.delay.buf.len() - 2) as f32);
+        if self.dlen == 0.0 {
+            self.dlen = want;
+        }
+        let dull = (1.0 - fx.delay_tone) * 0.93;
+        for f in buf {
+            self.dlen += (want - self.dlen) * 0.0005;
+            let mut y = self.delay.back(self.dlen);
+            for c in 0..2 {
+                self.tone[c] = y[c] + (self.tone[c] - y[c]) * dull;
+                y[c] = self.tone[c];
+            }
+            // Crossed feedback bounces the echoes between left and right.
+            self.delay.push([f[0] * 1.2 + y[1] * fx.feedback + 1e-20, f[1] * 0.4 + y[0] * fx.feedback + 1e-20]);
+            f[0] += y[0] * fx.delay_mix;
+            f[1] += y[1] * fx.delay_mix;
+        }
+        true
+    }
+
+    fn reverb(&mut self, buf: &mut [[f32; 2]], fx: &Fx, rate: f32) -> bool {
+        let fb = 0.7 + 0.28 * fx.size;
+        let damp = fx.damp * 0.6;
+        let cut = 1.0 - (-TAU * fx.reverb_low_cut / rate).exp();
+        let dry = if fx.reverb_mix > 0.5 { 1.5 - 1.5 * fx.reverb_mix } else { 1.0 - fx.reverb_mix * 0.5 };
+        for f in buf {
+            let mut x = (f[0] + f[1]) * 0.03;
+            if fx.predelay > 0.0 {
+                self.pre.push([x; 2]);
+                x = self.pre.back(fx.predelay * rate)[0];
+            }
+            if fx.reverb_low_cut > 20.0 {
+                self.low_cut[0] += (x - self.low_cut[0]) * cut;
+                x -= self.low_cut[0];
+            }
+            for (ch, v) in f.iter_mut().enumerate() {
+                let mut y = 0.0;
+                for c in &mut self.combs[ch] {
+                    y += c.run(x, fb, damp);
+                }
+                for a in &mut self.aps[ch] {
+                    y = a.allpass(y);
+                }
+                *v = *v * dry + y * fx.reverb_mix;
+            }
+        }
+        true
+    }
+
+    fn duck(&mut self, buf: &mut [[f32; 2]], fx: &Fx, s: &Scene) -> bool {
+        let up = 1.0 - (-1.0 / (0.0015 * s.rate)).exp();
+        let down = (-1.0 / (fx.duck_release * 0.4 * s.rate)).exp();
+        let forget = (-1.0 / (2.0 * s.rate)).exp();
+        for (f, k) in buf.iter_mut().zip(s.key) {
+            // Measure against the loudest recent hit, so the depth does not depend on the kick's volume.
+            let p = k[0].abs().max(k[1].abs());
+            self.duck_peak = (self.duck_peak * forget).max(p).max(0.01);
+            let want = p / self.duck_peak;
+            self.duck = if want > self.duck { self.duck + (want - self.duck) * up } else { self.duck * down };
+            let g = 1.0 - fx.duck * self.duck.min(1.0);
+            f[0] *= g;
+            f[1] *= g;
+        }
+        true
+    }
+}
+
+fn drive(buf: &mut [[f32; 2]], fx: &Fx) -> bool {
+    let g = db(fx.drive);
+    let norm = 1.0 / g.powf(0.6);
+    for s in buf.iter_mut().flatten() {
+        let y = if fx.drive_hard { (*s * g).clamp(-1.0, 1.0) } else { (*s * g).tanh() } * norm;
+        *s += (y - *s) * fx.drive_mix;
+    }
+    false
+}
+
+fn width(buf: &mut [[f32; 2]], w: f32) -> bool {
+    for f in buf {
+        let (m, s) = ((f[0] + f[1]) * 0.5, (f[0] - f[1]) * 0.5 * w);
+        *f = [m + s, m - s];
+    }
+    false
 }
 
 /// Keeps the master below 0 dBFS: instant attack, smooth recovery.
 pub struct Limiter {
     g: f32,
+    /// The lowest gain so far.
+    pub least: f32,
 }
 impl Limiter {
     pub fn new() -> Self {
-        Self { g: 1.0 }
+        Self { g: 1.0, least: 1.0 }
     }
     pub fn run(&mut self, buf: &mut [[f32; 2]], rate: f32) {
         let up = 1.0 - (-1.0 / (0.15 * rate)).exp();
@@ -560,6 +1189,7 @@ impl Limiter {
             let p = f[0].abs().max(f[1].abs());
             if p * self.g > 0.98 {
                 self.g = 0.98 / p;
+                self.least = self.least.min(self.g);
             }
             for s in f {
                 *s = if s.is_finite() { (*s * self.g).clamp(-1.0, 1.0) } else { 0.0 };

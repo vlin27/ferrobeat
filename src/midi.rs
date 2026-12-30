@@ -1,5 +1,6 @@
 //! MIDI file import and export.
 
+use crate::auto::{Curve, Point, Target, Tempo, setting};
 use crate::engine::Song;
 use crate::model::*;
 use midly::num::{u4, u7, u15, u24, u28};
@@ -9,19 +10,37 @@ use std::collections::BTreeMap;
 const DRUMS: u8 = 9; // channel 10, counting from 1
 
 fn drum_of(key: u8) -> DrumKind {
+    use DrumKind::*;
     match key {
-        35 | 36 | 41 | 43 | 45 | 47 | 48 | 50 => DrumKind::Kick,
-        37 | 38 | 40 => DrumKind::Snare,
-        39 => DrumKind::Clap,
-        _ => DrumKind::Hat,
+        35 | 36 => Kick,
+        38 | 40 => Snare,
+        37 => Rim,
+        39 => Clap,
+        41 | 43 | 45 | 47 | 48 | 50 => Tom,
+        46 => OpenHat,
+        49 | 52 | 55 | 57 => Crash,
+        51 | 53 | 59 => Ride,
+        56 => Cowbell,
+        60..=66 => Conga,
+        54 | 69 | 70 | 82 => Shaker,
+        _ => Hat,
     }
 }
 fn drum_key(k: DrumKind) -> u8 {
+    use DrumKind::*;
     match k {
-        DrumKind::Kick => 36,
-        DrumKind::Snare => 38,
-        DrumKind::Clap => 39,
-        DrumKind::Hat => 42,
+        Kick => 36,
+        Snare => 38,
+        Clap | Snap => 39,
+        Hat | Vinyl => 42,
+        OpenHat => 46,
+        Ride => 51,
+        Crash => 49,
+        Tom => 47,
+        Conga => 63,
+        Rim => 37,
+        Cowbell => 56,
+        Shaker => 70,
     }
 }
 
@@ -33,7 +52,7 @@ pub fn import(p: &mut Project, bytes: &[u8]) -> Result<usize, String> {
         return Err("This MIDI file counts in film frames, which is not supported.".into());
     };
     let scale = |t: u64| (t as f64 * PPQ as f64 / (ppq.as_int().max(1)) as f64).round().min(MAX_TICK as f64) as u32;
-    let mut bpm = None;
+    let mut tempos: Vec<(u32, f32)> = vec![];
     // One part for each track and MIDI channel, and for each kind of drum.
     let mut parts: BTreeMap<(usize, u8, u8), (String, Option<DrumKind>, Vec<Note>)> = BTreeMap::new();
     for (ti, track) in smf.tracks.iter().enumerate() {
@@ -44,8 +63,8 @@ pub fn import(p: &mut Project, bytes: &[u8]) -> Result<usize, String> {
             now += e.delta.as_int() as u64;
             match e.kind {
                 TrackEventKind::Meta(MetaMessage::TrackName(n)) => title = String::from_utf8_lossy(n).trim().into(),
-                TrackEventKind::Meta(MetaMessage::Tempo(us)) if bpm.is_none() && us.as_int() > 0 => {
-                    bpm = Some(60e6 / us.as_int() as f32);
+                TrackEventKind::Meta(MetaMessage::Tempo(us)) if us.as_int() > 0 => {
+                    tempos.push((scale(now), (60e6 / us.as_int() as f32).clamp(20.0, 400.0)));
                 }
                 TrackEventKind::Midi { channel, message } => {
                     let ch = channel.as_int();
@@ -72,8 +91,8 @@ pub fn import(p: &mut Project, bytes: &[u8]) -> Result<usize, String> {
                         let start = scale(from);
                         let vel = vel as f32 / 127.0;
                         part.2.push(match kind {
-                            Some(_) => Note { start, len: STEP, key: STEP_KEY, vel },
-                            None => Note { start, len: scale(now).saturating_sub(start).max(1), key, vel },
+                            Some(_) => Note::new(start, STEP, STEP_KEY, vel),
+                            None => Note::new(start, scale(now).saturating_sub(start).max(1), key, vel),
                         });
                     }
                 }
@@ -87,9 +106,17 @@ pub fn import(p: &mut Project, bytes: &[u8]) -> Result<usize, String> {
     if p.channels.len() + parts.len() > MAX_CHANNELS {
         return Err(format!("That would go over the limit of {MAX_CHANNELS} channels."));
     }
-    if let Some(b) = bpm {
-        p.bpm = b.clamp(20.0, 400.0);
+    tempos.sort_by_key(|t| t.0);
+    if let Some(&(_, b)) = tempos.first() {
+        p.bpm = b;
+        p.curves.retain(|c| c.target != Target::Tempo);
     }
+    tempos.dedup_by_key(|t| t.1);
+    let climb = (tempos.len() > 1).then(|| {
+        let s = setting(p, &Target::Tempo);
+        let height = |v: f32| s.as_ref().map_or(0.0, |s| s.range.height(v));
+        tempos.iter().map(|&(tick, v)| Point { tick, value: height(v), hold: true }).collect::<Vec<_>>()
+    });
     const LONG: u32 = BAR * 16;
     let count = parts.len();
     let end = parts.values().flat_map(|x| &x.2).map(|n| n.start + 1).max().unwrap_or(1);
@@ -110,10 +137,17 @@ pub fn import(p: &mut Project, bytes: &[u8]) -> Result<usize, String> {
             pat.notes[*ch] = here.map(|n| Note { start: n.start - from, ..*n }).collect();
         }
         if pat.notes.iter().any(|n| !n.is_empty()) {
-            p.clips.push(Clip { pattern: at, lane, start: from, len: bars * BAR });
+            p.clips.push(Clip::new(at, lane, from, bars * BAR));
         } else {
             p.remove_pattern(at);
         }
+    }
+    if let Some(points) = climb {
+        let i = p.add_curve(Target::Tempo, 0.0);
+        let c = &mut p.curves[i];
+        // The last tempo lasts after the curve ends.
+        let len = points.last().map_or(0, |q| q.tick).max(STEP);
+        *c = Curve { points, len, ..c.clone() };
     }
     Ok(count)
 }
@@ -126,8 +160,21 @@ pub fn export(p: &Project) -> Result<Vec<u8>, String> {
     }
     let mut smf = Smf::new(Header::new(Format::Parallel, Timing::Metrical(u15::new(PPQ as u16))));
     let meta = |m| TrackEvent { delta: u28::new(0), kind: TrackEventKind::Meta(m) };
-    let tempo = u24::new((60e6 / p.bpm).round() as u32);
-    smf.tracks.push(vec![meta(MetaMessage::Tempo(tempo)), meta(MetaMessage::EndOfTrack)]);
+    // The format has no gliding tempo, so follow a curve in small steps.
+    let tempo = Tempo::new(p);
+    let (mut first, mut at, mut last) = (vec![], 0, 0);
+    for t in (0..=if tempo.changes() { p.song_len() } else { 0 }).step_by(STEP as usize / 2) {
+        let us = (60e6 / tempo.bpm(t as f64)).round() as u32;
+        if us != last {
+            first.push(TrackEvent {
+                delta: u28::new(t - at),
+                kind: TrackEventKind::Meta(MetaMessage::Tempo(u24::new(us))),
+            });
+            (at, last) = (t, us);
+        }
+    }
+    first.push(meta(MetaMessage::EndOfTrack));
+    smf.tracks.push(first);
     let mut next = 0;
     for (ci, c) in p.channels.iter().enumerate() {
         let drum = if let Instrument::Drum(d) = &c.instrument { Some(d.kind) } else { None };
@@ -141,7 +188,7 @@ pub fn export(p: &Project) -> Result<Vec<u8>, String> {
         };
         // Note-offs sort before note-ons at the same moment, so repeated notes stay separate.
         let mut list = vec![];
-        for e in song.song.0.iter().filter(|e| e.channel == ci) {
+        for e in song.song.0.iter().filter(|e| e.channel == ci && !e.slide) {
             let key = u7::new(drum.map_or(e.key, drum_key));
             let from = e.tick.round() as u32;
             let to = ((e.tick + e.len).round() as u32).max(from + 1);
@@ -176,13 +223,19 @@ mod tests {
     fn a_song_survives_the_trip_through_midi() {
         let mut p = Project::demo();
         p.swing = 0.0;
+        let c = p.add_curve(Target::Tempo, 0.25);
+        p.curves[c].points[1].value = 0.5;
         let file = export(&p).unwrap();
         let mut q = Project::empty();
         q.channels.clear();
         q.sanitize();
         assert_eq!(import(&mut q, &file).unwrap(), 6); // the demo never uses its snare
         q.sanitize();
-        assert!((q.bpm - p.bpm).abs() < 0.01);
+        let (a, b) = (Tempo::new(&p), Tempo::new(&q));
+        for bar in 0..12 {
+            let t = (bar * BAR) as f64;
+            assert!((a.secs(t) - b.secs(t)).abs() < 0.05, "{} {}", a.secs(t), b.secs(t));
+        }
         let events = |p: &Project| {
             let s = Song::compile(p, vec![None; p.channels.len()], 0);
             let mut v: Vec<_> = (s.song.0.iter())
@@ -205,9 +258,9 @@ mod tests {
     #[test]
     fn long_files_split_and_bad_ones_are_refused() {
         let mut p = Project::empty();
-        p.patterns[0].notes[0].push(Note { start: 0, len: STEP, key: STEP_KEY, vel: 0.8 });
+        p.patterns[0].notes[0].push(Note::new(0, STEP, STEP_KEY, 0.8));
         for bar in [0, 40] {
-            p.clips.push(Clip { pattern: 0, lane: 0, start: bar * BAR, len: BAR });
+            p.clips.push(Clip::new(0, 0, bar * BAR, BAR));
         }
         let file = export(&p).unwrap();
         let mut q = Project::empty();

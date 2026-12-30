@@ -32,6 +32,7 @@ pub struct Found {
 impl Found {
     pub fn make(&self) -> PluginRef {
         PluginRef {
+            edits: 0,
             id: new_id(),
             name: self.name.clone(),
             path: self.path.clone(),
@@ -143,6 +144,7 @@ pub struct Moment {
     pub playing: bool,
     pub bpm: f64,
     pub ticks: f64,
+    pub secs: f64,
     pub rate: f64,
 }
 
@@ -196,7 +198,7 @@ impl Node {
         let _ = p.set_tempo(now.bpm);
         let _ = p.set_playing(now.playing);
         let _ = p.set_transport_position(vst3_host::plugin::TransportPosition {
-            samples: (quarters * 60.0 / now.bpm * now.rate) as i64,
+            samples: (now.secs * now.rate) as i64,
             quarter_notes: quarters,
         });
         notes(&mut p);
@@ -404,6 +406,7 @@ mod tests {
     #[test]
     fn a_song_cannot_name_any_file_as_a_plugin() {
         let mut r = PluginRef {
+            edits: 0,
             id: 1,
             name: "Evil".into(),
             path: "/tmp/evil.vst3".into(),
@@ -423,6 +426,7 @@ mod tests {
         };
         let class_id = vst3_host::list_plugin_classes(&path).unwrap().classes[0].class_id.clone();
         Some(PluginRef {
+            edits: 0,
             id: 7,
             name: file.into(),
             path: path.to_string_lossy().into(),
@@ -437,7 +441,12 @@ mod tests {
         let Some(r) = real("ZamEQ2.vst3") else { return };
         let live = Live::load(&r, 48000.0).unwrap();
         let mut buf = [[0.25, -0.5]; 128];
-        live.node.effect(true, &mut buf, Moment { playing: true, bpm: 120.0, ticks: 0.0, rate: 48000.0 }, false);
+        live.node.effect(
+            true,
+            &mut buf,
+            Moment { playing: true, bpm: 120.0, ticks: 0.0, secs: 0.0, rate: 48000.0 },
+            false,
+        );
         assert_eq!(buf, [[0.25, -0.5]; 128]);
     }
 
@@ -449,7 +458,7 @@ mod tests {
         p.channels.truncate(1);
         p.channels[0].instrument = Instrument::Plugin(r);
         p.patterns = vec![Pattern::new("P".into(), 1)];
-        p.patterns[0].notes[0].push(Note { start: 0, len: PPQ, key: 69, vel: 1.0 });
+        p.patterns[0].notes[0].push(Note::new(0, PPQ, 69, 1.0));
         p.clips.clear();
         p.sanitize();
         p.bpm = 120.0;

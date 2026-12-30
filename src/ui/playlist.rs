@@ -41,9 +41,57 @@ impl Item {
     }
 }
 
+/// A copied item.
+#[derive(Clone)]
+enum Copied {
+    Pattern(Clip),
+    Curve(auto::Curve),
+    Audio(AudioClip),
+}
+impl Copied {
+    fn of(i: Item, p: &Project) -> Copied {
+        match i {
+            Item::Pattern(i) => Copied::Pattern(p.clips[i]),
+            Item::Curve(i) => Copied::Curve(p.curves[i].clone()),
+            Item::Audio(i) => Copied::Audio(p.audio[i].clone()),
+        }
+    }
+    fn paste(self, p: &mut Project) -> Item {
+        match self {
+            Copied::Pattern(c) => {
+                p.clips.push(c);
+                Item::Pattern(p.clips.len() - 1)
+            }
+            Copied::Curve(c) => {
+                p.curves.push(c);
+                Item::Curve(p.curves.len() - 1)
+            }
+            Copied::Audio(c) => {
+                p.audio.push(c);
+                Item::Audio(p.audio.len() - 1)
+            }
+        }
+    }
+    fn start(&mut self) -> &mut u32 {
+        match self {
+            Copied::Pattern(c) => &mut c.start,
+            Copied::Curve(c) => &mut c.start,
+            Copied::Audio(c) => &mut c.start,
+        }
+    }
+}
+
 enum Drag {
-    Move { i: Item, tick: f32, orig: u32 },
-    Resize { i: Item },
+    /// The items with where they were, and the lane and tick where the drag began.
+    Move {
+        all: Vec<(Item, usize, u32)>,
+        tick: f32,
+        lane: usize,
+    },
+    Select(Pos2),
+    Resize {
+        i: Item,
+    },
     Erase,
     Seek,
 }
@@ -54,16 +102,26 @@ pub struct State {
     /// The audio clip whose settings show above.
     pub chosen: Option<usize>,
     pub area: Option<Rect>,
+    selection: Vec<Item>,
+    clipboard: Vec<Copied>,
 }
 impl Default for State {
     fn default() -> Self {
-        State { view: View { x: 0.0, y: 0.0, zx: 0.14 }, drag: None, chosen: None, area: None }
+        State {
+            view: View { x: 0.0, y: 0.0, zx: 0.14 },
+            drag: None,
+            chosen: None,
+            area: None,
+            selection: vec![],
+            clipboard: vec![],
+        }
     }
 }
 
 impl App {
     /// Settings of the chosen audio clip, or the button to add one. True if a clip is chosen.
     pub fn audio_header(&mut self, ui: &mut Ui) -> bool {
+        let tempo = auto::Tempo::new(&self.project);
         let Some(c) = self.playlist.chosen.and_then(|i| self.project.audio.get_mut(i)) else {
             if ui.button("Add audio...").on_hover_text("Place sound files on the playlist").clicked() {
                 self.dialog(ui.ctx(), |d| d.add_filter("Sound files", &files::AUDIO).pick_files().map(Job::Audio));
@@ -81,8 +139,117 @@ impl App {
             DragValue::new(&mut c.offset).range(0.0..=36000.0).speed(0.01).max_decimals(3).prefix("Skip ").suffix(" s"),
         )
         .on_hover_text("How much of the file's start to leave out");
+        let mut on = c.bpm > 0.0;
+        let tip = "Stretch the recording to the song's tempo, without changing its pitch";
+        if toggle(ui, &mut on, "Fit tempo", ACCENT, tip).clicked() {
+            let secs = self
+                .samples
+                .get(&c.path)
+                .and_then(|s| s.as_ref().ok())
+                .map_or(1.0, |s| s.frames.len() as f64 / s.rate as f64);
+            let bpm = if on { crate::stretch::guess(&c.name, secs, self.project.bpm) } else { 0.0 };
+            c.fit(bpm, &tempo);
+        }
+        if c.bpm > 0.0 {
+            let mut bpm = c.bpm;
+            let v = DragValue::new(&mut bpm).range(20.0..=400.0).speed(0.1).max_decimals(2).suffix(" BPM");
+            if ui.add(v).on_hover_text("The recording's own tempo").changed() {
+                c.fit(bpm, &tempo);
+            }
+        }
         ui.label(RichText::new(&c.name).color(DIM));
         true
+    }
+
+    fn erase(&mut self, items: Vec<Item>) {
+        let gone = |i: Item| items.contains(&i);
+        let mut n = 0..;
+        self.project.clips.retain(|_| !gone(Item::Pattern(n.next().unwrap_or(0))));
+        let mut n = 0..;
+        self.project.curves.retain(|_| !gone(Item::Curve(n.next().unwrap_or(0))));
+        let mut n = 0..;
+        self.project.audio.retain(|_| !gone(Item::Audio(n.next().unwrap_or(0))));
+        self.playlist.selection.clear();
+        self.playlist.chosen = None;
+    }
+
+    /// Cuts a clip in two at a tick.
+    fn cut_clip(&mut self, i: Item, at: u32) {
+        let (_, start, len) = i.place(&mut self.project);
+        let (start, end) = (*start, *start + *len);
+        if at <= start || at >= end {
+            return;
+        }
+        let mut part = Copied::of(i, &self.project);
+        match &mut part {
+            Copied::Pattern(c) => {
+                c.offset = (c.offset + at - start) % self.project.patterns[c.pattern].len();
+                (c.start, c.len) = (at, end - at);
+            }
+            Copied::Audio(c) => {
+                let tempo = auto::Tempo::new(&self.project);
+                c.offset = match c.bpm > 0.0 {
+                    true => c.file_secs((at - start) as f64) as f32,
+                    false => c.offset + (tempo.secs(at as f64) - tempo.secs(start as f64)) as f32,
+                };
+                (c.start, c.len) = (at, end - at);
+            }
+            Copied::Curve(_) => return self.say("Automation cannot be cut. Add points to it instead."),
+        }
+        *i.place(&mut self.project).2 = at - start;
+        part.paste(&mut self.project);
+    }
+
+    /// Select all, copy, cut, paste, duplicate and delete.
+    fn clip_keys(&mut self, ui: &mut Ui) {
+        if ui.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::A)) {
+            let p = &self.project;
+            let all = (0..p.clips.len()).map(Item::Pattern).chain((0..p.curves.len()).map(Item::Curve));
+            self.playlist.selection = all.chain((0..p.audio.len()).map(Item::Audio)).collect();
+        }
+        let some = self.playlist.selection.clone();
+        let copy = |p: &Project| some.iter().map(|i| Copied::of(*i, p)).collect::<Vec<_>>();
+        if ui.input_mut(|i| {
+            i.consume_key(Modifiers::NONE, Key::Delete) || i.consume_key(Modifiers::NONE, Key::Backspace)
+        }) {
+            self.erase(some.clone());
+        }
+        if ui.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::B)) && !some.is_empty() {
+            let v = copy(&self.project);
+            self.paste_clips(v);
+        }
+        for e in ui.input(|i| i.events.clone()) {
+            match e {
+                Event::Copy | Event::Cut if !some.is_empty() => {
+                    self.playlist.clipboard = copy(&self.project);
+                    // The clipboard needs some text, or the system sends no paste event later.
+                    ui.ctx().copy_text(format!("{} clips", some.len()));
+                    if matches!(e, Event::Cut) {
+                        self.erase(some.clone());
+                    }
+                }
+                Event::Paste(_) if !self.playlist.clipboard.is_empty() => {
+                    let v = self.playlist.clipboard.clone();
+                    self.paste_clips(v);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// Puts clips straight after the place they were copied from, on a bar line, and selects them.
+    fn paste_clips(&mut self, mut v: Vec<Copied>) {
+        let end = |c: &Copied| match c {
+            Copied::Pattern(c) => c.start + c.len,
+            Copied::Curve(c) => c.start + c.len,
+            Copied::Audio(c) => c.start + c.len,
+        };
+        let from = v.iter_mut().map(|c| *c.start()).min().unwrap_or(0);
+        let shift = (v.iter().map(end).max().unwrap_or(0) - from).div_ceil(BAR) * BAR;
+        // A curve is never doubled over itself, because only the later one would count.
+        v.iter_mut().for_each(|c| *c.start() += shift);
+        self.playlist.selection = v.iter().map(|c| c.clone().paste(&mut self.project)).collect();
+        self.playlist.clipboard = v;
     }
 
     pub fn playlist(&mut self, ui: &mut Ui) {
@@ -104,15 +271,22 @@ impl App {
         let tick_at = |x: f32| vx + (x - grid.left()) / zx;
         let lane_at = |y: f32| (((y - grid.top() + vy) / LANE).max(0.0) as usize).min(LANES - 1);
 
-        let (pressed, right, down, pos, alt) = ui.input(|i| {
+        let n = (self.project.clips.len(), self.project.curves.len(), self.project.audio.len());
+        self.playlist.selection.retain(|i| match i {
+            Item::Pattern(i) => *i < n.0,
+            Item::Curve(i) => *i < n.1,
+            Item::Audio(i) => *i < n.2,
+        });
+        let (pressed, right, down, pos, mods) = ui.input(|i| {
             (
                 i.pointer.primary_pressed(),
                 i.pointer.secondary_pressed(),
                 i.pointer.any_down(),
                 i.pointer.interact_pos(),
-                i.modifiers.alt,
+                i.modifiers,
             )
         });
+        let alt = mods.alt;
         // Clips line up on beats at the finest, unless Alt is held.
         let snap = if alt { STEP } else { self.snap.max(PPQ) } as f32;
         let hit = |project: &Project, p: Pos2| {
@@ -127,7 +301,15 @@ impl App {
             if grid.contains(p) && p.y < y_of(LANES) {
                 if right {
                     drag = Some(Drag::Erase);
+                } else if mods.command {
+                    drag = Some(Drag::Select(p));
+                } else if let Some(i) = hit(&self.project, p).filter(|_| mods.shift) {
+                    self.playlist.selection.clear();
+                    self.cut_clip(i, ((tick_at(p.x) / snap).round() * snap) as u32);
                 } else if let Some(i) = hit(&self.project, p) {
+                    if !self.playlist.selection.contains(&i) {
+                        self.playlist.selection.clear();
+                    }
                     self.playlist.chosen = None;
                     match i {
                         Item::Audio(i) => self.playlist.chosen = Some(i),
@@ -142,8 +324,16 @@ impl App {
                     drag = Some(if near_edge(*start, *len, p.x) {
                         Drag::Resize { i }
                     } else {
-                        Drag::Move { i, tick: tick_at(p.x), orig: *start }
+                        let some = self.playlist.selection.clone();
+                        let all = if some.is_empty() { vec![i] } else { some };
+                        let place = |i: Item| {
+                            let (lane, start, _) = i.place(&mut self.project);
+                            (i, *lane, *start)
+                        };
+                        Drag::Move { all: all.into_iter().map(place).collect(), tick: tick_at(p.x), lane: lane_at(p.y) }
                     });
+                } else if !self.playlist.selection.is_empty() {
+                    self.playlist.selection.clear(); // a click beside the selection only lets go of it
                 } else {
                     self.playlist.chosen = None;
                     let coarse = snap.max(BAR as f32);
@@ -151,41 +341,59 @@ impl App {
                     let start = ((tick_at(p.x) / step).floor() * step) as u32;
                     let len = self.project.patterns[self.pattern].len();
                     let clips = &mut self.project.clips;
-                    clips.push(Clip { pattern: self.pattern, lane: lane_at(p.y), start, len });
-                    drag = Some(Drag::Move { i: Item::Pattern(clips.len() - 1), tick: tick_at(p.x), orig: start });
+                    clips.push(Clip::new(self.pattern, lane_at(p.y), start, len));
+                    let all = vec![(Item::Pattern(clips.len() - 1), lane_at(p.y), start)];
+                    drag = Some(Drag::Move { all, tick: tick_at(p.x), lane: lane_at(p.y) });
                 }
             } else if p.y < grid.top() && p.x > grid.left() && !right {
                 drag = Some(Drag::Seek);
             }
         }
         if let (Some(d), Some(p)) = (&drag, pos) {
-            match *d {
-                Drag::Move { i, tick, orig } => {
-                    let dt = ((tick_at(p.x) - tick) / snap).round() * snap;
-                    let (lane, start, _) = i.place(&mut self.project);
-                    *start = (orig as f32 + dt).max(0.0) as u32;
-                    *lane = lane_at(p.y);
+            match d {
+                Drag::Move { all, tick, lane } => {
+                    let first = all.iter().map(|a| a.2).min().unwrap_or(0) as f32;
+                    let (top, low) = all.iter().fold((LANES, 0), |a, b| (a.0.min(b.1), a.1.max(b.1)));
+                    let dt = (((tick_at(p.x) - tick) / snap).round() * snap).max(-first);
+                    let dl = lane_at(p.y) as i64 - *lane as i64;
+                    let dl = dl.clamp(-(top as i64), (LANES - 1 - low) as i64);
+                    for (i, l, s) in all {
+                        let (lane, start, _) = i.place(&mut self.project);
+                        *start = (*s as f32 + dt) as u32;
+                        *lane = (*l as i64 + dl) as usize;
+                    }
+                }
+                Drag::Select(from) => {
+                    let b = Rect::from_two_pos(*from, p);
+                    let inside = |i: Item, p: &mut Project| {
+                        let (lane, start, len) = i.place(p);
+                        let y = y_of(*lane);
+                        let r = pos2(x_of(*start as f32), y)..=pos2(x_of((*start + *len) as f32), y + LANE);
+                        b.intersects(Rect::from_min_max(*r.start(), *r.end()))
+                    };
+                    let all = (0..n.0).map(Item::Pattern).chain((0..n.1).map(Item::Curve));
+                    let all = all.chain((0..n.2).map(Item::Audio));
+                    self.playlist.selection = all.filter(|i| inside(*i, &mut self.project)).collect();
                 }
                 Drag::Resize { i } => {
                     let end = (tick_at(p.x) / snap).round() * snap;
                     let (_, start, len) = i.place(&mut self.project);
                     *len = (end - *start as f32).max(snap) as u32;
                 }
-                Drag::Erase => match hit(&self.project, p) {
-                    Some(Item::Pattern(i)) => drop(self.project.clips.remove(i)),
-                    Some(Item::Curve(i)) => drop(self.project.curves.remove(i)),
-                    Some(Item::Audio(i)) => {
-                        self.project.audio.remove(i);
-                        self.playlist.chosen = None;
+                Drag::Erase => {
+                    if let Some(i) = hit(&self.project, p) {
+                        self.erase(vec![i]);
                     }
-                    None => {}
-                },
+                }
                 Drag::Seek => {
                     let t = ((tick_at(p.x) / PPQ as f32).round() * PPQ as f32).clamp(0.0, song as f32 - 1.0);
                     self.set_song_mode(true);
                     self.send(Cmd::Seek(t as f64));
                 }
             }
+        }
+        if !down && !ui.ctx().egui_wants_keyboard_input() {
+            self.clip_keys(ui);
         }
         // Sounds dragged in from the browser.
         if let (Some(f), Some(q)) = (r.dnd_release_payload::<browser::Dragged>(), pos.filter(|q| grid.contains(*q))) {
@@ -220,14 +428,31 @@ impl App {
         let side = ui.painter_at(Rect::from_min_max(pos2(full.left(), grid.top()), grid.left_bottom()));
         for l in 0..LANES {
             let row = Rect::from_min_size(pos2(full.left(), y_of(l)), vec2(NAMES - 2.0, LANE - 1.0));
+            let mute = self.project.lane_mute(l);
             side.rect_filled(row, 2.0, PANEL);
-            side.text(
-                row.left_center() + vec2(6.0, 0.0),
-                Align2::LEFT_CENTER,
-                format!("Track {}", l + 1),
+            side.circle_filled(row.left_bottom() + vec2(10.0, -10.0), 4.0, if mute { BG } else { GREEN });
+            let c = if mute { LINE_BAR } else { DIM };
+            side.with_clip_rect(row.intersect(side.clip_rect())).text(
+                row.left_top() + vec2(5.0, 5.0),
+                Align2::LEFT_TOP,
+                self.project.lane_name(l),
                 FontId::proportional(12.0),
-                DIM,
+                c,
             );
+            let r = ui.interact(row.intersect(side.clip_rect()), r.id.with(("lane", l)), Sense::click());
+            if r.clicked() {
+                self.project.lane_mut(l).mute = !mute;
+            }
+            r.on_hover_text("Click to mute this track, right-click to name it").context_menu(|ui| {
+                let mut name = self.project.lane_name(l);
+                let t = ui.text_edit_singleline(&mut name);
+                if ui.memory(|m| m.focused().is_none()) {
+                    t.request_focus();
+                }
+                if t.changed() {
+                    self.project.lane_mut(l).name = name;
+                }
+            });
         }
         let ruler = ui.painter_at(Rect::from_min_max(pos2(grid.left(), full.top()), pos2(full.right(), grid.top())));
         ruler_labels(&ruler, full.top(), vx, zx, grid);
@@ -240,7 +465,8 @@ impl App {
             if !b.intersects(grid) {
                 continue;
             }
-            let color = col(PALETTE[c.pattern % PALETTE.len()]);
+            let faint = if self.project.lane_mute(c.lane) { 0.35 } else { 1.0 };
+            let color = BG.lerp_to_gamma(col(PALETTE[c.pattern % PALETTE.len()]), faint);
             g.rect_filled(b, 3.0, BG.lerp_to_gamma(color, 0.35));
             let head = Rect::from_min_size(b.min, vec2(b.width(), 14.0));
             g.rect_filled(head, 3.0, color);
@@ -257,17 +483,22 @@ impl App {
             let seen = body.intersect(grid);
             let (cols, rows) = (seen.width().max(0.0) as usize + 1, body.height() as usize + 1);
             let mut on = vec![false; cols * rows];
-            let mut at = 0;
-            while at < c.len {
-                if x_of((c.start + at + pat.len()) as f32) < seen.left() {
-                    at += pat.len();
+            let (start, len, plen) = (c.start as i64, c.len as i64, pat.len() as i64);
+            let mut at = -(c.offset as i64);
+            while at < len {
+                if x_of((start + at + plen) as f32) < seen.left() {
+                    at += plen;
                     continue;
                 }
-                if x_of((c.start + at) as f32) > seen.right() {
+                if x_of((start + at) as f32) > seen.right() {
                     break;
                 }
-                for (ch, n) in all().filter(|(_, n)| n.start < pat.len() && at + n.start < c.len) {
-                    let x = x_of((c.start + at + n.start) as f32);
+                for (ch, n) in all() {
+                    let t = at + n.start as i64;
+                    if n.start >= pat.len() || !(0..len).contains(&t) {
+                        continue;
+                    }
+                    let x = x_of((start + t) as f32);
                     let y = body.bottom() - (row(ch, n) - lo) / (hi - lo).max(1.0) * (body.height() - 2.0) - 2.0;
                     // One pixel short, so that notes in a row stay apart.
                     let from = (x - seen.left()).round();
@@ -276,7 +507,7 @@ impl App {
                     let row = ((y - body.top()).max(0.0) as usize).min(rows - 1) * cols;
                     on[row + from..row + to].fill(true);
                 }
-                at += pat.len();
+                at += plen;
             }
             for (y, line) in on.chunks(cols).enumerate() {
                 let mut x = 0;
@@ -292,6 +523,7 @@ impl App {
                 g.rect_stroke(b, 3.0, Stroke::new(1.0, TEXT), StrokeKind::Inside);
             }
         }
+        let tempo = auto::Tempo::new(&self.project);
         for (i, c) in self.project.audio.iter().enumerate() {
             let b = Rect::from_min_max(
                 pos2(x_of(c.start as f32), y_of(c.lane) + 1.0),
@@ -309,12 +541,18 @@ impl App {
             let mid = b.top() + 15.0 + (b.height() - 16.0) / 2.0;
             match self.samples.get(&c.path) {
                 Some(Ok(s)) => {
-                    // Frames of the file per pixel.
-                    let per = 60.0 / (self.project.bpm * PPQ as f32) / zx * s.rate;
-                    let skip = c.offset * s.rate;
+                    let begin = tempo.secs(c.start as f64);
+                    let frame = |x: f32| {
+                        let ticks = ((x - b.left()) / zx) as f64;
+                        let secs = match c.bpm > 0.0 {
+                            true => c.file_secs(ticks),
+                            false => tempo.secs(c.start as f64 + ticks) - begin + c.offset as f64,
+                        };
+                        (secs * s.rate as f64).max(0.0) as usize
+                    };
                     for px in seen.left() as i32..seen.right() as i32 {
-                        let from = ((px as f32 - b.left()) * per + skip).max(0.0) as usize;
-                        let pk = s.peak(from, (per as usize).max(1)) * c.volume * c.volume;
+                        let from = frame(px as f32);
+                        let pk = s.peak(from, (frame(px as f32 + 1.0) - from).max(1)) * c.volume * c.volume;
                         let h = pk.min(1.0) * (b.height() - 18.0) / 2.0;
                         bp.vline(px as f32 + 0.5, mid - h..=mid + h + 0.5, Stroke::new(1.0, color));
                     }
@@ -344,6 +582,19 @@ impl App {
             curve::draw(&bp, Rect::from_min_max(b.min + vec2(0.0, 16.0), b.max - vec2(0.0, 3.0)), c, GREEN);
             let edge = if i == self.curve.shown { TEXT } else { GREEN.gamma_multiply(0.5) };
             g.rect_stroke(b, 3.0, Stroke::new(1.0, edge), StrokeKind::Inside);
+        }
+        for i in self.playlist.selection.clone() {
+            let (lane, start, len) = i.place(&mut self.project);
+            let (x, y) = (x_of(*start as f32)..=x_of((*start + *len) as f32) - 1.0, y_of(*lane));
+            g.rect_stroke(
+                Rect::from_x_y_ranges(x, y + 1.0..=y + LANE - 2.0),
+                3.0,
+                Stroke::new(2.0, Color32::WHITE),
+                StrokeKind::Inside,
+            );
+        }
+        if let (Some(Drag::Select(from)), Some(at)) = (&drag, pos) {
+            g.rect_stroke(Rect::from_two_pos(*from, at), 0.0, Stroke::new(1.0, ACCENT), StrokeKind::Inside);
         }
         if self.project.clips.is_empty() && self.project.audio.is_empty() {
             g.text(

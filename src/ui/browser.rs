@@ -170,10 +170,21 @@ impl App {
         };
         let secs = s.frames.len() as f64 / s.rate as f64;
         self.samples.insert(key.clone(), Ok(s));
-        let len = ((secs * self.project.bpm as f64 / 60.0 * PPQ as f64).ceil() as u32).clamp(STEP, MAX_TICK);
+        let end = auto::Tempo::new(&self.project).after(start as f64, secs);
+        let len = ((end - start as f64 - 1e-6).ceil() as u32).clamp(STEP, MAX_TICK);
         let lane = lane.unwrap_or_else(|| self.project.free_lane(start, len));
         let name = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
-        self.project.audio.push(AudioClip { path: key, name, lane, start, len, offset: 0.0, volume: 1.0, insert: 0 });
+        self.project.audio.push(AudioClip {
+            path: key,
+            name,
+            lane,
+            start,
+            len,
+            offset: 0.0,
+            volume: 1.0,
+            insert: 0,
+            bpm: 0.0,
+        });
         self.playlist.chosen = Some(self.project.audio.len() - 1);
     }
 }

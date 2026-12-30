@@ -2,7 +2,7 @@
 
 use super::widgets::*;
 use super::*;
-use crate::auto::{self, Curve, Point, Target};
+use crate::auto::{Curve, Point};
 
 #[derive(Default)]
 pub struct State {
@@ -36,7 +36,7 @@ impl App {
                 Some(i) => i,
                 None => {
                     // Plugins report their own value; the rest is looked up.
-                    let v = v.or_else(|| auto::setting(&mut self.project, &t).map(|s| s.height(*s.value)));
+                    let v = v.or_else(|| auto::setting(&mut self.project, &t).map(|s| s.range.height(*s.value)));
                     self.project.add_curve(t, v.unwrap_or(0.5))
                 }
             };
@@ -77,7 +77,7 @@ impl App {
         let p = ui.painter_at(full);
         p.rect_filled(full, 0.0, BG);
         if self.project.curves.is_empty() {
-            let t = "Right-click a knob or fader and choose Automate";
+            let t = "Right-click a knob, a fader or the tempo and choose Automate";
             p.text(full.center(), Align2::CENTER_CENTER, t, FontId::proportional(16.0), DIM);
             return;
         }
@@ -86,7 +86,7 @@ impl App {
         let target = self.project.curves[self.curve.shown].target.clone();
         let label = |app: &mut App, v: f32| match auto::setting(&mut app.project, &target) {
             Some(s) => {
-                let v = s.real(v);
+                let v = s.range.real(v);
                 if v.abs() < 100.0 { format!("{}", (v * 100.0).round() / 100.0) } else { format!("{v:.0}") }
             }
             None => app.param_text(&target, v),
@@ -124,7 +124,12 @@ impl App {
         let snap = if m.alt { 1.0 } else { self.snap as f32 };
         let place = |q: Pos2| {
             let t = (((q.x - area.left()) / zx + start as f32) / snap).round() * snap - start as f32;
-            (t.clamp(0.0, len as f32) as u32, ((area.bottom() - q.y) / area.height()).clamp(0.0, 1.0))
+            let mut v = ((area.bottom() - q.y) / area.height()).clamp(0.0, 1.0);
+            if target == Target::Tempo && !m.alt {
+                // Whole BPM, or a tempo could not be hit exactly.
+                v = ((v * 380.0).round() / 380.0).clamp(0.0, 1.0);
+            }
+            (t.clamp(0.0, len as f32) as u32, v)
         };
         if let Some(q) = pos.filter(|q| (pressed || right) && r.contains_pointer() && area.expand(12.0).contains(*q)) {
             match near(points, q) {

@@ -1,0 +1,33 @@
+from lib import *
+s=Song('3 House - Terrace',124,.12)
+s.kit('House');K=s.ins['Kick']
+s.mix(0,fx=dict(comp_on=True,threshold=-12,ratio=2,comp_attack=.02,makeup=5))
+s.mix(20,name='Hall',fx=dict(reverb_on=True,reverb_mix=1,size=.7,damp=.4,predelay=.02,reverb_low_cut=350))
+s.add('Bass','House bass',mono=True,level=.9,fx=dict(drive_on=True,drive=4,duck_on=True,duck_from=K,duck=.6,duck_release=.1))
+s.add('Piano','House piano',level=.9,sends=[dict(to=20,amount=.35)],fx=dict(filter_on=True,filter='High',filter_freq=150,filter_res=0,eq_on=True,high=5,duck_on=True,duck_from=K,duck=.45))
+s.add('Pad','Warm pad',level=.75,sends=[dict(to=20,amount=.5)],fx=dict(filter_on=True,filter='High',filter_freq=250,filter_res=0,duck_on=True,duck_from=K,duck=.8,duck_release=.22))
+s.add('Pluck','Trance pluck',level=1,sends=[dict(to=20,amount=.5)],fx=dict(delay_on=True,delay_steps=3,delay_mix=.35,duck_on=True,duck_from=K,duck=.4))
+s.add('Riser','Riser',level=.5,sends=[dict(to=20,amount=.4)]);s.add('Crash','Crash cymbal',level=.6)
+s.mix('Clap',sends=[dict(to=20,amount=.3)])
+kk=s.pat('Kick',16,Kick="X---X---X---X---")
+d=s.pat('Tops',32,Clap="----X-------X---",Open_hat="--x---x---x---x-",Hat="x-ooxxoox-ooxxox",Shaker="ooxoooxoooxoooxo",Conga="---x--x----x--x- ---x--x-x--x-xx-")
+hats=s.pat('Hats',16,Open_hat="--x---x---x---x-",Shaker="ooxoooxoooxoooxo")
+# Am7 Dm9 G  C  -> Am9 F Dm G
+C=[['A4','C5','E5','G5'],['A4','C5','F5'],['A4','D5','F5'],['B4','D5','G5']]
+pi=s.pat('Piano',64,Piano=sum([ch(i*16+t,c,l,.8) for i,c in enumerate(C) for t,l in((0,2),(3,2),(6,3),(10,2),(13,2))],[]))
+B=['A3','F3','D3','G3']
+b=s.pat('Bass',64,Bass=sum([[(i*16+2,r,1.5,.9),(i*16+5,r,1,.7),(i*16+6,r,1.5,.9),(i*16+10,r,1.5,.9),(i*16+13,r,1,.75),(i*16+14,r,1.5,.9)] for i,r in enumerate(B)],[]))
+pa=s.pat('Pad',64,Pad=sum([ch(i*16,c,16,.6) for i,c in enumerate(C)],[]))
+arp=s.pat('Pluck',64,Pluck=sum([ch(i*16,[k[:-1]+str(int(k[-1])+1) for k in c[:3]],16,.75) for i,c in enumerate(C)],[]))
+s.change(arp,'Pluck','arp_updown',amount=1,octaves=2)
+r=s.pat('Riser',64,Riser=[(0,'C5',64,.8)]);cr=s.pat('Crash',16,Crash=[(0,'C5',8,.8)])
+roll=s.pat('Roll',32,Clap="x---x---x---x---x-x-x-x-xxxxxxxx");s.change(roll,'Clap','ramp',**{'from':.3,'to':1})
+s.put(kk,0,0,24);s.put(hats,1,4,4);s.put(d,1,8,16);s.put(b,2,8,16);s.put(pi,3,16,24);s.put(pa,4,24,8);s.put(arp,5,28,28);s.put(roll,1,30,2);s.put(r,6,28,4)
+s.put(kk,0,32,28);s.put(d,1,32,24);s.put(b,2,32,24);s.put(pi,3,40,16);s.put(pa,4,48,8);s.put(cr,7,[8,16,32,48,56]);s.put(hats,1,56,4)
+s.auto('Piano','filter_freq',[(16,1200),(24,150),(28,150),(32,150)]);s.auto('Riser','cutoff',[(28,300),(32,12000)],ins=False)
+f('write_clips',clips=s.clips,replace=True)
+s.mix('Bass',fx=dict(comp_on=True,threshold=-22,ratio=8,comp_attack=.0005,makeup=9))
+s.mix('Piano',fx=dict(comp_on=True,threshold=-20,ratio=6,comp_attack=.0005,makeup=5,width_on=True,width=1.6));s.mix('Pad',fx=dict(width_on=True,width=1.6));s.mix('Pluck',fx=dict(width_on=True,width=1.7,comp_on=True,threshold=-24,ratio=8,comp_attack=.0005,makeup=8))
+s.balance(48,8,**{'Kick':-15,'Bass':-16.5,'Clap':-21,'Open hat':-25,'Hat':-28,'Shaker':-31,'Conga':-27,'Piano':-20,'Pad':-26,'Pluck':-24})
+s.mix(0,fx=dict(makeup=6.5,eq_on=True,high=2.5))
+s.done()
