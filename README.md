@@ -57,6 +57,9 @@ Press F1 in the app for the shortcuts.
   own effects, step patterns and an arpeggiator. A Character switch (Clean, Warm, Vintage, Aggressive) changes how it is
   worked out, not what the knobs mean. Wobbles, envelopes, eight macro knobs and a pad can turn any other knob. 40 sounds
   and 24 patterns come with it
+- Drums: 32 pads, each made of a sliding tone, a second tone, a click, noise or metal, a worked-out drum skin, a real
+  drum's measurements and your own sound files, in any mix. A filter, drive, repeats, cut groups and a mixer track for each
+  pad, 16 step patterns, and the same Character switch and movement as Bass. 42 drums, 12 kits and 25 beats come with it
 - Sampler: record or load a sound, trim it, loop it, and play it in tune from the keys. It can find the note by itself
 - Slice a recording at every hit, by beats or by hand, and give each slice its own loudness, panning, pitch and direction
 - Stretch a sample to the song's tempo, or move its pitch and leave its speed alone

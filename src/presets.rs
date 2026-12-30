@@ -763,7 +763,11 @@ mod tests {
         }
         let check = |s: &Preset| {
             // Measured instruments are judged where the real one plays.
-            let key = s.instrument.range().map_or(48, |(lo, hi)| (lo + hi) / 2);
+            let key = match &s.instrument {
+                // Not every kit fills every pad.
+                Instrument::Drums(d) => d.pads.iter().find(|p| p.sounds()).unwrap().key,
+                i => i.range().map_or(48, |(lo, hi)| (lo + hi) / 2),
+            };
             let (_, r) = hear(s, key);
             let top = r.master.iter().flatten().fold(0f32, |a, v| a.max(v.abs()));
             assert!(r.master.iter().flatten().all(|v| v.is_finite()), "{}", s.name);
