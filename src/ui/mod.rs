@@ -1,6 +1,7 @@
 mod ai;
 mod browser;
 mod curve;
+mod easy;
 mod heads;
 mod icons;
 mod mixer;
@@ -130,6 +131,7 @@ pub struct App {
     playlist: playlist::State,
     browser: browser::State,
     curve: curve::State,
+    table: easy::State,
     plug: plugins::State,
     /// The effect plugin whose settings list is showing.
     fx_panel: Option<u64>,
@@ -208,6 +210,7 @@ impl App {
             playlist: Default::default(),
             browser: browser::State::new(),
             curve: Default::default(),
+            table: Default::default(),
             plug: Default::default(),
             fx_panel: None,
             recovered: plugins::recovery_file().and_then(|p| files::load(&p).ok()),
@@ -726,6 +729,7 @@ impl App {
         self.samples.clear();
         self.piano = Default::default();
         self.playlist = Default::default();
+        self.table = Default::default();
         (self.pattern, self.channel, self.insert) = (0, 0, 0);
         self.pick_track((0..LANES).find(|l| self.project.lane_used(*l)).unwrap_or(0));
         self.send(Cmd::Seek(0.0));
@@ -1003,83 +1007,104 @@ impl App {
 
     // ---- top level layout ----
 
-    fn toolbar(&mut self, ui: &mut Ui) {
+    fn menus(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
-        ui.horizontal(|ui| {
-            ui.set_height(26.0);
-            ui.menu_button("File", |ui| {
-                if ui.button("New  (Ctrl+N)").clicked() {
-                    self.leave(Leave::New, &ctx);
+        ui.menu_button("File", |ui| {
+            if ui.button("New  (Ctrl+N)").clicked() {
+                self.leave(Leave::New, &ctx);
+            }
+            if ui.button("Open...  (Ctrl+O)").clicked() {
+                self.leave(Leave::OpenDialog, &ctx);
+            }
+            if ui.button("Open demo song").clicked() {
+                self.leave(Leave::Demo, &ctx);
+            }
+            ui.separator();
+            if ui.button("Save  (Ctrl+S)").clicked() {
+                self.save(&ctx);
+            }
+            if ui.button("Save as...  (Ctrl+Shift+S)").clicked() {
+                self.save_dialog(&ctx);
+            }
+            ui.separator();
+            if ui.button("Import MIDI file...").clicked() {
+                self.dialog(&ctx, |d| d.add_filter("MIDI file", &["mid", "midi", "MID"]).pick_file().map(Job::MidiIn));
+            }
+            ui.add_enabled_ui(!self.exporting, |ui| {
+                if ui.button("Export song to WAV...").clicked() {
+                    self.export_dialog(&ctx, "wav", true, false);
                 }
-                if ui.button("Open...  (Ctrl+O)").clicked() {
-                    self.leave(Leave::OpenDialog, &ctx);
+                if ui.button("Export song to FLAC...").clicked() {
+                    self.export_dialog(&ctx, "flac", true, false);
                 }
-                if ui.button("Open demo song").clicked() {
-                    self.leave(Leave::Demo, &ctx);
+                let r = ui.button("Export song and every track to WAV...");
+                if r.on_hover_text("One more file for each mixer insert, to finish the mix elsewhere").clicked() {
+                    self.export_dialog(&ctx, "wav", true, true);
                 }
-                ui.separator();
-                if ui.button("Save  (Ctrl+S)").clicked() {
-                    self.save(&ctx);
-                }
-                if ui.button("Save as...  (Ctrl+Shift+S)").clicked() {
-                    self.save_dialog(&ctx);
-                }
-                ui.separator();
-                if ui.button("Import MIDI file...").clicked() {
+                if ui.button("Export notes to MIDI...").clicked() {
                     self.dialog(&ctx, |d| {
-                        d.add_filter("MIDI file", &["mid", "midi", "MID"]).pick_file().map(Job::MidiIn)
+                        let p = d.add_filter("MIDI file", &["mid"]).set_file_name("song.mid").save_file()?;
+                        Some(Job::MidiOut(with_ext(p, "mid")))
                     });
                 }
-                ui.add_enabled_ui(!self.exporting, |ui| {
-                    if ui.button("Export song to WAV...").clicked() {
-                        self.export_dialog(&ctx, "wav", true, false);
-                    }
-                    if ui.button("Export song to FLAC...").clicked() {
-                        self.export_dialog(&ctx, "flac", true, false);
-                    }
-                    let r = ui.button("Export song and every track to WAV...");
-                    if r.on_hover_text("One more file for each mixer insert, to finish the mix elsewhere").clicked() {
-                        self.export_dialog(&ctx, "wav", true, true);
-                    }
-                    if ui.button("Export notes to MIDI...").clicked() {
-                        self.dialog(&ctx, |d| {
-                            let p = d.add_filter("MIDI file", &["mid"]).set_file_name("song.mid").save_file()?;
-                            Some(Job::MidiOut(with_ext(p, "mid")))
-                        });
-                    }
-                    if ui.button("Export pattern to WAV...").clicked() {
-                        self.export_dialog(&ctx, "wav", false, false);
-                    }
-                });
-                ui.separator();
-                if ui.button("Quit").clicked() {
-                    self.leave(Leave::Exit, &ctx);
+                if ui.button("Export pattern to WAV...").clicked() {
+                    self.export_dialog(&ctx, "wav", false, false);
                 }
             });
-            ui.menu_button("Edit", |ui| {
-                if ui.add_enabled(!self.undo.is_empty(), Button::new("Undo  (Ctrl+Z)")).clicked() {
-                    self.undo(true);
-                }
-                if ui.add_enabled(!self.redo.is_empty(), Button::new("Redo  (Ctrl+Y)")).clicked() {
-                    self.undo(false);
-                }
-            });
-            ui.menu_button("Options", |ui| {
-                if ui.button("Audio settings...").clicked() {
-                    self.devices = audio::devices();
-                    self.inputs = record::devices();
-                    self.show_audio = true;
-                }
-                if ui.button("AI control (MCP)...").clicked() {
-                    self.show_ai = true;
-                }
-                if ui.button("Silence everything").clicked() {
-                    self.send(Cmd::Panic);
-                }
-                if ui.button("Shortcuts  (F1)").clicked() {
-                    self.show_help = true;
-                }
-            });
+            ui.separator();
+            if ui.button("Quit").clicked() {
+                self.leave(Leave::Exit, &ctx);
+            }
+        });
+        ui.menu_button("Edit", |ui| {
+            if ui.add_enabled(!self.undo.is_empty(), Button::new("Undo  (Ctrl+Z)")).clicked() {
+                self.undo(true);
+            }
+            if ui.add_enabled(!self.redo.is_empty(), Button::new("Redo  (Ctrl+Y)")).clicked() {
+                self.undo(false);
+            }
+        });
+        ui.menu_button("Options", |ui| {
+            if ui.button("Audio settings...").clicked() {
+                self.devices = audio::devices();
+                self.inputs = record::devices();
+                self.show_audio = true;
+            }
+            if ui.button("AI control (MCP)...").clicked() {
+                self.show_ai = true;
+            }
+            if ui.button("Silence everything").clicked() {
+                self.send(Cmd::Panic);
+            }
+            if ui.button("Shortcuts  (F1)").clicked() {
+                self.show_help = true;
+            }
+        });
+    }
+
+    /// The switch between the two views.
+    fn view_switch(&mut self, ui: &mut Ui) {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        // From right to left.
+        for (full, name, tip) in [
+            (true, "Advanced", "The timeline with every control on the screen"),
+            (false, "Easy", "Sections and instruments in a table. It can do everything too"),
+        ] {
+            let on = self.settings.full_view == full;
+            let t = RichText::new(name).color(if on { INK } else { TEXT });
+            let b = Button::new(t).fill(if on { ACCENT } else { RAISED }).min_size(vec2(64.0, 24.0));
+            if ui.add(b).on_hover_text(tip).clicked() {
+                self.settings.full_view = full;
+            }
+        }
+        ui.add_space(8.0);
+        ui.spacing_mut().item_spacing.x = 6.0;
+    }
+
+    fn toolbar(&mut self, ui: &mut Ui) {
+        ui.horizontal(|ui| {
+            ui.set_height(26.0);
+            self.menus(ui);
             let b = icons::button(ui, icons::BACK, false, vec2(28.0, 24.0), "Back to the start");
             if b.clicked() {
                 self.send(Cmd::Seek(0.0));
@@ -1181,6 +1206,7 @@ impl App {
             }
 
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                self.view_switch(ui);
                 // In a small window these would cover the buttons.
                 if ui.available_width() > 90.0 {
                     let (r, resp) = ui.allocate_exact_size(vec2(84.0, 14.0), Sense::hover());
@@ -1449,16 +1475,24 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut Ui, _: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.shortcuts(&ctx);
-        Panel::top("bar").show(ui, |ui| {
-            ui.add_space(3.0);
-            self.toolbar(ui);
-            ui.add_space(3.0);
-        });
+        if self.settings.full_view {
+            Panel::top("bar").show(ui, |ui| {
+                ui.add_space(3.0);
+                self.toolbar(ui);
+                ui.add_space(3.0);
+            });
+        } else {
+            Panel::top("easy bar").exact_size(48.0).frame(Frame::new().fill(PANEL)).show(ui, |ui| self.easy_top(ui));
+        }
         Panel::bottom("status").show(ui, |ui| {
             let c = if self.status.1 { RED } else { DIM };
             ui.label(RichText::new(&self.status.0).color(c));
         });
-        self.advanced_view(ui);
+        if self.settings.full_view {
+            self.advanced_view(ui);
+        } else {
+            self.easy_view(ui);
+        }
         self.windows(&ctx);
         self.knob_news(&ctx);
         self.track_undo(&ctx);

@@ -49,6 +49,9 @@ pub fn list() -> Value {
     let num = json!({"type": "number"});
     let text = json!({"type": "string"});
     let flag = json!({"type": "boolean"});
+    let icons: Vec<_> = crate::tracks::ICONS.iter().map(|i| i.0).chain([""]).collect();
+    let icon = json!({"type": "string", "enum": icons});
+    let color = json!({"type": "string", "description": "As #rrggbb"});
     let object = json!({"type": "object"});
     let lane = json!({"type": "integer", "minimum": 0, "maximum": LANES - 1});
     let note = json!({"type": "object", "properties": {
@@ -269,22 +272,22 @@ pub fn list() -> Value {
         ),
         tool(
             "set_track",
-            "Name or mute a track (lane) of the playlist. A muted track plays none of its clips and automation.",
-            json!({"lane": lane, "name": text, "mute": flag}),
+            "Change how a track (lane) of the timeline looks, or mute, hide or move it. Without a name, icon or color it takes after the instrument it plays; an empty name or icon goes back to that. A muted track plays none of its clips and automation. A hidden one still plays. 'to' moves it to another lane, and the ones between make room.",
+            json!({"lane": lane, "name": text, "mute": flag, "icon": icon, "color": color, "hidden": flag, "to": lane}),
             &["lane"]
         ),
         tool(
             "set_sections",
             "Name the parts of the song, such as Intro, Verse and Chorus, in order from bar 0. Replaces the names there; the music stays where it is. Do this for every song you arrange: the person sees and rearranges the song by its sections.",
-            json!({"sections": {"type": "array", "items": {"type": "object", "properties": {"name": text, "bars": {"type": "integer", "minimum": 1}},
+            json!({"sections": {"type": "array", "items": {"type": "object", "properties": {"name": text, "bars": {"type": "integer", "minimum": 1}, "icon": icon, "color": color},
                 "required": ["name", "bars"], "additionalProperties": false}}}),
             &["sections"]
         ),
         tool(
             "change_section",
             "Rearrange the song by its sections, numbered in get_song. The clips, sound files and automation inside go along, and everything later moves to make room. \
-             add: an empty one at number 'to'. rename. resize: longer repeats its clips, shorter cuts them, and automation stretches to fit. move: to number 'to'. copy: the copy gets number 'to', by default right after. remove: with its music.",
-            json!({"action": {"type": "string", "enum": ["add", "rename", "resize", "move", "copy", "remove"]}, "section": int, "name": text, "bars": {"type": "integer", "minimum": 1}, "to": int}),
+             add: an empty one at number 'to'. rename: its name, icon or color. resize: longer repeats its clips, shorter cuts them, and automation stretches to fit. move: to number 'to'. copy: the copy gets number 'to', by default right after. remove: with its music.",
+            json!({"action": {"type": "string", "enum": ["add", "rename", "resize", "move", "copy", "remove"]}, "section": int, "name": text, "icon": icon, "color": color, "bars": {"type": "integer", "minimum": 1}, "to": int}),
             &["action"]
         ),
         tool(
@@ -658,11 +661,34 @@ fn differs(v: Value, base: Value) -> Value {
     v
 }
 
+fn hex([r, g, b]: [u8; 3]) -> String {
+    format!("#{r:02x}{g:02x}{b:02x}")
+}
+/// The icon and color asked for, of a track or a section.
+fn look(a: &Value) -> Result<(Option<String>, Option<[u8; 3]>), String> {
+    let icon = arg::<String>(a, "icon")?;
+    if let Some(i) = icon.as_deref().filter(|i| !i.is_empty() && crate::tracks::icon(i).is_none()) {
+        let all: Vec<_> = crate::tracks::ICONS.iter().map(|i| i.0).collect();
+        return Err(format!("There is no icon '{i}'. Use one of: {}.", all.join(", ")));
+    }
+    let color = arg::<String>(a, "color")?.map(|c| {
+        let n = c.strip_prefix('#').filter(|h| h.len() == 6).and_then(|h| u32::from_str_radix(h, 16).ok());
+        n.map(|n| [(n >> 16) as u8, (n >> 8) as u8, n as u8]).ok_or(format!("'{c}' is not a color such as #4f9da6"))
+    });
+    Ok((icon, color.transpose()?))
+}
 fn sections(p: &Project) -> Value {
     let mut bar = 0;
     let all = p.all_sections().into_iter().enumerate().map(|(i, s)| {
         bar += s.bars;
-        json!({"section": i, "name": s.name, "bar": bar - s.bars, "bars": s.bars})
+        let mut v = json!({"section": i, "name": s.name, "bar": bar - s.bars, "bars": s.bars});
+        if !s.icon.is_empty() {
+            v["icon"] = json!(s.icon);
+        }
+        if let Some(c) = s.color {
+            v["color"] = json!(hex(c));
+        }
+        v
     });
     all.collect()
 }
@@ -741,10 +767,13 @@ pub fn describe(p: &Project) -> Value {
             "pitch": c.pitch, "tape": c.tape, "reverse": c.reverse, "fade_in": c.fade_in, "fade_out": c.fade_out});
         differs(v, json!({"skip_seconds": 0.0, "file_bpm": 0.0, "pitch": 0.0, "tape": false, "reverse": false, "fade_in": 0.0, "fade_out": 0.0}))
     }).collect();
-    let named = |l: &&Lane| **l != Lane::default();
-    let tracks: Vec<_> = (p.lanes.iter().enumerate())
-        .filter(|(_, l)| named(l))
-        .map(|(i, l)| json!({"lane": i, "name": l.name, "mute": l.mute}))
+    let tracks: Vec<_> = (0..LANES)
+        .filter(|i| p.lane_used(*i))
+        .map(|i| {
+            let l = p.lane_look(i);
+            let v = json!({"lane": i, "name": l.name, "icon": l.icon, "color": hex(l.color), "mute": p.lane_mute(i), "hidden": p.lane_hidden(i)});
+            differs(v, json!({"mute": false, "hidden": false}))
+        })
         .collect();
     json!({"sections": sections(p), "tracks": tracks, "audio_clips": audio, "automation": automation, "bpm": p.bpm, "swing": p.swing, "song_bars": bar(p.song_len()), "channels": channels, "patterns": patterns, "clips": clips, "mixer": mixer})
 }
@@ -1104,14 +1133,18 @@ pub fn run(p: &mut Project, name: &str, a: &Value, own: &[Preset]) -> Result<Opt
             no_strangers(a, &["sections"])?;
             let mut all = vec![];
             for s in need::<Vec<Value>>(a, "sections")? {
-                no_strangers(&s, &["name", "bars"])?;
-                all.push(Section::new(need::<String>(&s, "name")?, need(&s, "bars")?));
+                no_strangers(&s, &["name", "bars", "icon", "color"])?;
+                let mut new = Section::new(need::<String>(&s, "name")?, need(&s, "bars")?);
+                let (icon, color) = look(&s)?;
+                (new.icon, new.color) = (icon.unwrap_or_default(), color);
+                all.push(new);
             }
             p.set_sections(all)?;
             Ok(Some(json!({"done": "Named the sections", "sections": sections(p)})))
         }
         "change_section" => {
-            no_strangers(a, &["action", "section", "name", "bars", "to"])?;
+            no_strangers(a, &["action", "section", "name", "icon", "color", "bars", "to"])?;
+            let (icon, color) = look(a)?;
             let all = p.all_sections();
             let name = arg::<String>(a, "name")?;
             let at = || index(a, "section", all.len());
@@ -1123,9 +1156,15 @@ pub fn run(p: &mut Project, name: &str, a: &Value, own: &[Preset]) -> Result<Opt
                 },
                 "rename" => {
                     let (at, mut all) = (at()?, all.clone());
-                    all[at].name = need(a, "name")?;
+                    if name.is_none() && icon.is_none() && color.is_none() {
+                        return Err("Give a 'name', 'icon' or 'color'".into());
+                    }
+                    let s = &mut all[at];
+                    s.name = name.unwrap_or(std::mem::take(&mut s.name));
+                    s.icon = icon.unwrap_or(std::mem::take(&mut s.icon));
+                    s.color = color.or(s.color);
                     p.set_sections(all)?;
-                    return Ok(Some(json!({"done": "Renamed the section", "sections": sections(p)})));
+                    return Ok(Some(json!({"done": "Changed the section", "sections": sections(p)})));
                 }
                 "resize" => Change::Resize { at: at()?, bars: need(a, "bars")? },
                 "move" => Change::Move { at: at()?, to: need(a, "to")? },
@@ -1135,6 +1174,9 @@ pub fn run(p: &mut Project, name: &str, a: &Value, own: &[Preset]) -> Result<Opt
             };
             // A copy may be given its own name. Anywhere else a name would be lost without a word.
             let copy = if let Change::Copy { to, .. } = change { Some(to) } else { None };
+            if icon.is_some() || color.is_some() {
+                return Err("'icon' and 'color' go with rename".into());
+            }
             if name.is_some() && copy.is_none() && !matches!(change, Change::Add { .. }) {
                 return Err("'name' goes with add, rename and copy".into());
             }
@@ -1201,13 +1243,19 @@ pub fn run(p: &mut Project, name: &str, a: &Value, own: &[Preset]) -> Result<Opt
             ))
         }
         "set_track" => {
-            no_strangers(a, &["lane", "name", "mute"])?;
+            no_strangers(a, &["lane", "name", "mute", "icon", "color", "hidden", "to"])?;
             let i = index(a, "lane", LANES)?;
-            let (name, mute) = (arg::<String>(a, "name")?, arg::<bool>(a, "mute")?);
+            let (name, mute, hidden) = (arg::<String>(a, "name")?, arg::<bool>(a, "mute")?, arg::<bool>(a, "hidden")?);
+            let (icon, color) = look(a)?;
+            let to = if a.get("to").is_some() { index(a, "to", LANES)? } else { i };
             let l = p.lane_mut(i);
             l.name = name.unwrap_or(std::mem::take(&mut l.name));
+            l.icon = icon.unwrap_or(std::mem::take(&mut l.icon));
+            l.color = color.or(l.color);
             l.mute = mute.unwrap_or(l.mute);
-            ok(format!("Changed track {i}"))
+            l.hidden = hidden.unwrap_or(l.hidden);
+            p.move_lane(i, to);
+            ok(if to == i { format!("Changed track {i}") } else { format!("Track {i} is now track {to}") })
         }
         "add_audio_clip" => {
             no_strangers(a, &[&["path"], AUDIO_CLIP].concat())?;
@@ -1485,6 +1533,23 @@ mod tests {
 
     fn call(p: &mut Project, name: &str, a: Value) -> Result<Value, String> {
         edit(p, name, &a, &[]).expect("known tool")
+    }
+
+    #[test]
+    fn tracks_and_sections_can_be_dressed_up() {
+        let mut p = Project::demo();
+        let a = json!({"lane": 1, "name": "Bass 2", "icon": "bolt", "color": "#ff8000", "hidden": true, "to": 0});
+        call(&mut p, "set_track", a).unwrap();
+        let t = describe(&p)["tracks"][0].clone();
+        assert_eq!(t, json!({"lane": 0, "name": "Bass 2", "icon": "bolt", "color": "#ff8000", "hidden": true}));
+        assert_eq!(describe(&p)["tracks"][1]["name"], "Beat");
+        let a = json!({"action": "rename", "section": 0, "icon": "star", "color": "#102030"});
+        let v = call(&mut p, "change_section", a).unwrap();
+        assert_eq!((&v["sections"][0]["icon"], &v["sections"][0]["color"]), (&json!("star"), &json!("#102030")));
+        for bad in [json!({"lane": 0, "icon": "dog"}), json!({"lane": 0, "color": "red"}), json!({"lane": 0, "to": 99})]
+        {
+            assert!(call(&mut p, "set_track", bad).is_err());
+        }
     }
 
     #[test]

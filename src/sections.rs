@@ -281,6 +281,94 @@ impl Project {
         Ok(())
     }
 
+    /// Cuts what a track plays where a stretch of the song begins and ends.
+    pub fn cut_part(&mut self, lane: usize, w: &Range<u32>) {
+        let tempo = Tempo::new(self);
+        for at in [w.start, w.end] {
+            for i in 0..self.clips.len() {
+                let c = self.clips[i].clone();
+                if c.lane == lane && c.start < at && at < c.start + c.len {
+                    let (a, b) = (at - c.start, c.len);
+                    let plen = self.patterns[c.pattern].len();
+                    let piece = Piece { of: i, part: a..b, start: at, len: b - a };
+                    self.clips.push(cut_clip(&c, &piece, plen));
+                    self.clips[i].len = a;
+                }
+            }
+            for i in 0..self.audio.len() {
+                let c = self.audio[i].clone();
+                if c.lane == lane && c.start < at && at < c.start + c.len {
+                    let (a, b) = (at - c.start, c.len);
+                    let piece = Piece { of: i, part: a..b, start: at, len: b - a };
+                    self.audio.push(cut_audio(&c, &piece, &tempo));
+                    (self.audio[i].len, self.audio[i].fade_out) = (a, 0.0);
+                }
+            }
+        }
+    }
+    /// Silences a track for a stretch of the song.
+    pub fn clear_part(&mut self, lane: usize, w: &Range<u32>) {
+        self.cut_part(lane, w);
+        self.clips.retain(|c| c.lane != lane || !w.contains(&c.start));
+        self.audio.retain(|c| c.lane != lane || !w.contains(&c.start));
+    }
+    /// Lets a track play in a stretch where it is silent, the same as in the stretch before or, failing
+    /// that, after it. False when the track plays nothing anywhere.
+    pub fn fill_part(&mut self, lane: usize, w: &Range<u32>) -> bool {
+        let len = w.end - w.start;
+        let far = |start: u32| if start < w.start { (0, w.start - start) } else { (1, start - w.start) };
+        if let Some(c) = self.clips.iter().filter(|c| c.lane == lane).min_by_key(|c| far(c.start)) {
+            self.clips.push(Clip::new(c.pattern, lane, w.start, len));
+        } else if let Some(c) = self.audio.iter().filter(|c| c.lane == lane).min_by_key(|c| far(c.start)) {
+            let new = AudioClip { start: w.start, len: c.len.min(len), ..c.clone() };
+            self.audio.push(new);
+        } else {
+            return false;
+        }
+        true
+    }
+    /// Puts what a track plays in one stretch into another, in place of what it plays there.
+    pub fn copy_part(&mut self, lane: usize, from: &Range<u32>, to: &Range<u32>) {
+        self.cut_part(lane, from);
+        self.clear_part(lane, to);
+        let len = to.end - to.start;
+        let place = |start: u32, long: u32| {
+            let at = start - from.start;
+            (at < len).then(|| (to.start + at, long.min(len - at)))
+        };
+        let clips: Vec<Clip> =
+            self.clips.iter().filter(|c| c.lane == lane && from.contains(&c.start)).cloned().collect();
+        // One part that filled its stretch fills a longer one as well.
+        let whole = clips.len() == 1 && clips[0].len == from.end - from.start;
+        for c in clips {
+            if let Some((start, short)) = place(c.start, c.len) {
+                self.clips.push(Clip { start, len: if whole { len } else { short }, ..c });
+            }
+        }
+        let audio: Vec<_> = self.audio.iter().filter(|c| c.lane == lane && from.contains(&c.start)).cloned().collect();
+        for c in audio {
+            if let Some((start, len)) = place(c.start, c.len) {
+                self.audio.push(AudioClip { start, len, ..c });
+            }
+        }
+    }
+    /// Gives the parts of a track in one stretch a pattern of their own with these notes, when others
+    /// play the same one. Returns the number of the pattern that they play afterwards.
+    pub fn own_part(&mut self, lane: usize, w: &Range<u32>, pattern: usize, new: Pattern) -> usize {
+        let inside = |c: &Clip| c.lane == lane && c.start >= w.start && c.start + c.len <= w.end;
+        if self.clips.iter().all(|c| c.pattern != pattern || inside(c)) {
+            self.patterns[pattern] = new;
+            return pattern;
+        }
+        self.cut_part(lane, w);
+        self.patterns.push(new);
+        let own = self.patterns.len() - 1;
+        for c in self.clips.iter_mut().filter(|c| c.pattern == pattern && inside(c)) {
+            c.pattern = own;
+        }
+        own
+    }
+
     pub(crate) fn tame_sections(&mut self) {
         let mut left = MAX_BARS;
         self.sections.retain_mut(|s| {
@@ -418,6 +506,34 @@ mod tests {
         assert_eq!((chorus.offset, chorus.len, chorus.fade_in, chorus.fade_out), (15.0, 4 * BAR, 0.0, 1.0));
         let intro = p.audio.iter().find(|c| c.start == 6 * BAR).unwrap();
         assert_eq!((intro.offset, intro.fade_in, intro.fade_out), (3.0, 1.0, 0.0));
+    }
+
+    #[test]
+    fn one_part_changes_and_the_rest_stay() {
+        let mut p = one_long_clip();
+        let old = heard(&p);
+        let (lane, pattern) = (p.clips[0].lane, p.clips[0].pattern);
+        let whole = p.clips[0].start..p.clips[0].start + p.clips[0].len;
+        let w = 4 * BAR..8 * BAR;
+        assert!(whole.start <= w.start && w.end <= whole.end);
+        let beside = |p: &Project| heard(p).into_iter().filter(|n| !w.contains(&n.0)).collect::<Vec<_>>();
+        let rest = beside(&p);
+
+        let mut q = p.clone();
+        q.clear_part(lane, &w);
+        assert_eq!(heard(&q), rest);
+        assert!(q.fill_part(lane, &w));
+        assert_eq!(heard(&q).len(), old.len());
+
+        let mut new = p.patterns[pattern].clone();
+        new.notes.iter_mut().for_each(Vec::clear);
+        let own = p.own_part(lane, &w, pattern, new.clone());
+        assert_ne!(own, pattern);
+        assert_eq!(heard(&p), rest);
+        // Now it has its own, so another change makes no more of them.
+        assert_eq!(p.own_part(lane, &w, own, new), own);
+        p.copy_part(lane, &(0..4 * BAR), &w);
+        assert_eq!(heard(&p), old);
     }
 
     #[test]

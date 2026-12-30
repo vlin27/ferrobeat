@@ -9,9 +9,9 @@ use crate::presets::{self, Preset};
 const MINE: &str = "My sounds";
 
 /// Setting, name and how it is written, for the knobs of Easy mode.
-type Plain = (&'static str, &'static str, fn(f32) -> String);
+pub type Plain = (&'static str, &'static str, fn(f32) -> String);
 
-fn plain_knobs(i: &Instrument) -> &'static [Plain] {
+pub fn plain_knobs(i: &Instrument) -> &'static [Plain] {
     match i {
         Instrument::Struck(s) if !s.body.pitched() => &[
             ("tune", "Pitch", semis),
@@ -84,25 +84,35 @@ pub fn has_easy(i: &Instrument) -> bool {
     !plain_knobs(i).is_empty()
 }
 
-/// An effect of the channel's insert as a single knob. Turning it up from nothing adds the effect or switches it on.
-pub fn wet_knob(ui: &mut Ui, insert: &mut Insert, k: FxKind, name: &str, size: f32) {
-    fn mix(e: &mut Effect) -> Option<&mut f32> {
-        match e {
-            Effect::Reverb(r) => Some(&mut r.reverb_mix),
-            Effect::Delay(d) => Some(&mut d.delay_mix),
-            _ => None,
-        }
+fn mix(e: &mut Effect) -> Option<&mut f32> {
+    match e {
+        Effect::Reverb(r) => Some(&mut r.reverb_mix),
+        Effect::Delay(d) => Some(&mut d.delay_mix),
+        _ => None,
     }
+}
+/// How much of a reverb or echo an insert has.
+pub fn wet(insert: &mut Insert, k: FxKind) -> f32 {
     let found = insert.fx.iter_mut().find(|s| s.effect.kind() == k).filter(|s| s.on);
-    let mut v = found.and_then(|s| mix(&mut s.effect).copied()).unwrap_or(0.0);
+    found.and_then(|s| mix(&mut s.effect).copied()).unwrap_or(0.0)
+}
+/// Turning it up from nothing adds the effect or switches it on.
+pub fn set_wet(insert: &mut Insert, k: FxKind, v: f32) {
+    if insert.fx.len() >= MAX_SLOTS && !insert.fx.iter().any(|s| s.effect.kind() == k) {
+        return;
+    }
+    let s = insert.effect(k);
+    s.on = v > 0.0;
+    if let Some(m) = mix(&mut s.effect).filter(|_| v > 0.0) {
+        *m = v;
+    }
+}
+/// An effect of the insert as a single knob.
+pub fn wet_knob(ui: &mut Ui, insert: &mut Insert, k: FxKind, name: &str, size: f32) {
+    let mut v = wet(insert, k);
     let room = insert.fx.len() < MAX_SLOTS || insert.fx.iter().any(|s| s.effect.kind() == k);
-    let knob = Knob::new(&mut v, 0.0..=0.7, 0.0, name).size(size).fmt(pct);
-    if ui.add_enabled(room, knob).changed() {
-        let s = insert.effect(k);
-        s.on = v > 0.0;
-        if let Some(m) = mix(&mut s.effect).filter(|_| v > 0.0) {
-            *m = v;
-        }
+    if ui.add_enabled(room, Knob::new(&mut v, 0.0..=0.7, 0.0, name).size(size).fmt(pct)).changed() {
+        set_wet(insert, k, v);
     }
 }
 

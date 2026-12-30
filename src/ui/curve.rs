@@ -59,6 +59,15 @@ impl App {
         match auto::setting(&mut self.project, target) {
             Some(s) => {
                 let v = s.range.real(v);
+                match target {
+                    Target::Insert { setting, .. } | Target::Channel { setting, .. } if setting == "volume" => {
+                        return fader_db(v);
+                    }
+                    Target::Insert { setting, .. } | Target::Channel { setting, .. } if setting == "pan" => {
+                        return pan(v);
+                    }
+                    _ => {}
+                }
                 if v.abs() < 100.0 { format!("{}", (v * 100.0).round() / 100.0) } else { format!("{v:.0}") }
             }
             None => self.param_text(target, v),

@@ -74,7 +74,7 @@ pub struct State {
     clipboard: Vec<Note>,
     last_len: u32,
     /// Channel and pattern last shown, to scroll to the notes when they change.
-    shown: Option<(usize, usize)>,
+    pub shown: Option<(usize, usize)>,
     pub pending_off: Option<(usize, u8, f64)>,
     /// What one click draws: a chord from the list, or a single note.
     chord: Option<usize>,

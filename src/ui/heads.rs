@@ -37,7 +37,7 @@ pub enum SectionDrag {
 
 /// What a look panel was asked for.
 #[derive(Clone, Copy, PartialEq)]
-enum Do {
+pub enum Do {
     Up,
     Down,
     Copy,
@@ -59,10 +59,16 @@ pub fn ink(c: Color32) -> Color32 {
 }
 
 /// The fields that give a track or section its name, icon and color. True when something changed.
-fn look_fields(ui: &mut Ui, now: &Look, name: &mut String, face: &mut String, color: &mut Option<[u8; 3]>) {
+pub fn look_fields(
+    ui: &mut Ui,
+    now: &Look,
+    name: &mut String,
+    face: &mut String,
+    color: &mut Option<[u8; 3]>,
+    focus: bool,
+) {
     ui.spacing_mut().item_spacing = vec2(2.0, 6.0);
-    const WIDE: f32 = 252.0;
-    ui.set_width(WIDE);
+    let wide = ui.available_width().min(320.0);
     ui.visuals_mut().widgets.inactive.weak_bg_fill = RAISED;
     if ui.input(|i| i.key_pressed(Key::Escape)) {
         ui.close();
@@ -70,14 +76,14 @@ fn look_fields(ui: &mut Ui, now: &Look, name: &mut String, face: &mut String, co
     let r = ui.add(TextEdit::singleline(name).hint_text(&now.name).desired_width(f32::INFINITY));
     // Ready to type a new name as soon as it opens.
     let (seen, pass) = (ui.scope_id().with("seen"), ui.ctx().cumulative_pass_nr());
-    if ui.data(|d| d.get_temp::<u64>(seen)).is_none_or(|n| n + 2 < pass) {
+    if focus && ui.data(|d| d.get_temp::<u64>(seen)).is_none_or(|n| n + 2 < pass) {
         r.request_focus();
     }
     ui.data_mut(|d| d.insert_temp(seen, pass));
     Grid::new("icons").spacing(vec2(0.0, 0.0)).show(ui, |ui| {
         for line in ICONS.chunks(7) {
             for (n, d) in line {
-                let (r, resp) = ui.allocate_exact_size(vec2(WIDE / 7.0, 28.0), Sense::click());
+                let (r, resp) = ui.allocate_exact_size(vec2(wide / 7.0, 28.0), Sense::click());
                 let on = *n == now.icon;
                 if on || resp.hovered() {
                     ui.painter().rect_filled(r, 2.0, if on { ACCENT } else { HOVER });
@@ -94,7 +100,7 @@ fn look_fields(ui: &mut Ui, now: &Look, name: &mut String, face: &mut String, co
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
         for c in PALETTE {
-            let (r, resp) = ui.allocate_exact_size(vec2(WIDE / 12.0, 20.0), Sense::click());
+            let (r, resp) = ui.allocate_exact_size(vec2(wide / 12.0, 20.0), Sense::click());
             let on = c == now.color;
             ui.painter().rect_filled(r.shrink2(vec2(0.5, 0.0)), 0.0, col(c));
             if on || resp.hovered() {
@@ -228,8 +234,8 @@ impl App {
     }
 
     /// The menu that adds a track.
-    pub fn track_menu(&mut self, ui: &mut Ui) {
-        ui.menu_button("Add track", |ui| {
+    pub fn track_menu(&mut self, ui: &mut Ui, title: &str) {
+        ui.menu_button(title, |ui| {
             if let Some(p) = App::sound_menu(ui) {
                 self.new_track(&p.name, p.instrument.clone());
                 p.put_on(&mut self.project.channels[self.channel]);
@@ -318,7 +324,7 @@ impl App {
             ui.label(RichText::new("Snap").color(DIM));
             self.snap_menu(ui);
             ui.add_space(6.0);
-            self.track_menu(ui);
+            self.track_menu(ui, "Add track");
             if ui.button("Add section").clicked() {
                 let at = self.project.all_sections().len();
                 let c = Change::Add { at, name: "New section".into(), bars: crate::sections::USUAL };
@@ -452,42 +458,44 @@ impl App {
                 if matches!(drag, Some(SectionDrag::Move { to, at }) if to == i && at != i) {
                     p.rect_stroke(b, 0.0, Stroke::new(2.0, TEXT), StrokeKind::Inside);
                 }
-                Popup::context_menu(&resp).close_behavior(PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
-                    let mut new = s.clone();
-                    let look = Look {
-                        name: s.name.clone(),
-                        icon: crate::tracks::icon(&s.icon).unwrap_or(""),
-                        color: s.color.unwrap_or_default(),
-                    };
-                    look_fields(ui, &look, &mut new.name, &mut new.icon, &mut new.color);
-                    ui.horizontal(|ui| {
-                        ui.label(RichText::new("Bars").color(DIM));
-                        let mut bars = s.bars;
-                        let d =
-                            ui.add(DragValue::new(&mut bars).range(1..=256).speed(0.05).update_while_editing(false));
-                        if d.changed() {
-                            change = Some(Change::Resize { at: i, bars });
+                Popup::context_menu(&resp).close_behavior(PopupCloseBehavior::CloseOnClickOutside).width(264.0).show(
+                    |ui| {
+                        let mut new = s.clone();
+                        let look = Look {
+                            name: s.name.clone(),
+                            icon: crate::tracks::icon(&s.icon).unwrap_or(""),
+                            color: s.color.unwrap_or_default(),
+                        };
+                        look_fields(ui, &look, &mut new.name, &mut new.icon, &mut new.color, true);
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new("Bars").color(DIM));
+                            let mut bars = s.bars;
+                            let d = ui
+                                .add(DragValue::new(&mut bars).range(1..=256).speed(0.05).update_while_editing(false));
+                            if d.changed() {
+                                change = Some(Change::Resize { at: i, bars });
+                            }
+                        });
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 4.0;
+                            if ui.button("Copy").clicked() {
+                                change = Some(Change::Copy { at: i, to: i + 1 });
+                                ui.close();
+                            }
+                            if ui.add_enabled(all.len() > 1, Button::new("Delete with its music")).clicked() {
+                                change = Some(Change::Remove { at: i });
+                                ui.close();
+                            }
+                        });
+                        if new != *s {
+                            let mut all = all.clone();
+                            all[i] = new;
+                            if let Err(e) = self.project.set_sections(all) {
+                                self.fail(e);
+                            }
                         }
-                    });
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 4.0;
-                        if ui.button("Copy").clicked() {
-                            change = Some(Change::Copy { at: i, to: i + 1 });
-                            ui.close();
-                        }
-                        if ui.add_enabled(all.len() > 1, Button::new("Delete with its music")).clicked() {
-                            change = Some(Change::Remove { at: i });
-                            ui.close();
-                        }
-                    });
-                    if new != *s {
-                        let mut all = all.clone();
-                        all[i] = new;
-                        if let Err(e) = self.project.set_sections(all) {
-                            self.fail(e);
-                        }
-                    }
-                });
+                    },
+                );
                 resp.on_hover_text("Click to go there, drag to move it, right-click to change it");
             }
             start += bars * BAR;
@@ -582,10 +590,10 @@ impl App {
             let press = ui.interact(face.intersect(area), r_id(ui, "look", l), Sense::click());
             press.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("Name and look of {}", look.name)));
             for popup in [Popup::menu(&press), Popup::context_menu(&body)] {
-                popup.close_behavior(PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
+                popup.close_behavior(PopupCloseBehavior::CloseOnClickOutside).width(264.0).show(|ui| {
                     let mut new = self.project.lanes.get(l).cloned().unwrap_or_default();
                     let old = new.clone();
-                    look_fields(ui, &look, &mut new.name, &mut new.icon, &mut new.color);
+                    look_fields(ui, &look, &mut new.name, &mut new.icon, &mut new.color, true);
                     if new != old {
                         *self.project.lane_mut(l) = new;
                     }
@@ -624,18 +632,13 @@ impl App {
             }
         }
         if let Some((l, what)) = ask {
-            self.track_do(l, what, rows);
+            let lane = |r: &Row| if let Kind::Lane(l) = r.kind { Some(l) } else { None };
+            let lanes: Vec<usize> = rows.iter().filter_map(lane).filter(|l| self.project.lane_used(*l)).collect();
+            self.track_do(l, what, &lanes);
         }
     }
 
-    fn track_do(&mut self, l: usize, what: Do, rows: &[Row]) {
-        let lanes: Vec<usize> = rows
-            .iter()
-            .filter_map(|r| match r.kind {
-                Kind::Lane(x) if self.project.lane_used(x) => Some(x),
-                _ => None,
-            })
-            .collect();
+    pub fn track_do(&mut self, l: usize, what: Do, lanes: &[usize]) {
         let at = lanes.iter().position(|x| *x == l).unwrap_or(0);
         match what {
             Do::Up | Do::Down => {

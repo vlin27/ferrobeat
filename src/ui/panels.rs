@@ -159,22 +159,7 @@ impl App {
             self.pattern_menu(ui);
         }
         if self.editor == Editor::Piano {
-            let lane = self.playlist.track.min(LANES - 1);
-            let mut some = self.project.lane_channels(lane);
-            if !some.contains(&self.channel) {
-                some = (0..self.project.channels.len()).collect();
-            }
-            if some.len() > 1
-                && let Some(c) = self.project.channels.get(self.channel)
-            {
-                ComboBox::from_id_salt("channel").width(110.0).selected_text(c.name.clone()).show_ui(ui, |ui| {
-                    for i in some {
-                        if ui.selectable_label(i == self.channel, &self.project.channels[i].name).clicked() {
-                            self.pick_channel(i);
-                        }
-                    }
-                });
-            }
+            self.channel_menu(ui);
         }
         if self.editor == Editor::Steps {
             let pat = &mut self.project.patterns[self.pattern];
@@ -196,6 +181,26 @@ impl App {
                 }
             }
         });
+    }
+
+    /// Which of the track's instruments the notes are for, when it has several.
+    pub fn channel_menu(&mut self, ui: &mut Ui) {
+        let lane = self.playlist.track.min(LANES - 1);
+        let mut some = self.project.lane_channels(lane);
+        if !some.contains(&self.channel) {
+            some = (0..self.project.channels.len()).collect();
+        }
+        if some.len() > 1
+            && let Some(c) = self.project.channels.get(self.channel)
+        {
+            ComboBox::from_id_salt("channel").width(110.0).selected_text(c.name.clone()).show_ui(ui, |ui| {
+                for i in some {
+                    if ui.selectable_label(i == self.channel, &self.project.channels[i].name).clicked() {
+                        self.pick_channel(i);
+                    }
+                }
+            });
+        }
     }
 
     pub fn pick_channel(&mut self, i: usize) {
@@ -300,7 +305,7 @@ impl App {
     }
 
     /// Every ready-made sound, by family.
-    fn sound_list(&mut self, ui: &mut Ui) {
+    pub fn sound_list(&mut self, ui: &mut Ui) {
         let find =
             TextEdit::singleline(&mut self.browser.sound).hint_text("Search sounds").desired_width(f32::INFINITY);
         ui.add(find);

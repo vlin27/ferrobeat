@@ -1036,6 +1036,8 @@ pub fn start(p: &mut Project, a: &Value, own: &[Preset]) -> Result<Value, String
         at += bars;
     }
     m.call("write_clips", json!({"clips": clips, "replace": true}))?;
+    let names: Vec<_> = sections.iter().map(|s| json!({"name": s["name"], "bars": s["bars"]})).collect();
+    m.call("set_sections", json!({"sections": names}))?;
     for (i, n) in ["Drums", "Bass", "Chords", "Pad", "Strings", "Pluck", "Lead", "Crash", "Riser"].iter().enumerate() {
         m.call("set_track", json!({"lane": i, "name": n}))?;
     }

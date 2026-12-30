@@ -544,51 +544,7 @@ impl App {
             }
             // Miniature of the notes, repeated the way the clip plays.
             let body = Rect::from_min_max(pos2(b.left(), b.top() + strip + 3.0), b.max - vec2(0.0, 3.0));
-            let all = || pat.notes.iter().enumerate().flat_map(|(ch, v)| v.iter().map(move |n| (ch, n)));
-            let drums = all().all(|(_, n)| n.key == STEP_KEY);
-            let row = |ch: usize, n: &Note| if drums { -(ch as f32) } else { n.key as f32 };
-            let (lo, hi) = all().fold((f32::MAX, f32::MIN), |a, (c, n)| (a.0.min(row(c, n)), a.1.max(row(c, n))));
-            // Mark the pixels that notes cover, then draw each unbroken run once. A dense pattern has
-            // far more notes than this small picture can show.
-            let seen = body.intersect(grid);
-            let (cols, rows) = (seen.width().max(0.0) as usize + 1, body.height() as usize + 1);
-            let mut on = vec![false; cols * rows];
-            let (start, len, plen) = (c.start as i64, c.len as i64, pat.len() as i64);
-            let mut at = -(c.offset as i64);
-            while at < len {
-                if x_of((start + at + plen) as f32) < seen.left() {
-                    at += plen;
-                    continue;
-                }
-                if x_of((start + at) as f32) > seen.right() {
-                    break;
-                }
-                for (ch, n) in all() {
-                    let t = at + n.start as i64;
-                    if n.start >= pat.len() || !(0..len).contains(&t) {
-                        continue;
-                    }
-                    let x = x_of((start + t) as f32);
-                    let y = body.bottom() - (row(ch, n) - lo) / (hi - lo).max(1.0) * (body.height() - 2.0) - 2.0;
-                    // One pixel short, so that notes in a row stay apart.
-                    let from = (x - seen.left()).round();
-                    let to = (from + (n.len as f32 * zx - 1.0).round().max(1.0)).clamp(0.0, cols as f32) as usize;
-                    let from = (from.max(0.0) as usize).min(to);
-                    let row = ((y - body.top()).max(0.0) as usize).min(rows - 1) * cols;
-                    on[row + from..row + to].fill(true);
-                }
-                at += plen;
-            }
-            for (y, line) in on.chunks(cols).enumerate() {
-                let mut x = 0;
-                for run in line.chunk_by(|a, b| a == b) {
-                    if run[0] {
-                        let at = pos2(seen.left() + x as f32, body.top() + y as f32);
-                        bp.rect_filled(Rect::from_min_size(at, vec2(run.len() as f32, 2.0)), 0.0, color);
-                    }
-                    x += run.len();
-                }
-            }
+            notes_picture(&bp, body, body.intersect(grid), pat, (c.offset, c.len), zx, color);
             if c.pattern == self.pattern && self.playlist.track == c.lane {
                 g.rect_stroke(b, 0.0, Stroke::new(1.0, TEXT), StrokeKind::Inside);
             }
@@ -611,11 +567,7 @@ impl App {
             let mid = b.top() + 15.0 + (b.height() - 15.0) / 2.0;
             match self.samples.get(&c.path) {
                 Some(Ok(s)) => {
-                    let all = s.frames.len() as f64;
-                    let frame = |x: f32| {
-                        let at = c.file_secs(((x - b.left()) / zx) as f64, &tempo) * s.rate as f64;
-                        (if c.reverse { all - at } else { at }).max(0.0) as usize
-                    };
+                    let body = Rect::from_min_max(b.min + vec2(0.0, 15.0), b.max);
                     let [into, out] = fades(c);
                     let half = std::f32::consts::FRAC_PI_2;
                     let faded = |x: f32| {
@@ -623,13 +575,7 @@ impl App {
                         let z = if x > out { ((b.right() - x) / (b.right() - out)).max(0.0) } else { 1.0 };
                         (a * half).sin() * (z * half).sin()
                     };
-                    for px in seen.left() as i32..seen.right() as i32 {
-                        let (from, to) = (frame(px as f32), frame(px as f32 + 1.0));
-                        let pk = s.peak(from.min(to), from.abs_diff(to).max(1)) * c.volume * c.volume;
-                        let pk = pk * faded(px as f32);
-                        let h = pk.min(1.0) * (b.height() - 18.0) / 2.0;
-                        bp.vline(px as f32 + 0.5, mid - h..=mid + h + 0.5, Stroke::new(1.0, color));
-                    }
+                    wave_picture(&bp, body, seen, s, c, zx, &tempo, faded, color);
                 }
                 Some(Err(_)) => {
                     let t = "File missing";
@@ -755,5 +701,86 @@ impl App {
         (before.or(mine().min_by_key(|c| c.start)).map(|c| c.pattern))
             .or_else(|| p.patterns.iter().position(|x| made.is_some_and(|c| !x.notes[c].is_empty())))
             .or((!p.lane_used(lane)).then_some(self.pattern))
+    }
+}
+
+/// A pattern in miniature, repeated the way a clip of it plays. `part` is how far into the pattern it
+/// begins and how long it goes on, and `seen` what of the picture is on screen.
+pub fn notes_picture(p: &Painter, body: Rect, seen: Rect, pat: &Pattern, part: (u32, u32), zx: f32, color: Color32) {
+    let all = || pat.notes.iter().enumerate().flat_map(|(ch, v)| v.iter().map(move |n| (ch, n)));
+    let drums = all().all(|(_, n)| n.key == STEP_KEY);
+    let row = |ch: usize, n: &Note| if drums { -(ch as f32) } else { n.key as f32 };
+    let (lo, hi) = all().fold((f32::MAX, f32::MIN), |a, (c, n)| (a.0.min(row(c, n)), a.1.max(row(c, n))));
+    if seen.width() <= 0.0 || body.height() <= 0.0 {
+        return;
+    }
+    // Mark the pixels that notes cover, then draw each unbroken run once. A dense pattern has
+    // far more notes than this small picture can show.
+    let (cols, rows) = (seen.width() as usize + 1, body.height() as usize + 1);
+    let mut on = vec![false; cols * rows];
+    let (len, plen) = (part.1 as i64, pat.len() as i64);
+    let x_of = |t: i64| body.left() + t as f32 * zx;
+    let mut at = -(part.0 as i64);
+    while at < len {
+        if x_of(at + plen) < seen.left() {
+            at += plen;
+            continue;
+        }
+        if x_of(at) > seen.right() {
+            break;
+        }
+        for (ch, n) in all() {
+            let t = at + n.start as i64;
+            if n.start >= pat.len() || !(0..len).contains(&t) {
+                continue;
+            }
+            // One note or one pitch sits in the middle.
+            let up = if hi > lo { (row(ch, n) - lo) / (hi - lo) } else { 0.5 };
+            let y = body.bottom() - up * (body.height() - 2.0) - 2.0;
+            // One pixel short, so that notes in a row stay apart.
+            let from = (x_of(t) - seen.left()).round();
+            let to = (from + (n.len as f32 * zx - 1.0).round().max(1.0)).clamp(0.0, cols as f32) as usize;
+            let from = (from.max(0.0) as usize).min(to);
+            let row = ((y - body.top()).max(0.0) as usize).min(rows - 1) * cols;
+            on[row + from..row + to].fill(true);
+        }
+        at += plen;
+    }
+    for (y, line) in on.chunks(cols).enumerate() {
+        let mut x = 0;
+        for run in line.chunk_by(|a, b| a == b) {
+            if run[0] {
+                let at = pos2(seen.left() + x as f32, body.top() + y as f32);
+                p.rect_filled(Rect::from_min_size(at, vec2(run.len() as f32, 2.0)), 0.0, color);
+            }
+            x += run.len();
+        }
+    }
+}
+
+/// The sound of an audio clip that starts at the left of `body`.
+#[expect(clippy::too_many_arguments, reason = "all of it is plain drawing input")]
+pub fn wave_picture(
+    p: &Painter,
+    body: Rect,
+    seen: Rect,
+    s: &Sample,
+    c: &AudioClip,
+    zx: f32,
+    tempo: &auto::Tempo,
+    faded: impl Fn(f32) -> f32,
+    color: Color32,
+) {
+    let all = s.frames.len() as f64;
+    let mid = body.center().y;
+    let frame = |x: f32| {
+        let at = c.file_secs(((x - body.left()) / zx) as f64, tempo) * s.rate as f64;
+        (if c.reverse { all - at } else { at }).max(0.0) as usize
+    };
+    for px in seen.left() as i32..seen.right() as i32 {
+        let (from, to) = (frame(px as f32), frame(px as f32 + 1.0));
+        let pk = s.peak(from.min(to), from.abs_diff(to).max(1)) * c.volume * c.volume * faded(px as f32);
+        let h = pk.min(1.0) * (body.height() - 3.0) / 2.0;
+        p.vline(px as f32 + 0.5, mid - h..=mid + h + 0.5, Stroke::new(1.0, color));
     }
 }

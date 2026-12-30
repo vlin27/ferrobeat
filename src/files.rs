@@ -120,6 +120,8 @@ pub struct Settings {
     pub buffer: Option<u32>,
     /// Show every setting of a sound instead of a few.
     pub advanced: bool,
+    /// The advanced view instead of the easy one.
+    pub full_view: bool,
     /// Low, medium or tall tracks: -1, 0 or 1.
     pub track_size: i32,
     /// How wide or high the person made the panels, by name.
