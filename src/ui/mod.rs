@@ -9,6 +9,7 @@ mod heads;
 mod icons;
 mod large;
 mod mixer;
+mod movement;
 mod moves;
 mod panels;
 mod piano;

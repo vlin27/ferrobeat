@@ -514,9 +514,10 @@ pub trait Edit<E> {
 /// The large effects have tabs, and many more settings. They sit in a box so that the others stay small.
 pub type EqFilterFx = Box<crate::eqfilter::EqFilter>;
 pub type DistortionFx = Box<crate::distortion::Distortion>;
+pub type MovementFx = Box<crate::movement::Movement>;
 impl FxKind {
     pub fn large(self) -> bool {
-        matches!(self, FxKind::EqFilter | FxKind::Distortion)
+        matches!(self, FxKind::EqFilter | FxKind::Distortion | FxKind::Movement)
     }
 }
 
@@ -540,6 +541,7 @@ effects! {
     Bands(BandsFx) "Full EQ" "bands_on" "Seven free bands with a curve to drag";
     EqFilter(EqFilterFx) "EQ and filters" "eqfilter_on" "Shapes the tone in every way: a curve with eight bands, curves to draw, eight filters to connect, and movement in time with the song";
     Distortion(DistortionFx) "Distortion" "distortion_on" "Adds warmth, grit or destruction: three stages with a curve to draw, digital damage, pedals, an amplifier with a speaker box, and movement in time with the song";
+    Movement(MovementFx) "Movement" "movement_on" "Makes a sound move: half speed, stops, rewinds and stutters, a volume that chops in rhythm, chorus, flanger, phaser and a pad with twelve effects";
     Comp(CompFx) "Compressor" "comp_on" "Holds loud parts down, so everything is more even";
     Shaper(ShaperFx) "Transient shaper" "shaper_on" "Makes the start of each hit harder or softer, and its tail longer or shorter";
     Chorus(ChorusFx) "Chorus" "chorus_on" "Thickens with wavering copies";

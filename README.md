@@ -94,6 +94,8 @@ Press F1 in the app for the shortcuts.
   of the sound as it plays, and two versions to compare
 - Distortion, one effect for everything from warmth to destruction: three stages with nine curves and one to draw, three
   bands, digital damage, five pedals, and an amplifier with a speaker box. It keeps the volume even, so more is not louder
+- Movement, one effect for all that moves: chorus, flanger, phaser and frequency shifter, chops and pumps along drawn
+  volume patterns, half speed, stops, rewinds and scratches along drawn time patterns, stutters, and a pad to play by hand
 - Tracks stay in time when a plugin delays its sound
 
 **Files**
@@ -169,6 +171,7 @@ note only reach the built-in instruments, not VST3 ones. A sampler plays one rec
 | `src/dsp.rs` | Voices and effects |
 | `src/eqfilter.rs`, `src/dsp/eqfilter.rs` | EQ and filters: its settings, and its sound |
 | `src/distortion.rs`, `src/dsp/distortion.rs` | Distortion |
+| `src/movement.rs`, `src/movement.json`, `src/dsp/movement.rs` | Movement, and its drawn patterns |
 | `src/parts.rs` | Makes the settings of a large effect out of parts |
 | `src/moves.rs`, `src/dsp/moves.rs` | What turns the knobs of a large effect by itself |
 | `src/effects.rs`, `src/effects.json` | Ready-made sounds and patterns for the large effects |

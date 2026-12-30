@@ -18,6 +18,7 @@ mod measured;
 mod midi;
 mod model;
 mod motion;
+mod movement;
 mod moves;
 mod notes;
 mod parts;
