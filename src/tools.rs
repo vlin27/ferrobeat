@@ -2,9 +2,13 @@
 //! one can be checked and undone. Files, settings and measuring are in ui/ai.rs.
 
 use crate::auto::{self, Curve, Owner, Point, Target};
+use crate::measured::{Body, Breath};
 use crate::model::*;
-use crate::notes::{self, Tool};
+use crate::notes::{self, Tool, key_name};
 use crate::presets::{self, Preset};
+use crate::sampling::{Grab, Part};
+use crate::sections::{self, Change, Section};
+use crate::stretch::Cuts;
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Map, Value, json};
 
@@ -17,6 +21,7 @@ If they answer only some, use the style's usual choices for the rest. If they sa
 For a style that is not listed, start from the nearest. Afterwards say in a line or two what you chose, and ask what to change. \
 When the song on screen is the person's own work, change it rather than start over, unless they want a new song. \
 Call get_sounds to see the presets, drum kits, chords, scales and every setting. \
+There are sounds for every family of real instruments: kind struck is anything hit or plucked, held anything bowed, blown or sung. Keep them near the keys where they are real. \
 Channels, patterns, inserts and clips are numbered from 0. Time inside a pattern is in steps: 16 steps is one bar of 4/4, a beat is 4 steps, \
 and fractions such as 0.5 or 1.333 are fine. Middle C is key 60, written C5, so a bass sits around C2 to C4. \
 A song is patterns of notes placed as clips on the playlist. Volumes run from 0 to 1.25, where 1 is unity gain and the taper is squared, so 0.7 is about -6 dB. \
@@ -26,6 +31,9 @@ set_mixer for effects and sidechain ducking, balance for the levels, write_autom
 You cannot hear, so rely on listen: it reports peak, loudness, the energy of each frequency band and the level of each channel. \
 Kick and bass are loudest and within 3 dB of each other, snare or clap 2 to 6 below the kick, the lead or main chords 4 to 9 below, pads 8 to 14 below, hats and percussion 10 to 18 below. \
 Aim for a finished loudness of -14 to -8, with limiter_reduction_db under 3. \
+To work with samples: add_channel with kind sample loads a file, find_samples searches the person's folders, and resample makes one out of the song's own sounds, such as a chord to chop. \
+get_sample tells what is in it, tidy_sample trims, tunes and fits it to the tempo, slice_sample cuts it so that write_notes can play the pieces in a new order, and set_slice bends single pieces. \
+Its settings loop_from and loop_fade make a held note out of a short sound, and shift moves its pitch without its speed. \
 Use batch to make many edits in one call and one undo step. Vary velocities, leave space, and change something every 4 or 8 bars. \
 Every edit to the song is one undo step, and the person can undo it with Ctrl+Z. Save, open files and change the app's settings only when the person asks. Recording is left to the person.";
 
@@ -39,13 +47,16 @@ fn tool(name: &str, about: &str, props: Value, required: &[&str]) -> Value {
     })
 }
 
-const KINDS: [&str; 6] = ["synth", "fm", "pluck", "drum", "sample", "effects"];
+const KINDS: [&str; 9] = ["synth", "fm", "pluck", "drum", "struck", "held", "organ", "sample", "effects"];
 
 pub fn list() -> Value {
     let int = json!({"type": "integer", "minimum": 0});
     let num = json!({"type": "number"});
     let text = json!({"type": "string"});
     let flag = json!({"type": "boolean"});
+    let icons: Vec<_> = crate::tracks::ICONS.iter().map(|i| i.0).chain([""]).collect();
+    let icon = json!({"type": "string", "enum": icons});
+    let color = json!({"type": "string", "description": "As #rrggbb"});
     let object = json!({"type": "object"});
     let lane = json!({"type": "integer", "minimum": 0, "maximum": LANES - 1});
     let note = json!({"type": "object", "properties": {
@@ -54,7 +65,11 @@ pub fn list() -> Value {
         "key": {"type": ["integer", "string"], "description": "MIDI key 0-127 or a name such as C5 or F#4. C5 is 60. Default 60, the plain drum hit"},
         "velocity": {"type": "number", "minimum": 0, "maximum": 1, "description": "Default 0.8"},
         "chord": {"type": "string", "description": "Build this chord on the key, such as min7. get_sounds lists them"},
-        "slide": {"type": "boolean", "description": "Makes no sound itself, but bends the note that is sounding to this key over its length. For 808 glides"}
+        "slide": {"type": "boolean", "description": "Makes no sound itself, but bends the note that is sounding to this key over its length. For 808 glides"},
+        "pan": {"type": "number", "minimum": -1, "maximum": 1, "description": "This note further left or right. Default 0. Notes of plugins cannot have this or the next three"},
+        "fine": {"type": "number", "minimum": -100, "maximum": 100, "description": "Cents above or below the key"},
+        "filter": {"type": "number", "minimum": -1, "maximum": 1, "description": "Below 0 is darker, above 0 thinner. For ghost notes, or a melody that opens up"},
+        "release": {"type": "number", "minimum": 0.1, "maximum": 10, "description": "Multiplies the fade-out after this note. Default 1. Drums have none"}
     }, "required": ["step"], "additionalProperties": false});
     let clip = json!({"type": "object", "properties": {
         "pattern": int, "lane": lane,
@@ -62,6 +77,31 @@ pub fn list() -> Value {
         "bars": {"type": "number", "description": "Length. Longer than the pattern repeats it. Default: the pattern's length"},
         "skip": {"type": "number", "description": "Start this many steps into the pattern. Default 0"}
     }, "required": ["pattern", "lane", "bar"], "additionalProperties": false});
+    let audio = json!({
+        "bar": {"type": "number", "minimum": 0, "description": "Start, counted in bars from 0"},
+        "bars": {"type": "number", "description": "Length. Default: the whole file"},
+        "lane": lane, "insert": int, "volume": num,
+        "skip_seconds": {"type": "number", "minimum": 0, "description": "How much of the file's start to leave out, or of its end when it plays backwards"},
+        "file_bpm": {"type": "number", "minimum": 0, "maximum": 400, "description": "The file's own tempo. Give it to stretch the file to the song's tempo, at the same pitch. 0 stops that"},
+        "pitch": {"type": "number", "minimum": -24, "maximum": 24, "description": "Semitones up or down, at the same speed unless 'tape' is on"},
+        "tape": {"type": "boolean", "description": "Let the pitch change the speed too, as on a record player. Not together with file_bpm"},
+        "reverse": {"type": "boolean", "description": "Play the file backwards"},
+        "fade_in": {"type": "number", "minimum": 0, "description": "Seconds"},
+        "fade_out": {"type": "number", "minimum": 0, "description": "Seconds. Overlap two clips and fade both for a crossfade"}
+    });
+    let with_audio = |extra: Value| {
+        let mut v = audio.clone();
+        if let (Some(v), Some(e)) = (v.as_object_mut(), extra.as_object()) {
+            v.extend(e.clone());
+        }
+        v
+    };
+    let effect = json!({"type": "object", "properties": {
+        "slot": {"type": "integer", "description": "Keeps the effect with this number from get_song, with its settings"},
+        "kind": {"type": "string", "enum": FxKind::ALL, "description": "Or adds a new one"},
+        "on": flag,
+        "settings": {"type": "object", "description": "Settings to change"}
+    }, "additionalProperties": false});
     let channel = json!({
         "name": text, "volume": num, "pan": num, "mute": flag, "solo": flag, "insert": int,
         "pitch": {"type": "number", "description": "Semitones added to every note, -24 to 24"},
@@ -147,8 +187,9 @@ pub fn list() -> Value {
             "add_channel",
             "Add an instrument: a preset, a plain one of some kind, or a sound file. Each goes to its own mixer insert unless 'insert' is given.",
             with(
-                json!({"kind": {"type": "string", "enum": ["synth", "fm", "pluck", "kick", "snare", "clap", "hat", "sample"]},
-                "path": {"type": "string", "description": "The sound file of a sample: WAV, FLAC, MP3 or OGG"}})
+                json!({"kind": {"type": "string", "enum": ["synth", "fm", "pluck", "struck", "held", "organ", "kick", "snare", "clap", "hat", "sample"]},
+                "path": {"type": "string", "description": "The sound file of a sample: WAV, FLAC, MP3 or OGG"},
+                "clip": {"type": "integer", "minimum": 0, "description": "Or the part of the file that this audio clip plays"}})
             ),
             &["name"]
         ),
@@ -178,11 +219,56 @@ pub fn list() -> Value {
             &["path"]
         ),
         tool(
+            "resample",
+            "Turn Ferrobeat's own sound into a new sample, on a new sample channel: a note or chord of one channel ('channel' with 'keys'), a pattern, or bars of the song, of everything or of one channel or insert. \
+             For chord stabs, chops, reversed swells, textures and flips of the song itself. Then slice, reverse, pitch or loop it. The file goes to Music/Ferrobeat/Samples. \
+             A pattern or bars become a loop that follows the tempo and plays at its own pitch on C5; notes play as they were on their lowest key. Takes some seconds.",
+            json!({"name": text, "channel": int, "insert": {"type": "integer", "minimum": 0, "description": "Everything that goes through this insert"},
+                "keys": {"type": "array", "items": {"type": ["integer", "string"]}, "description": "Notes of the channel to play together, such as [\"C4\", \"Eb4\", \"G4\"]"},
+                "chord": {"type": "string", "description": "Build this chord on the first of 'keys', such as min9"},
+                "length": {"type": "number", "description": "How long 'keys' are held, in steps. Default 8. They ring out after that"},
+                "pattern": {"type": "integer", "minimum": 0, "description": "This pattern once"},
+                "bar": {"type": "number", "minimum": 0, "description": "From this bar of the song"}, "bars": {"type": "number", "description": "How many, 64 at most"},
+                "effects": {"type": "boolean", "description": "With the mixer's effects. Default true. False, for a channel, is the bare instrument"},
+                "tail": {"type": "boolean", "description": "Let a pattern ring out at its end. Then it is no exact loop any more"}}),
+            &["name"]
+        ),
+        tool(
+            "get_sample",
+            "What is in a sound file, since you cannot hear it: length, where the sound begins and ends, loudness over time, each hit, a guess at its tempo, and its note if it has a clear one. Give a sample channel, an audio clip or a path.",
+            json!({"channel": int, "clip": {"type": "integer", "minimum": 0, "description": "An audio clip"}, "path": text,
+                "sensitivity": {"type": "number", "minimum": 0, "maximum": 1, "description": "How faint a hit may be. Default 0.5"}}),
+            &[]
+        ),
+        tool(
+            "tidy_sample",
+            "Get a sample channel ready to play, with any of: 'trim' the silence around it, 'full_level' to make its loudest point nearly full, \
+             'find_key' so that every key plays its own note (needs one clear note), 'fit_tempo' to stretch it to the song's tempo at the same pitch.",
+            json!({"channel": int, "trim": flag, "full_level": flag, "find_key": flag, "fit_tempo": flag,
+                "file_bpm": {"type": "number", "minimum": 20, "maximum": 400, "description": "The recording's own tempo, for fit_tempo. Default: a guess from its name and length"}}),
+            &["channel"]
+        ),
+        tool(
+            "set_slice",
+            "Change one slice of a sample channel: its loudness, panning, pitch and direction, or where it begins. The first is slice 0 on key C5, unless 'root' was changed. \
+             With 'split_at', cut at a moment of the file as well; with 'remove', join the slice to the one before, or leave out the first. Later slices then move by a key.",
+            json!({"channel": int, "slice": int,
+                "level": {"type": "number", "minimum": 0, "maximum": 4, "description": "Default 1"}, "pan": {"type": "number", "minimum": -1, "maximum": 1},
+                "tune": {"type": "number", "minimum": -24, "maximum": 24, "description": "Semitones, which also change its speed"}, "reverse": flag,
+                "begin": {"type": "number", "minimum": 0, "description": "Where it begins, in seconds of the file"},
+                "split_at": {"type": "number", "minimum": 0, "description": "Seconds of the file"}, "remove": flag}),
+            &["channel"]
+        ),
+        tool(
             "slice_sample",
-            "Cut a sample channel into slices, one per key from C5 upwards, to replay a drum loop or chop a recording. Cuts at each hit it finds, or into equal parts when 'parts' is given.",
+            "Cut a sample channel into slices, one per key from C5 upwards, to replay a drum loop or chop a recording. Cuts at each hit it finds, or into equal 'parts', or 'every' so many steps, or 'at' given moments. \
+             Only the part between start and end is cut. For chops that silence each other, make the channel mono. set_slice changes one slice.",
             json!({"channel": int, "parts": {"type": "integer", "minimum": 1, "maximum": 64},
+                "every": {"type": "number", "minimum": 0.25, "maximum": 256, "description": "Steps of the recording's own tempo. 4 is a beat, 16 a bar"},
+                "at": {"type": "array", "items": {"type": "number", "minimum": 0}, "description": "Seconds of the file where slices begin"},
+                "sensitivity": {"type": "number", "minimum": 0, "maximum": 1, "description": "For hits: how faint they may be. Default 0.5"},
                 "into_pattern": {"type": "integer", "minimum": 0, "description": "Also write notes there that play the slices in their old order"},
-                "file_bpm": {"type": "number", "minimum": 20, "maximum": 400, "description": "The recording's own tempo, for into_pattern. Default: a guess from its name and length"}}),
+                "file_bpm": {"type": "number", "minimum": 20, "maximum": 400, "description": "The recording's own tempo, for into_pattern and every. Default: a guess from its name and length"}}),
             &["channel"]
         ),
         tool(
@@ -237,14 +323,30 @@ pub fn list() -> Value {
         ),
         tool(
             "set_track",
-            "Name or mute a track (lane) of the playlist. A muted track plays none of its clips and automation.",
-            json!({"lane": lane, "name": text, "mute": flag}),
+            "Change how a track (lane) of the timeline looks, or mute, hide or move it. Without a name, icon or color it takes after the instrument it plays; an empty name or icon goes back to that. A muted track plays none of its clips and automation. A hidden one still plays. 'to' moves it to another lane, and the ones between make room.",
+            json!({"lane": lane, "name": text, "mute": flag, "icon": icon, "color": color, "hidden": flag, "to": lane}),
             &["lane"]
         ),
         tool(
+            "set_sections",
+            "Name the parts of the song, such as Intro, Verse and Chorus, in order from bar 0. Replaces the names there; the music stays where it is. Do this for every song you arrange: the person sees and rearranges the song by its sections.",
+            json!({"sections": {"type": "array", "items": {"type": "object", "properties": {"name": text, "bars": {"type": "integer", "minimum": 1}, "icon": icon, "color": color},
+                "required": ["name", "bars"], "additionalProperties": false}}}),
+            &["sections"]
+        ),
+        tool(
+            "change_section",
+            "Rearrange the song by its sections, numbered in get_song. The clips, sound files and automation inside go along, and everything later moves to make room. \
+             add: an empty one at number 'to'. rename: its name, icon or color. resize: longer repeats its clips, shorter cuts them, and automation stretches to fit. move: to number 'to'. copy: the copy gets number 'to', by default right after. remove: with its music.",
+            json!({"action": {"type": "string", "enum": ["add", "rename", "resize", "move", "copy", "remove"]}, "section": int, "name": text, "icon": icon, "color": color, "bars": {"type": "integer", "minimum": 1}, "to": int}),
+            &["action"]
+        ),
+        tool(
             "set_mixer",
-            "Change a mixer insert; 0 is the master. 'fx' takes effect settings as listed by get_sounds with settings 'effects'; switch each effect on with its _on setting. For sidechain ducking, set duck_on and duck_from to the kick's insert.",
-            json!({"insert": int, "name": text, "volume": num, "pan": num, "mute": flag, "solo": flag, "fx": object,
+            "Change a mixer insert; 0 is the master. 'effects' is its whole chain of effects, in the order they run, any kind any number of times; what is left out is removed. \
+             'fx' is the quick way for the first effect of each kind: any settings listed by get_sounds with settings 'effects', in one object, and the effect's switch such as reverb_on. An effect that is not there yet is added where it usually belongs. \
+             For sidechain ducking, set duck_on and duck_from to the kick's insert. For a loud finished song, put a Limiter last on the master.",
+            json!({"insert": int, "name": text, "volume": num, "pan": num, "mute": flag, "solo": flag, "fx": object, "effects": {"type": "array", "items": effect},
                 "output": {"type": "integer", "minimum": 0, "description": "Where it goes: 0 for the master, or another insert to group them"},
                 "sends": {"type": "array", "description": "Copies for other inserts, such as a shared reverb. Replaces its sends", "items": {"type": "object",
                     "properties": {"to": int, "amount": {"type": "number", "minimum": 0, "maximum": 1.25}}, "required": ["to", "amount"], "additionalProperties": false}}}),
@@ -263,11 +365,14 @@ pub fn list() -> Value {
         tool(
             "add_audio_clip",
             "Place a sound file (WAV, FLAC, MP3 or OGG) on the playlist, at its own speed unless 'file_bpm' is given.",
-            json!({"path": text, "bar": {"type": "number", "minimum": 0, "description": "Start, counted in bars from 0"},
-                "bars": {"type": "number", "description": "Length. Default: the whole file"},
-                "lane": lane, "insert": int, "volume": num, "skip_seconds": num,
-                "file_bpm": {"type": "number", "minimum": 20, "maximum": 400, "description": "The file's own tempo. Give it to stretch the file to the song's tempo, at the same pitch"}}),
+            with_audio(json!({"path": text})),
             &["path", "bar"]
+        ),
+        tool(
+            "set_audio_clip",
+            "Move or change an audio clip. Only what is given changes; a new speed does not change its length unless 'bars' is given.",
+            with_audio(json!({"clip": int})),
+            &["clip"]
         ),
         tool(
             "remove_audio_clip",
@@ -279,8 +384,9 @@ pub fn list() -> Value {
             "write_automation",
             "Make one setting move over time while the song plays. Replaces the curves that setting has; an empty list removes them. \
              Give 'channel' or 'insert', and a setting with a number that get_sounds lists there, or volume, pan, or for channels pitch. \
+             An effect has to be on the insert first. If there are several of its kind, 'slot' says which one, by its number from get_song. \
              'send_3' is the amount an insert sends to insert 3. For the song's tempo in BPM, give only the setting 'tempo'.",
-            json!({"channel": int, "insert": int, "setting": text, "lane": lane, "points": {"type": "array", "items": {"type": "object", "properties": {
+            json!({"channel": int, "insert": int, "slot": int, "setting": text, "lane": lane, "points": {"type": "array", "items": {"type": "object", "properties": {
                 "bar": {"type": "number", "minimum": 0, "description": "Counted in bars from 0"},
                 "value": {"type": "number", "description": "In the setting's own units"},
                 "hold": {"type": "boolean", "description": "Jump at the next point instead of sliding to it"}
@@ -313,7 +419,7 @@ pub fn list() -> Value {
         ),
         tool(
             "batch",
-            "Run several editing tools in order as one undo step. If one fails, none of them count. Not for listen, balance, transport, undo, plugins, files or export. A start_song in here is not balanced.",
+            "Run several editing tools in order as one undo step. If one fails, none of them count. Not for listen, balance, resample, transport, undo, plugins, files or export. A start_song in here is not balanced.",
             json!({"calls": {"type": "array", "items": {"type": "object", "properties": {"tool": text, "args": object}, "required": ["tool", "args"], "additionalProperties": false}}}),
             &["calls"]
         ),
@@ -401,8 +507,10 @@ pub fn index(a: &Value, k: &str, len: usize) -> Result<usize, String> {
 }
 pub fn number(a: &Value, k: &str, lo: f64, hi: f64) -> Result<Option<f64>, String> {
     match arg::<f64>(a, k)? {
-        Some(v) if !(lo..=hi).contains(&v) => Err(format!("'{k}' must be from {lo} to {hi}")),
-        v => Ok(v),
+        // The limits come from 32-bit numbers, so 0.05 may sit a hair outside of them.
+        Some(v) if v >= lo - 1e-6 * lo.abs() && v <= hi + 1e-6 * hi.abs() => Ok(Some(v.clamp(lo, hi))),
+        Some(_) => Err(format!("'{k}' must be from {} to {}", lo as f32, hi as f32)),
+        None => Ok(None),
     }
 }
 pub fn no_strangers(a: &Value, known: &[&str]) -> Result<(), String> {
@@ -439,6 +547,103 @@ fn turn<T: Settings + DeserializeOwned>(target: &mut T, patch: &Value) -> Result
     }
     merge(target, patch)
 }
+/// Turns the settings of an effect, whichever it is.
+struct Turn<'a>(&'a Value);
+impl Edit<String> for Turn<'_> {
+    fn edit<T: Settings + DeserializeOwned>(self, settings: &mut T) -> Result<(), String> {
+        turn(settings, self.0)
+    }
+}
+fn turn_effect(e: &mut Effect, patch: &Value) -> Result<(), String> {
+    if patch.get("duck_from").is_some() {
+        index(patch, "duck_from", INSERTS)?;
+    }
+    e.edit(Turn(patch))
+}
+/// Changes the first effect of each kind that the settings belong to.
+fn quick_effects(ins: &mut Insert, fx: &Value) -> Result<(), String> {
+    for (k, v) in fx.as_object().ok_or("'fx' must be an object")? {
+        let kind = effect_with(k).ok_or_else(|| {
+            format!("There is no effect setting '{k}'. get_sounds lists them with settings 'effects'.")
+        })?;
+        if !ins.fx.iter().any(|s| s.effect.kind() == kind) && ins.fx.len() >= MAX_SLOTS {
+            return Err(format!("An insert holds {MAX_SLOTS} effects at most."));
+        }
+        let s = ins.effect(kind);
+        if k == kind.switch() {
+            s.on = v.as_bool().ok_or_else(|| format!("'{k}' must be true or false"))?;
+        } else {
+            turn_effect(&mut s.effect, &json!({k: v}))?;
+        }
+    }
+    Ok(())
+}
+/// Puts together the whole chain again, from effects that are there and new ones.
+fn chain(ins: &mut Insert, list: &[Value]) -> Result<(), String> {
+    if list.len() > MAX_SLOTS {
+        return Err(format!("An insert holds {MAX_SLOTS} effects at most."));
+    }
+    let old = std::mem::take(&mut ins.fx);
+    let mut next = old.iter().map(|s| s.id).max().unwrap_or(0);
+    for e in list {
+        no_strangers(e, &["slot", "kind", "on", "settings"])?;
+        let kind = arg::<FxKind>(e, "kind")?;
+        let mut s = match arg::<u32>(e, "slot")? {
+            Some(id) => {
+                let s = old.iter().find(|s| s.id == id).ok_or_else(|| format!("There is no slot {id} there."))?;
+                if ins.fx.iter().any(|s| s.id == id) {
+                    return Err(format!("Slot {id} is listed twice. Leave out 'slot' and give 'kind' for another."));
+                }
+                if kind.is_some_and(|k| k != s.effect.kind()) {
+                    return Err(format!("Slot {id} is a {:?}.", s.effect.kind()));
+                }
+                s.clone()
+            }
+            None => {
+                next += 1;
+                let kind = kind.ok_or("Every effect needs a 'kind', or the 'slot' of one that is there")?;
+                Slot { id: next, on: true, effect: Effect::new(kind) }
+            }
+        };
+        s.on = arg(e, "on")?.unwrap_or(s.on);
+        if let Some(v) = e.get("settings") {
+            turn_effect(&mut s.effect, v)?;
+        }
+        ins.fx.push(s);
+    }
+    Ok(())
+}
+/// Moves or changes an audio clip. `clip` may be a new one.
+fn change_audio(p: &Project, c: &mut AudioClip, a: &Value) -> Result<(), String> {
+    let num = |k, lo, hi| number(a, k, lo, hi).map(|v| v.map(|v| v as f32));
+    c.offset = num("skip_seconds", 0.0, 36000.0)?.unwrap_or(c.offset);
+    c.bpm = num("file_bpm", 0.0, 400.0)?.unwrap_or(c.bpm);
+    if c.bpm > 0.0 && c.bpm < 20.0 {
+        return Err("'file_bpm' must be 0, or from 20 to 400".into());
+    }
+    c.volume = num("volume", 0.0, 1.25)?.unwrap_or(c.volume);
+    c.pitch = num("pitch", -24.0, 24.0)?.unwrap_or(c.pitch);
+    c.fade_in = num("fade_in", 0.0, 600.0)?.unwrap_or(c.fade_in);
+    c.fade_out = num("fade_out", 0.0, 600.0)?.unwrap_or(c.fade_out);
+    c.tape = arg(a, "tape")?.unwrap_or(c.tape);
+    c.reverse = arg(a, "reverse")?.unwrap_or(c.reverse);
+    if c.tape && c.bpm > 0.0 {
+        return Err("'tape' and 'file_bpm' both decide the speed, so use one of them.".into());
+    }
+    if let Some(b) = number(a, "bar", 0.0, 1999.0)? {
+        c.start = (b * BAR as f64).round() as u32;
+    }
+    if let Some(b) = number(a, "bars", 0.0625, 2000.0)? {
+        c.len = ((b * BAR as f64).ceil() as u32).clamp(STEP, MAX_TICK);
+    }
+    if a.get("lane").is_some() {
+        c.lane = index(a, "lane", LANES)?;
+    }
+    if a.get("insert").is_some() {
+        c.insert = index(a, "insert", p.inserts.len())?;
+    }
+    Ok(())
+}
 fn round(v: f32) -> f64 {
     (v as f64 * 1e4).round() / 1e4
 }
@@ -474,12 +679,25 @@ fn parse_key(v: Option<&Value>) -> Result<u8, String> {
     u8::try_from(k).ok().filter(|k| *k < 128).ok_or_else(bad)
 }
 
+/// Lists what a measured instrument can be.
+fn with_bodies(mut v: Value, names: Vec<&str>) -> Value {
+    v["body"]["one_of"] = json!(names);
+    v
+}
+/// Always says what a measured instrument is, even when that is the default.
+fn with(mut v: Value, key: &str, text: &str) -> Value {
+    v[key] = text.into();
+    v
+}
 fn sound_of(i: &Instrument) -> (&'static str, Value) {
     match i {
         Instrument::Synth(s) => ("synth", changed(s, &Synth::default())),
         Instrument::Fm(s) => ("fm", changed(s, &Fm::default())),
         Instrument::Pluck(s) => ("pluck", changed(s, &Pluck::default())),
         Instrument::Drum(d) => ("drum", changed(d, &Drum::default())),
+        Instrument::Struck(s) => ("struck", with(changed(s, &Struck::default()), "body", s.body.name())),
+        Instrument::Held(s) => ("held", with(changed(s, &Held::default()), "body", s.body.name())),
+        Instrument::Organ(s) => ("organ", changed(s, &Organ::default())),
         Instrument::Sampler(s) => ("sample", changed(s, &Sampler::default())),
         Instrument::Plugin(p) => ("plugin", json!({"name": p.name, "id": p.id.to_string()})),
     }
@@ -494,10 +712,42 @@ fn differs(v: Value, base: Value) -> Value {
     v
 }
 
+fn hex([r, g, b]: [u8; 3]) -> String {
+    format!("#{r:02x}{g:02x}{b:02x}")
+}
+/// The icon and color asked for, of a track or a section.
+fn look(a: &Value) -> Result<(Option<String>, Option<[u8; 3]>), String> {
+    let icon = arg::<String>(a, "icon")?;
+    if let Some(i) = icon.as_deref().filter(|i| !i.is_empty() && crate::tracks::icon(i).is_none()) {
+        let all: Vec<_> = crate::tracks::ICONS.iter().map(|i| i.0).collect();
+        return Err(format!("There is no icon '{i}'. Use one of: {}.", all.join(", ")));
+    }
+    let color = arg::<String>(a, "color")?.map(|c| {
+        let n = c.strip_prefix('#').filter(|h| h.len() == 6).and_then(|h| u32::from_str_radix(h, 16).ok());
+        n.map(|n| [(n >> 16) as u8, (n >> 8) as u8, n as u8]).ok_or(format!("'{c}' is not a color such as #4f9da6"))
+    });
+    Ok((icon, color.transpose()?))
+}
+fn sections(p: &Project) -> Value {
+    let mut bar = 0;
+    let all = p.all_sections().into_iter().enumerate().map(|(i, s)| {
+        bar += s.bars;
+        let mut v = json!({"section": i, "name": s.name, "bar": bar - s.bars, "bars": s.bars});
+        if !s.icon.is_empty() {
+            v["icon"] = json!(s.icon);
+        }
+        if let Some(c) = s.color {
+            v["color"] = json!(hex(c));
+        }
+        v
+    });
+    all.collect()
+}
+
 pub fn describe(p: &Project) -> Value {
     let channels: Vec<_> = p.channels.iter().enumerate().map(|(i, c)| {
         let (kind, settings) = sound_of(&c.instrument);
-        let v = json!({"channel": i, "name": c.name, "kind": kind, "settings": settings, "volume": c.volume, "pan": c.pan, "mute": c.mute, "solo": c.solo,
+        let v = json!({"channel": i, "name": c.name, "preset": c.sound, "kind": kind, "settings": settings, "volume": c.volume, "pan": c.pan, "mute": c.mute, "solo": c.solo,
             "insert": c.insert, "pitch": c.pitch, "mono": c.mono, "glide": c.glide, "cut": c.cut, "swing": c.swing});
         differs(v, json!({"pan": 0.0, "mute": false, "solo": false, "pitch": 0.0, "mono": false, "glide": 0.0, "cut": 0, "swing": 1.0}))
     }).collect();
@@ -541,9 +791,12 @@ pub fn describe(p: &Project) -> Value {
         .filter(|(i, (x, b))| used[*i] || x != b)
         .map(|(i, (x, _))| {
             let plugins: Vec<_> = x.plugins.iter().map(|s| json!({"name": s.plugin.name, "id": s.plugin.id.to_string(), "on": s.on})).collect();
+            let effects: Vec<_> = (x.fx.iter())
+                .map(|s| json!({"slot": s.id, "kind": s.effect.kind(), "on": s.on, "settings": s.effect.changed()}))
+                .collect();
             let v = json!({"insert": i, "name": x.name, "volume": x.volume, "pan": x.pan, "mute": x.mute, "solo": x.solo,
-                "fx": changed(&x.fx, &Fx::default()), "plugins": plugins, "output": x.output, "sends": x.sends});
-            differs(v, json!({"pan": 0.0, "mute": false, "solo": false, "fx": {}, "plugins": [], "output": 0, "sends": []}))
+                "effects": effects, "plugins": plugins, "output": x.output, "sends": x.sends});
+            differs(v, json!({"pan": 0.0, "mute": false, "solo": false, "effects": [], "plugins": [], "output": 0, "sends": []}))
         })
         .collect();
     let mut copy = p.clone();
@@ -561,14 +814,19 @@ pub fn describe(p: &Project) -> Value {
         })
         .collect();
     let audio: Vec<_> = p.audio.iter().enumerate().map(|(i, c)| {
-        json!({"clip": i, "path": c.path, "lane": c.lane, "bar": bar(c.start), "bars": bar(c.len), "skip_seconds": c.offset, "volume": c.volume, "insert": c.insert, "file_bpm": Some(c.bpm).filter(|b| *b > 0.0)})
+        let v = json!({"clip": i, "path": c.path, "lane": c.lane, "bar": bar(c.start), "bars": bar(c.len), "skip_seconds": c.offset, "volume": c.volume, "insert": c.insert, "file_bpm": c.bpm,
+            "pitch": c.pitch, "tape": c.tape, "reverse": c.reverse, "fade_in": c.fade_in, "fade_out": c.fade_out});
+        differs(v, json!({"skip_seconds": 0.0, "file_bpm": 0.0, "pitch": 0.0, "tape": false, "reverse": false, "fade_in": 0.0, "fade_out": 0.0}))
     }).collect();
-    let named = |l: &&Lane| **l != Lane::default();
-    let tracks: Vec<_> = (p.lanes.iter().enumerate())
-        .filter(|(_, l)| named(l))
-        .map(|(i, l)| json!({"lane": i, "name": l.name, "mute": l.mute}))
+    let tracks: Vec<_> = (0..LANES)
+        .filter(|i| p.lane_used(*i))
+        .map(|i| {
+            let l = p.lane_look(i);
+            let v = json!({"lane": i, "name": l.name, "icon": l.icon, "color": hex(l.color), "mute": p.lane_mute(i), "hidden": p.lane_hidden(i)});
+            differs(v, json!({"mute": false, "hidden": false}))
+        })
         .collect();
-    json!({"tracks": tracks, "audio_clips": audio, "automation": automation, "bpm": p.bpm, "swing": p.swing, "song_bars": bar(p.song_len()), "channels": channels, "patterns": patterns, "clips": clips, "mixer": mixer})
+    json!({"sections": sections(p), "tracks": tracks, "audio_clips": audio, "automation": automation, "bpm": p.bpm, "swing": p.swing, "song_bars": bar(p.song_len()), "channels": channels, "patterns": patterns, "clips": clips, "mixer": mixer})
 }
 
 fn pattern_notes(p: &Project, i: usize) -> Value {
@@ -586,6 +844,16 @@ fn pattern_notes(p: &Project, i: usize) -> Value {
                     let mut v = json!({"step": step(n.start), "length": step(n.len), "key": n.key, "velocity": n.vel});
                     if n.slide {
                         v["slide"] = json!(true);
+                    }
+                    for (k, x, plain) in [
+                        ("pan", n.feel.pan, 0.0),
+                        ("fine", n.feel.fine, 0.0),
+                        ("filter", n.feel.filter, 0.0),
+                        ("release", n.feel.release, 1.0),
+                    ] {
+                        if x != plain {
+                            v[k] = json!(x);
+                        }
                     }
                     v
                 })
@@ -635,7 +903,7 @@ pub fn run(p: &mut Project, name: &str, a: &Value, own: &[Preset]) -> Result<Opt
             ok(format!("{} BPM, swing {}", p.bpm, p.swing))
         }
         "get_sounds" => Ok(Some(sounds(a, own)?)),
-        "get_style" => Ok(Some(crate::styles::guide(a)?)),
+        "get_style" => Ok(Some(crate::styles::guide(a, own)?)),
         "start_song" => Ok(Some(crate::styles::start(p, a, own)?)),
         "clear_song" => {
             *p = Project::empty();
@@ -680,14 +948,23 @@ pub fn run(p: &mut Project, name: &str, a: &Value, own: &[Preset]) -> Result<Opt
                 None | Some("synth") => Instrument::Synth(Synth::default()),
                 Some("fm") => Instrument::Fm(Fm::default()),
                 Some("pluck") => Instrument::Pluck(Pluck::default()),
+                Some("struck") => Instrument::Struck(Struck::default()),
+                Some("held") => Instrument::Held(Held::default()),
+                Some("organ") => Instrument::Organ(Organ::default()),
                 Some("kick") => Instrument::Drum(Drum::new(DrumKind::Kick)),
                 Some("snare") => Instrument::Drum(Drum::new(DrumKind::Snare)),
                 Some("clap") => Instrument::Drum(Drum::new(DrumKind::Clap)),
                 Some("hat") => Instrument::Drum(Drum::new(DrumKind::Hat)),
                 Some("sample") => {
-                    let path: String = need(a, "path")?;
-                    crate::files::load_audio(std::path::Path::new(&path))?;
-                    Instrument::Sampler(Sampler { path, ..Sampler::default() })
+                    if a.get("clip").is_some() {
+                        let c = p.audio[index(a, "clip", p.audio.len())?].clone();
+                        let x = crate::files::load_audio(std::path::Path::new(&c.path))?;
+                        Instrument::Sampler(crate::sampling::of_clip(&c, &x, &auto::Tempo::new(p)))
+                    } else {
+                        let path: String = need(a, "path")?;
+                        crate::files::load_audio(std::path::Path::new(&path))?;
+                        Instrument::Sampler(Sampler { path, ..Sampler::default() })
+                    }
                 }
                 Some(k) => return Err(format!("There is no kind '{k}'.")),
             };
@@ -698,7 +975,7 @@ pub fn run(p: &mut Project, name: &str, a: &Value, own: &[Preset]) -> Result<Opt
                 p.inserts = old; // it goes to a chosen insert, so none gets its name
             }
             let mut patch = a.as_object().cloned().unwrap_or_default();
-            ["kind", "path"].iter().for_each(|k| drop(patch.remove(*k)));
+            ["kind", "path", "clip"].iter().for_each(|k| drop(patch.remove(*k)));
             set_channel(p, i, patch, own)?;
             Ok(Some(json!({"channel": i, "insert": p.channels[i].insert})))
         }
@@ -710,20 +987,139 @@ pub fn run(p: &mut Project, name: &str, a: &Value, own: &[Preset]) -> Result<Opt
             ok(format!("Changed {}", p.channels[i].name))
         }
         "slice_sample" => {
-            no_strangers(a, &["channel", "parts", "into_pattern", "file_bpm"])?;
+            no_strangers(a, &["channel", "parts", "every", "at", "sensitivity", "into_pattern", "file_bpm"])?;
             let bpm = number(a, "file_bpm", 20.0, 400.0)?.map(|b| b as f32);
             let i = index(a, "channel", p.channels.len())?;
             let into = a.get("into_pattern").map(|_| index(a, "into_pattern", p.patterns.len())).transpose()?;
-            let parts = number(a, "parts", 1.0, 64.0)?.map(|n| n as usize);
-            let Instrument::Sampler(s) = &p.channels[i].instrument else {
-                return Err("That channel does not play a sample.".into());
-            };
+            if ["parts", "every", "at"].iter().filter(|k| a.get(**k).is_some()).count() > 1 {
+                return Err("Give only one of 'parts', 'every' and 'at'.".into());
+            }
+            let song = p.bpm;
+            let s = sampler(p, i)?;
             let sound = crate::files::load_audio(std::path::Path::new(&s.path))?;
-            let n = p.slice(i, &sound, parts);
+            let cuts = if let Some(n) = number(a, "parts", 1.0, 64.0)? {
+                Cuts::Parts(n as usize)
+            } else if let Some(n) = number(a, "every", 0.25, 256.0)? {
+                let own = bpm.or(s.follows()).unwrap_or_else(|| own_tempo(s, &sound, song));
+                Cuts::Every(n as f32 * 15.0 / own)
+            } else if let Some(v) = arg::<Vec<f32>>(a, "at")? {
+                Cuts::At(v)
+            } else {
+                Cuts::Hits(number(a, "sensitivity", 0.0, 1.0)?.unwrap_or(0.5) as f32)
+            };
+            let n = p.slice(i, &sound, cuts);
+            if n == 0 {
+                return Err("None of those moments is inside the file.".into());
+            }
             if let Some(t) = into {
                 p.play_slices(i, t, &sound, bpm);
             }
-            Ok(Some(json!({"done": format!("Cut into {n} slices"), "slices": n, "first_key": STEP_KEY})))
+            let begins = &sampler(p, i)?.slices;
+            Ok(Some(
+                json!({"done": format!("Cut into {n} slices"), "slices": n, "first_key": STEP_KEY, "begins_seconds": begins}),
+            ))
+        }
+        "set_slice" => {
+            no_strangers(a, &["channel", "slice", "level", "pan", "tune", "reverse", "begin", "split_at", "remove"])?;
+            let i = index(a, "channel", p.channels.len())?;
+            let s = sampler(p, i)?;
+            let split = number(a, "split_at", 0.0, 36000.0)?;
+            if a.get("slice").is_none() && split.is_none() {
+                return Err("Give 'slice' or 'split_at'.".into());
+            }
+            if a.get("slice").is_some() {
+                if s.slices.is_empty() {
+                    return Err("That sample has no slices yet. slice_sample makes them.".into());
+                }
+                let n = index(a, "slice", s.slices.len())?;
+                if arg(a, "remove")?.unwrap_or(false) {
+                    s.join(n);
+                } else {
+                    let of = |k, r: Range| number(a, k, r.lo as f64, r.hi as f64).map(|v| v.map(|v| v as f32));
+                    let (level, pan, tune) = (of("level", Pad::LEVEL)?, of("pan", Pad::PAN)?, of("tune", Pad::TUNE)?);
+                    let reverse = arg(a, "reverse")?;
+                    let d = s.pad_mut(n);
+                    d.level = level.unwrap_or(d.level);
+                    d.pan = pan.unwrap_or(d.pan);
+                    d.tune = tune.unwrap_or(d.tune);
+                    d.reverse = reverse.unwrap_or(d.reverse);
+                    if let Some(t) = number(a, "begin", 0.0, 36000.0)? {
+                        s.move_cut(n, t as f32);
+                    }
+                }
+            }
+            if let Some(t) = split {
+                let x = crate::files::load_audio(std::path::Path::new(&s.path))?;
+                if t as f32 >= x.frames.len() as f32 / x.rate {
+                    return Err("The file ends before 'split_at'.".into());
+                }
+                s.cut_first(&x);
+                s.cut(t as f32).ok_or("There is a cut there already, or no key left for another slice.")?;
+            }
+            let all: Vec<_> = (s.slices.iter().enumerate())
+                .map(|(n, t)| {
+                    let d = s.pad(n);
+                    let v = json!({"slice": n, "key": key_name((s.root as usize + n).min(127) as u8), "begin": t, "level": d.level, "pan": d.pan, "tune": d.tune, "reverse": d.reverse});
+                    differs(v, json!({"level": 1.0, "pan": 0.0, "tune": 0.0, "reverse": false}))
+                })
+                .collect();
+            Ok(Some(json!({"done": "Changed the slices", "slices": all})))
+        }
+        "get_sample" => {
+            no_strangers(a, &["channel", "clip", "path", "sensitivity"])?;
+            let path = match (a.get("channel"), a.get("clip"), arg::<String>(a, "path")?) {
+                (Some(_), None, None) => {
+                    let i = index(a, "channel", p.channels.len())?;
+                    sampler(p, i)?.path.clone()
+                }
+                (None, Some(_), None) => p.audio[index(a, "clip", p.audio.len())?].path.clone(),
+                (None, None, Some(p)) => p,
+                _ => return Err("Give one of 'channel', 'clip' and 'path'.".into()),
+            };
+            let sensitivity = number(a, "sensitivity", 0.0, 1.0)?.unwrap_or(0.5) as f32;
+            let file = std::path::Path::new(&path);
+            let x = crate::files::load_audio(file)?;
+            let name = file.file_stem().unwrap_or_default().to_string_lossy();
+            let mut v = crate::sampling::describe(&x, &name, p.bpm, sensitivity);
+            v["path"] = json!(path);
+            Ok(Some(v))
+        }
+        "tidy_sample" => {
+            no_strangers(a, &["channel", "trim", "full_level", "find_key", "fit_tempo", "file_bpm"])?;
+            let i = index(a, "channel", p.channels.len())?;
+            let song = p.bpm;
+            let own = number(a, "file_bpm", 20.0, 400.0)?;
+            let on = |k| arg::<bool>(a, k).map(|v| v.unwrap_or(false));
+            let (trim, level, key, fit) = (on("trim")?, on("full_level")?, on("find_key")?, on("fit_tempo")?);
+            if !(trim || level || key || fit) {
+                return Err("Ask for at least one of 'trim', 'full_level', 'find_key' and 'fit_tempo'.".into());
+            }
+            let s = sampler(p, i)?;
+            let x = crate::files::load_audio(std::path::Path::new(&s.path))?;
+            if trim {
+                crate::sampling::trim(s, &x);
+            }
+            if level {
+                s.level = crate::sampling::full_level(s, &x);
+            }
+            if fit {
+                s.file_bpm = own.map_or_else(|| own_tempo(s, &x, song), |b| b as f32);
+            }
+            if key {
+                if !s.slices.is_empty() {
+                    return Err("It is cut into slices, which each play at their own pitch. Remove them first by setting 'slices' to [].".into());
+                }
+                if !crate::sampling::find_key(s, &x) {
+                    return Err(
+                        "It has no single clear note. If you know its note, set 'root' to that key with set_channel."
+                            .into(),
+                    );
+                }
+            }
+            Ok(Some(
+                json!({"done": "Tidied the sample", "start": s.start, "end": s.end, "level": s.level, "file_bpm": s.file_bpm,
+                "original_key": key_name(s.root), "tune": s.tune}),
+            ))
         }
         "remove_channel" => {
             let i = index(a, "channel", p.channels.len())?;
@@ -771,7 +1167,20 @@ pub fn run(p: &mut Project, name: &str, a: &Value, own: &[Preset]) -> Result<Opt
             }
             let mut new = vec![];
             for n in arg::<Vec<Value>>(a, "notes")?.unwrap_or_default() {
-                no_strangers(&n, &["step", "length", "key", "velocity", "chord", "slide"])?;
+                no_strangers(
+                    &n,
+                    &["step", "length", "key", "velocity", "chord", "slide", "pan", "fine", "filter", "release"],
+                )?;
+                let own = |k, r: Range, plain: f32| {
+                    number(&n, k, r.lo as f64, r.hi as f64).map(|v| v.map_or(plain, |v| v as f32))
+                };
+                let release = Range { lo: 0.0999, ..Feel::RELEASE };
+                let feel = Feel {
+                    pan: own("pan", Feel::PAN, 0.0)?,
+                    fine: own("fine", Feel::FINE, 0.0)?,
+                    filter: own("filter", Feel::FILTER, 0.0)?,
+                    release: own("release", release, 1.0)?,
+                };
                 let step = number(&n, "step", 0.0, 255.99)?.ok_or("Every note needs a 'step'")?;
                 let len = number(&n, "length", 0.01, 256.0)?.unwrap_or(1.0);
                 let note = Note {
@@ -780,6 +1189,7 @@ pub fn run(p: &mut Project, name: &str, a: &Value, own: &[Preset]) -> Result<Opt
                     key: parse_key(n.get("key"))?,
                     vel: number(&n, "velocity", 0.0, 1.0)?.unwrap_or(0.8) as f32,
                     slide: arg(&n, "slide")?.unwrap_or(false),
+                    feel,
                 };
                 match arg::<String>(&n, "chord")? {
                     Some(c) => new.extend(Tool::Chord(chord(&c)?).run(&[note])),
@@ -895,6 +1305,63 @@ pub fn run(p: &mut Project, name: &str, a: &Value, own: &[Preset]) -> Result<Opt
             p.clips.extend(new);
             ok(format!("Placed {count} clips; the playlist has {}", p.clips.len()))
         }
+        "set_sections" => {
+            no_strangers(a, &["sections"])?;
+            let mut all = vec![];
+            for s in need::<Vec<Value>>(a, "sections")? {
+                no_strangers(&s, &["name", "bars", "icon", "color"])?;
+                let mut new = Section::new(need::<String>(&s, "name")?, need(&s, "bars")?);
+                let (icon, color) = look(&s)?;
+                (new.icon, new.color) = (icon.unwrap_or_default(), color);
+                all.push(new);
+            }
+            p.set_sections(all)?;
+            Ok(Some(json!({"done": "Named the sections", "sections": sections(p)})))
+        }
+        "change_section" => {
+            no_strangers(a, &["action", "section", "name", "icon", "color", "bars", "to"])?;
+            let (icon, color) = look(a)?;
+            let all = p.all_sections();
+            let name = arg::<String>(a, "name")?;
+            let at = || index(a, "section", all.len());
+            let change = match need::<String>(a, "action")?.as_str() {
+                "add" => Change::Add {
+                    at: arg(a, "to")?.unwrap_or(all.len()),
+                    name: name.clone().unwrap_or("New section".into()),
+                    bars: arg(a, "bars")?.unwrap_or(sections::USUAL),
+                },
+                "rename" => {
+                    let (at, mut all) = (at()?, all.clone());
+                    if name.is_none() && icon.is_none() && color.is_none() {
+                        return Err("Give a 'name', 'icon' or 'color'".into());
+                    }
+                    let s = &mut all[at];
+                    s.name = name.unwrap_or(std::mem::take(&mut s.name));
+                    s.icon = icon.unwrap_or(std::mem::take(&mut s.icon));
+                    s.color = color.or(s.color);
+                    p.set_sections(all)?;
+                    return Ok(Some(json!({"done": "Changed the section", "sections": sections(p)})));
+                }
+                "resize" => Change::Resize { at: at()?, bars: need(a, "bars")? },
+                "move" => Change::Move { at: at()?, to: need(a, "to")? },
+                "copy" => Change::Copy { at: at()?, to: arg(a, "to")?.unwrap_or(at()? + 1) },
+                "remove" => Change::Remove { at: at()? },
+                x => return Err(format!("'{x}' is not an action. Use add, rename, resize, move, copy or remove.")),
+            };
+            // A copy may be given its own name. Anywhere else a name would be lost without a word.
+            let copy = if let Change::Copy { to, .. } = change { Some(to) } else { None };
+            if icon.is_some() || color.is_some() {
+                return Err("'icon' and 'color' go with rename".into());
+            }
+            if name.is_some() && copy.is_none() && !matches!(change, Change::Add { .. }) {
+                return Err("'name' goes with add, rename and copy".into());
+            }
+            p.change_sections(change)?;
+            if let (Some(to), Some(name)) = (copy, name) {
+                p.sections[to].name = name;
+            }
+            Ok(Some(json!({"done": "Changed the sections", "sections": sections(p)})))
+        }
         "change_clip" => {
             no_strangers(a, &["clip", "pattern", "lane", "bar", "bars", "skip", "remove"])?;
             let i = index(a, "clip", p.clips.len())?;
@@ -952,45 +1419,58 @@ pub fn run(p: &mut Project, name: &str, a: &Value, own: &[Preset]) -> Result<Opt
             ))
         }
         "set_track" => {
-            no_strangers(a, &["lane", "name", "mute"])?;
+            no_strangers(a, &["lane", "name", "mute", "icon", "color", "hidden", "to"])?;
             let i = index(a, "lane", LANES)?;
-            let (name, mute) = (arg::<String>(a, "name")?, arg::<bool>(a, "mute")?);
+            let (name, mute, hidden) = (arg::<String>(a, "name")?, arg::<bool>(a, "mute")?, arg::<bool>(a, "hidden")?);
+            let (icon, color) = look(a)?;
+            let to = if a.get("to").is_some() { index(a, "to", LANES)? } else { i };
             let l = p.lane_mut(i);
             l.name = name.unwrap_or(std::mem::take(&mut l.name));
+            l.icon = icon.unwrap_or(std::mem::take(&mut l.icon));
+            l.color = color.or(l.color);
             l.mute = mute.unwrap_or(l.mute);
-            ok(format!("Changed track {i}"))
+            l.hidden = hidden.unwrap_or(l.hidden);
+            p.move_lane(i, to);
+            ok(if to == i { format!("Changed track {i}") } else { format!("Track {i} is now track {to}") })
         }
         "add_audio_clip" => {
-            no_strangers(a, &["path", "bar", "bars", "lane", "insert", "volume", "skip_seconds", "file_bpm"])?;
+            no_strangers(a, &[&["path"], AUDIO_CLIP].concat())?;
             let path: String = need(a, "path")?;
             let s = crate::files::load_audio(std::path::Path::new(&path))?;
-            let offset = number(a, "skip_seconds", 0.0, 36000.0)?.unwrap_or(0.0);
-            let secs = (s.frames.len() as f64 / s.rate as f64 - offset).max(0.0);
-            let bpm = number(a, "file_bpm", 20.0, 400.0)?.unwrap_or(0.0) as f32;
-            let bars = number(a, "bars", 0.0625, 2000.0)?;
-            let start = (number(a, "bar", 0.0, 1999.0)?.ok_or("'bar' is required")? * BAR as f64).round() as u32;
-            let bars = bars.unwrap_or_else(|| {
-                if bpm > 0.0 {
-                    secs * bpm as f64 / 240.0
-                } else {
-                    (auto::Tempo::new(p).after(start as f64, secs) - start as f64) / BAR as f64
-                }
-            });
-            let len = ((bars * BAR as f64).ceil() as u32).clamp(STEP, MAX_TICK);
-            let lane = a.get("lane").map(|_| index(a, "lane", LANES)).transpose()?;
-            let insert = a.get("insert").map(|_| index(a, "insert", INSERTS)).transpose()?.unwrap_or(0);
+            need::<f64>(a, "bar")?;
             let name = std::path::Path::new(&path).file_stem().unwrap_or_default().to_string_lossy().into_owned();
-            let volume = number(a, "volume", 0.0, 1.25)?.unwrap_or(1.0) as f32;
-            let lane = lane.unwrap_or_else(|| p.free_lane(start, len));
-            p.audio.push(AudioClip { path, name, lane, start, len, offset: offset as f32, volume, insert, bpm });
-            Ok(Some(json!({"clip": p.audio.len() - 1, "lane": lane, "bars": len as f64 / BAR as f64})))
+            let mut c = AudioClip::new(path, name, 0, 0, STEP);
+            change_audio(p, &mut c, a)?;
+            if a.get("bars").is_none() {
+                let secs = (s.frames.len() as f64 / s.rate as f64 - c.offset as f64).max(0.0);
+                let start = c.start as f64;
+                let ticks = match c.bpm > 0.0 {
+                    true => secs * c.bpm as f64 / 60.0 * PPQ as f64,
+                    false => auto::Tempo::new(p).after(start, secs / c.speed()) - start,
+                };
+                c.len = (ticks.ceil() as u32).clamp(STEP, MAX_TICK);
+            }
+            if a.get("lane").is_none() {
+                c.lane = p.free_lane(c.start, c.len);
+            }
+            let (lane, bars) = (c.lane, c.len as f64 / BAR as f64);
+            p.audio.push(c);
+            Ok(Some(json!({"clip": p.audio.len() - 1, "lane": lane, "bars": bars})))
+        }
+        "set_audio_clip" => {
+            no_strangers(a, &[&["clip"], AUDIO_CLIP].concat())?;
+            let i = index(a, "clip", p.audio.len())?;
+            let mut c = p.audio[i].clone();
+            change_audio(p, &mut c, a)?;
+            p.audio[i] = c;
+            ok(format!("Changed {}", p.audio[i].name))
         }
         "remove_audio_clip" => {
             let c = p.audio.remove(index(a, "clip", p.audio.len())?);
             ok(format!("Removed {} from the playlist", c.name))
         }
         "write_automation" => {
-            no_strangers(a, &["channel", "insert", "setting", "lane", "points"])?;
+            no_strangers(a, &["channel", "insert", "slot", "setting", "lane", "points"])?;
             let owner = match (a.get("channel"), a.get("insert")) {
                 (Some(_), None) => Some(Owner::Channel(index(a, "channel", p.channels.len())?)),
                 (None, Some(_)) => Some(Owner::Insert(index(a, "insert", INSERTS)?)),
@@ -998,6 +1478,20 @@ pub fn run(p: &mut Project, name: &str, a: &Value, own: &[Preset]) -> Result<Opt
                 _ => return Err("Give either 'channel' or 'insert'.".into()),
             };
             let name: String = need(a, "setting")?;
+            let owner = match (owner, effect_with(&name)) {
+                (Some(Owner::Insert(i)), Some(k)) => {
+                    let id = arg::<u32>(a, "slot")?;
+                    let mut fits = p.inserts[i].fx.iter().filter(|s| s.effect.kind() == k);
+                    let s = fits.find(|s| id.is_none_or(|id| s.id == id));
+                    let s = s.ok_or_else(|| {
+                        format!(
+                            "'{name}' belongs to {k:?}, which is not there on insert {i}. Add it with set_mixer first."
+                        )
+                    })?;
+                    Some(Owner::Effect(i, s.id))
+                }
+                (o, _) => o,
+            };
             let target = match owner {
                 Some(o) => o.target(&name),
                 None if name == "tempo" => Target::Tempo,
@@ -1033,19 +1527,20 @@ pub fn run(p: &mut Project, name: &str, a: &Value, own: &[Preset]) -> Result<Opt
             ok(format!("Automated {label}"))
         }
         "set_mixer" => {
-            no_strangers(a, &["insert", "name", "volume", "pan", "mute", "solo", "fx", "output", "sends"])?;
+            no_strangers(a, &["insert", "name", "volume", "pan", "mute", "solo", "fx", "effects", "output", "sends"])?;
             let i = index(a, "insert", INSERTS)?;
             let mut patch = a.as_object().cloned().unwrap_or_default();
             patch.remove("insert");
             let fx = patch.remove("fx");
+            patch.remove("effects");
             number(a, "volume", 0.0, 1.25)?;
             number(a, "pan", -1.0, 1.0)?;
             merge(&mut p.inserts[i], &Value::Object(patch))?;
+            if let Some(list) = arg::<Vec<Value>>(a, "effects")? {
+                chain(&mut p.inserts[i], &list)?;
+            }
             if let Some(f) = fx {
-                if f.get("duck_from").is_some() {
-                    index(&f, "duck_from", INSERTS)?;
-                }
-                turn(&mut p.inserts[i].fx, &f)?;
+                quick_effects(&mut p.inserts[i], &f)?;
             }
             let (out, sends) = (p.inserts[i].output, p.inserts[i].sends.len());
             p.sanitize();
@@ -1059,6 +1554,21 @@ pub fn run(p: &mut Project, name: &str, a: &Value, own: &[Preset]) -> Result<Opt
         _ => Ok(None),
     }
 }
+
+const AUDIO_CLIP: &[&str] = &[
+    "bar",
+    "bars",
+    "lane",
+    "insert",
+    "volume",
+    "skip_seconds",
+    "file_bpm",
+    "pitch",
+    "tape",
+    "reverse",
+    "fade_in",
+    "fade_out",
+];
 
 fn set_channel(p: &mut Project, i: usize, mut patch: Map<String, Value>, own: &[Preset]) -> Result<(), String> {
     let all = Value::Object(patch.clone());
@@ -1092,11 +1602,74 @@ fn set_channel(p: &mut Project, i: usize, mut patch: Map<String, Value>, own: &[
             Instrument::Fm(x) => turn(x, &s)?,
             Instrument::Pluck(x) => turn(x, &s)?,
             Instrument::Drum(x) => turn(x, &s)?,
+            Instrument::Struck(x) => turn(x, &s)?,
+            Instrument::Held(x) => turn(x, &s)?,
+            Instrument::Organ(x) => turn(x, &s)?,
             Instrument::Sampler(x) => turn(x, &s)?,
             Instrument::Plugin(_) => return Err("Use set_plugin to turn a plugin's settings.".into()),
         }
     }
     Ok(())
+}
+
+fn sampler(p: &mut Project, channel: usize) -> Result<&mut Sampler, String> {
+    match &mut p.channels[channel].instrument {
+        Instrument::Sampler(s) => Ok(s),
+        _ => Err("That channel does not play a sample.".into()),
+    }
+}
+/// A guess at the tempo of the part of a recording that a sampler plays.
+pub fn own_tempo(s: &Sampler, x: &crate::dsp::Sample, song: f32) -> f32 {
+    let name = std::path::Path::new(&s.path).file_stem().unwrap_or_default().to_string_lossy();
+    crate::stretch::guess(&name, (s.end - s.start) as f64 * x.frames.len() as f64 / x.rate as f64, song)
+}
+
+/// What resample was asked to make a sample of.
+pub fn grab(p: &Project, a: &Value) -> Result<Grab, String> {
+    no_strangers(
+        a,
+        &["name", "channel", "insert", "keys", "chord", "length", "pattern", "bar", "bars", "effects", "tail"],
+    )?;
+    let name = need::<String>(a, "name")?;
+    if p.channels.len() >= MAX_CHANNELS {
+        return Err(format!("The limit is {MAX_CHANNELS} channels."));
+    }
+    let channel = a.get("channel").map(|_| index(a, "channel", p.channels.len())).transpose()?;
+    let insert = a.get("insert").map(|_| index(a, "insert", INSERTS)).transpose()?;
+    if channel.is_some() && insert.is_some() {
+        return Err("Give either 'channel' or 'insert'.".into());
+    }
+    let bar = number(a, "bar", 0.0, 1999.0)?;
+    let from = match (arg::<Vec<Value>>(a, "keys")?, a.get("pattern"), bar) {
+        (Some(keys), None, None) => {
+            if channel.is_none() {
+                return Err("'keys' needs a 'channel' to play them.".into());
+            }
+            let mut keys = keys.iter().map(|k| parse_key(Some(k))).collect::<Result<Vec<_>, _>>()?;
+            let first = *keys.first().ok_or("'keys' is empty.")?;
+            if let Some(c) = arg::<String>(a, "chord")? {
+                keys.extend(Tool::Chord(chord(&c)?).run(&[Note::new(0, STEP, first, 0.8)]).iter().map(|n| n.key));
+            }
+            keys.sort();
+            keys.dedup();
+            let steps = number(a, "length", 0.25, 128.0)?.unwrap_or(8.0);
+            Part::Keys(keys, (steps * STEP as f64).round() as u32)
+        }
+        (None, Some(_), None) => Part::Pattern(index(a, "pattern", p.patterns.len())?),
+        (None, None, Some(b)) => {
+            let end = p.song_len() as f64 / BAR as f64;
+            if b >= end {
+                return Err(format!("The song ends at bar {end}."));
+            }
+            Part::Song(b, number(a, "bars", 0.0625, 64.0)?.unwrap_or(1.0).min(end - b))
+        }
+        _ => return Err("Give one of 'keys', 'pattern' and 'bar'.".into()),
+    };
+    let effects = arg(a, "effects")?.unwrap_or(true);
+    if !effects && channel.is_none() {
+        return Err("Only a single channel can be sampled without effects.".into());
+    }
+    Ok(Grab { from, channel, insert, effects, tail: arg(a, "tail")?.unwrap_or(false), name })
 }
 
 fn chord(name: &str) -> Result<&'static [i32], String> {
@@ -1152,17 +1725,32 @@ fn sounds(a: &Value, own: &[Preset]) -> Result<Value, String> {
             "fm" => Fm::describe(),
             "pluck" => Pluck::describe(),
             "drum" => Drum::describe(),
+            "struck" => with_bodies(Struck::describe(), Body::all().map(Body::name).collect()),
+            "held" => with_bodies(Held::describe(), Breath::all().map(Breath::name).collect()),
+            "organ" => Organ::describe(),
             "sample" => Sampler::describe(),
-            "effects" => Fx::describe(),
+            "effects" => Value::Object(
+                (FxKind::ALL.iter())
+                    .map(|k| {
+                        let v = json!({"about": k.about(), "switch": k.switch(), "settings": k.describe()});
+                        (format!("{k:?}"), v)
+                    })
+                    .collect(),
+            ),
             _ => return Err(format!("Use one of: {}", KINDS.join(", "))),
         });
     }
     let mut groups = Map::new();
     let mine = own.iter().map(|p| Preset { group: "The person's own".into(), ..p.clone() });
-    for s in presets::all().into_iter().chain(mine) {
+    for s in presets::all().iter().cloned().chain(mine) {
         let kind = sound_of(&s.instrument).0;
         let g = groups.entry(s.group).or_insert_with(|| json!({}));
-        g[s.name] = json!(format!("{kind}. {}", s.about));
+        let keys = s
+            .instrument
+            .range()
+            .map_or(String::new(), |(lo, hi)| format!(" Real from {} to {}.", key_name(lo), key_name(hi)));
+        let about = if s.about.is_empty() { String::new() } else { format!(" {}.", s.about) };
+        g[s.name] = json!(format!("{kind}.{about}{keys}"));
     }
     let kits: Map<_, _> = (presets::kits().iter())
         .map(|k| {
@@ -1181,6 +1769,23 @@ mod tests {
 
     fn call(p: &mut Project, name: &str, a: Value) -> Result<Value, String> {
         edit(p, name, &a, &[]).expect("known tool")
+    }
+
+    #[test]
+    fn tracks_and_sections_can_be_dressed_up() {
+        let mut p = Project::demo();
+        let a = json!({"lane": 1, "name": "Bass 2", "icon": "bolt", "color": "#ff8000", "hidden": true, "to": 0});
+        call(&mut p, "set_track", a).unwrap();
+        let t = describe(&p)["tracks"][0].clone();
+        assert_eq!(t, json!({"lane": 0, "name": "Bass 2", "icon": "bolt", "color": "#ff8000", "hidden": true}));
+        assert_eq!(describe(&p)["tracks"][1]["name"], "Beat");
+        let a = json!({"action": "rename", "section": 0, "icon": "star", "color": "#102030"});
+        let v = call(&mut p, "change_section", a).unwrap();
+        assert_eq!((&v["sections"][0]["icon"], &v["sections"][0]["color"]), (&json!("star"), &json!("#102030")));
+        for bad in [json!({"lane": 0, "icon": "dog"}), json!({"lane": 0, "color": "red"}), json!({"lane": 0, "to": 99})]
+        {
+            assert!(call(&mut p, "set_track", bad).is_err());
+        }
     }
 
     #[test]
@@ -1229,6 +1834,48 @@ mod tests {
     }
 
     #[test]
+    fn chops_a_sample() {
+        let path = std::env::temp_dir().join(format!("fb-chop-{}.wav", std::process::id()));
+        // Silence, then a hit every half second, falling in loudness.
+        let hit = |i: usize| {
+            let (n, t) = (i / 24000, (i % 24000) as f32);
+            if n == 0 { 0.0 } else { (t * 0.3).sin() * (-t / 3000.0).exp() * 0.5 / n as f32 }
+        };
+        crate::files::write_wav(&path, &(0..120_000).map(|i| [hit(i); 2]).collect::<Vec<_>>(), 48000).unwrap();
+        let mut p = Project::empty();
+        let c =
+            call(&mut p, "add_channel", json!({"name": "Loop", "kind": "sample", "path": path})).unwrap()["channel"]
+                .clone();
+        let v = call(&mut p, "get_sample", json!({"channel": c})).unwrap();
+        assert_eq!(v["hits_found"], 4, "{v}");
+        assert!((v["sound_from"].as_f64().unwrap() - 0.498).abs() < 0.003);
+        let v = call(&mut p, "tidy_sample", json!({"channel": c, "trim": true, "full_level": true, "fit_tempo": true}));
+        assert!((v.unwrap()["level"].as_f64().unwrap() - 1.8).abs() < 0.1);
+        assert!(call(&mut p, "tidy_sample", json!({"channel": c})).is_err());
+        assert_eq!(call(&mut p, "slice_sample", json!({"channel": c})).unwrap()["slices"], 4);
+        assert_eq!(call(&mut p, "slice_sample", json!({"channel": c, "at": [0.5, 1.5]})).unwrap()["slices"], 2);
+        let v = call(&mut p, "set_slice", json!({"channel": c, "slice": 0, "tune": -5, "split_at": 1.0})).unwrap();
+        assert_eq!((v["slices"].as_array().unwrap().len(), &v["slices"][1]["tune"]), (3, &json!(-5.0)));
+        let v = call(&mut p, "set_slice", json!({"channel": c, "slice": 1, "remove": true})).unwrap();
+        assert_eq!((v["slices"].as_array().unwrap().len(), &v["slices"][1]["begin"]), (2, &json!(1.5)));
+        for bad in [
+            json!({"channel": c, "slice": 2}),
+            json!({"channel": c, "slice": 0, "tune": 40}),
+            json!({"channel": c, "split_at": 9}),
+            json!({"channel": 0, "slice": 0}),
+        ] {
+            assert!(call(&mut p, "set_slice", bad).is_err());
+        }
+        for bad in [json!({"channel": c, "at": [70]}), json!({"channel": c, "parts": 4, "every": 4})] {
+            assert!(call(&mut p, "slice_sample", bad).is_err());
+        }
+        let sweep = |k| json!({"channel": c, "setting": k, "points": [{"bar": 0, "value": 0}, {"bar": 1, "value": 1}]});
+        assert!(call(&mut p, "write_automation", sweep("shift")).is_err());
+        assert!(call(&mut p, "write_automation", sweep("loop_from")).is_ok());
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
     fn a_failed_call_changes_nothing() {
         let mut p = Project::demo();
         let before = p.clone();
@@ -1265,7 +1912,31 @@ mod tests {
         let Instrument::Synth(s) = &p.channels[4].instrument else { panic!() };
         assert_eq!((s.cutoff, s.wave_a, p.channels[4].pan), (18000.0, Wave::Sine, -0.5));
         call(&mut p, "set_mixer", json!({"insert": 0, "fx": {"reverb_on": true}})).unwrap();
-        assert!(p.inserts[0].fx.reverb_on);
+        assert!(p.inserts[0].fx.len() == 1 && p.inserts[0].fx[0].on);
+    }
+
+    #[test]
+    fn names_and_rearranges_sections() {
+        let mut p = Project::demo();
+        let named = json!({"sections": [{"name": "Intro", "bars": 4}, {"name": "Drop", "bars": 8}]});
+        call(&mut p, "set_sections", named).unwrap();
+        assert_eq!(p.clips, Project::demo().clips);
+        call(&mut p, "change_section", json!({"action": "copy", "section": 1, "to": 0, "name": "Hook"})).unwrap();
+        call(&mut p, "change_section", json!({"action": "resize", "section": 1, "bars": 2})).unwrap();
+        let v = call(&mut p, "change_section", json!({"action": "rename", "section": 2, "name": "End"})).unwrap();
+        assert_eq!(v["sections"][2], json!({"section": 2, "name": "End", "bar": 10, "bars": 8}));
+        assert_eq!(call(&mut p, "get_song", json!({})).unwrap()["song_bars"], 18.0);
+        for bad in [
+            json!({"action": "explode"}),
+            json!({"action": "remove", "section": 3}),
+            json!({"action": "move", "section": 0, "to": 9}),
+            json!({"action": "resize", "section": 0, "bars": 0}),
+            json!({"action": "resize", "section": 0, "bars": 4, "name": "x"}),
+        ] {
+            let before = p.clone();
+            assert!(call(&mut p, "change_section", bad.clone()).is_err(), "{bad}");
+            assert!(p == before);
+        }
     }
 
     #[test]
@@ -1276,6 +1947,7 @@ mod tests {
             "redo",
             "export",
             "listen",
+            "resample",
             "get_plugins",
             "add_plugin",
             "set_plugin",
@@ -1363,5 +2035,101 @@ mod tests {
             assert!(v.as_object().unwrap().len() > 3, "{k}");
         }
         call(&mut Project::demo(), "get_sounds", json!({})).unwrap();
+    }
+
+    #[test]
+    fn measured_instruments_can_be_built_and_automated() {
+        for (kind, body) in [("struck", Some("steel")), ("held", Some("oboe")), ("organ", None)] {
+            let mut p = Project::empty();
+            let settings = body.map_or(json!({}), |b| json!({"body": b}));
+            call(&mut p, "add_channel", json!({"name": "x", "kind": kind, "settings": settings})).unwrap();
+            let ch = p.channels.len() - 1;
+            assert_eq!(sound_of(&p.channels[ch].instrument).1.get("body").and_then(Value::as_str), body);
+            let list = call(&mut p, "get_sounds", json!({"settings": kind})).unwrap();
+            let mut moved = 0;
+            for (name, about) in list.as_object().unwrap() {
+                let (Some(lo), Some(hi)) = (about.get("from"), about.get("to")) else { continue };
+                let points = json!([{"bar": 0, "value": lo}, {"bar": 2, "value": hi}]);
+                call(&mut p, "write_automation", json!({"channel": ch, "setting": name, "points": points}))
+                    .unwrap_or_else(|e| panic!("{kind} {name}: {e}"));
+                moved += 1;
+            }
+            assert!(moved > 12, "{kind}: {moved}");
+            let bad = json!({"channel": ch, "settings": {"body": "kazoo"}});
+            assert!(call(&mut p, "set_channel", bad).is_err());
+        }
+    }
+
+    #[test]
+    fn builds_a_chain_of_effects() {
+        let mut p = Project::demo();
+        let chain = json!({"insert": 0, "effects": [
+            {"kind": "Bands", "settings": {"band1": "LowCut", "band1_freq": 40}},
+            {"kind": "Limiter", "settings": {"limiter_gain": 4}},
+            {"kind": "Bands", "on": false}
+        ]});
+        call(&mut p, "set_mixer", chain).unwrap();
+        // Turned around, one changed, one gone, one new.
+        call(
+            &mut p,
+            "set_mixer",
+            json!({"insert": 0, "effects": [{"slot": 2, "settings": {"limiter_release": 0.3}}, {"slot": 1}, {"kind": "Clipper"}]}),
+        )
+        .unwrap();
+        let v = call(&mut p, "get_song", json!({})).unwrap();
+        assert_eq!(
+            v["mixer"][0]["effects"][0],
+            json!({"slot": 2, "kind": "Limiter", "on": true, "settings": {"limiter_gain": 4.0, "limiter_release": 0.3}})
+        );
+        assert_eq!(v["mixer"][0]["effects"][1]["settings"]["band1"], "LowCut");
+        let before = p.clone();
+        for bad in [
+            json!([{"slot": 3}]),
+            json!([{"slot": 1}, {"slot": 1}]),
+            json!([{"kind": "Nope"}]),
+            json!([{"settings": {}}]),
+            json!([{"kind": "Clipper", "settings": {"clipper_gain": 99}}]),
+            json!([{"kind": "Clipper", "settings": {"size": 0.5}}]),
+        ] {
+            assert!(call(&mut p, "set_mixer", json!({"insert": 0, "effects": bad})).is_err(), "{bad}");
+            assert_eq!(p, before);
+        }
+        // The short form changes the first of a kind, or adds it in its usual place.
+        call(
+            &mut p,
+            "set_mixer",
+            json!({"insert": 0, "fx": {"reverb_on": true, "reverb_mix": 0.1, "clipper_gain": 2}}),
+        )
+        .unwrap();
+        let kinds: Vec<_> = p.inserts[0].fx.iter().map(|s| s.effect.kind()).collect();
+        assert!(kinds.contains(&FxKind::Reverb) && kinds.len() == 4);
+        // Automation reaches a certain slot, and asks for the effect if it is not there.
+        call(&mut p, "set_mixer", json!({"insert": 1, "effects": [{"kind": "Filter"}, {"kind": "Filter"}]})).unwrap();
+        let sweep = |slot: u32, name: &str| json!({"insert": 1, "slot": slot, "setting": name, "points": [{"bar": 0, "value": 0.5}]});
+        call(&mut p, "write_automation", sweep(2, "filter_res")).unwrap();
+        assert_eq!(p.curves[0].target, Owner::Effect(1, 2).target("filter_res"));
+        assert!(call(&mut p, "write_automation", sweep(1, "size")).unwrap_err().contains("set_mixer"));
+    }
+
+    #[test]
+    fn notes_and_clips_take_the_finer_settings() {
+        let mut p = Project::empty();
+        let note = json!({"step": 0, "pan": -0.5, "fine": 20, "filter": -0.3, "release": 2});
+        call(&mut p, "write_notes", json!({"pattern": 0, "channel": 0, "notes": [note, {"step": 1}]})).unwrap();
+        assert_eq!(p.patterns[0].notes[0][0].feel, Feel { pan: -0.5, fine: 20.0, filter: -0.3, release: 2.0 });
+        let v = call(&mut p, "get_pattern", json!({"pattern": 0})).unwrap();
+        assert_eq!(
+            (v["channels"][0]["notes"][0]["fine"].clone(), v["channels"][0]["notes"][1].get("pan")),
+            (json!(20.0), None)
+        );
+        let path = std::env::temp_dir().join(format!("fb-clip-{}.wav", std::process::id()));
+        crate::files::write_wav(&path, &vec![[0.1; 2]; 96000], 48000).unwrap();
+        let r = call(&mut p, "add_audio_clip", json!({"path": path, "bar": 0, "pitch": 12, "tape": true})).unwrap();
+        assert_eq!(r["bars"], 0.5); // two seconds, twice as fast, at 120 BPM
+        call(&mut p, "set_audio_clip", json!({"clip": 0, "reverse": true, "fade_out": 0.5, "bar": 2})).unwrap();
+        let c = &p.audio[0];
+        assert_eq!((c.reverse, c.fade_out, c.start, c.pitch), (true, 0.5, 2 * BAR, 12.0));
+        assert!(call(&mut p, "set_audio_clip", json!({"clip": 0, "file_bpm": 120})).is_err());
+        std::fs::remove_file(path).unwrap();
     }
 }

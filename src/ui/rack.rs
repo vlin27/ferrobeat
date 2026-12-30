@@ -1,8 +1,8 @@
-//! Channel rack with step buttons, and the editor for the selected instrument.
+//! Rows of step buttons, and the editor for the selected instrument.
 
 use super::widgets::*;
 use super::*;
-use crate::presets::{self, Preset};
+use crate::presets::Preset;
 
 const CELL: f32 = 21.0;
 const ROW: f32 = 27.0;
@@ -13,74 +13,19 @@ enum Act {
 }
 
 impl App {
-    pub fn rack(&mut self, ui: &mut Ui) {
-        ui.add_space(4.0);
-        ui.horizontal(|ui| {
-            ui.heading("Channel rack");
-            ui.separator();
-            let pat = &mut self.project.patterns[self.pattern];
-            ui.label("Steps");
-            ui.add(DragValue::new(&mut pat.steps).range(1..=256).speed(0.1))
-                .on_hover_text("Pattern length; 16 steps is one bar");
-            for n in [16, 32, 64] {
-                if ui.selectable_label(pat.steps == n, n.to_string()).clicked() {
-                    pat.steps = n;
-                }
-            }
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let full = self.project.channels.len() >= MAX_CHANNELS;
-                ui.add_enabled_ui(!full, |ui| {
-                    ui.menu_button("Add channel", |ui| {
-                        for (name, i) in [
-                            ("Synth", Instrument::Synth(Synth::default())),
-                            ("FM synth", Instrument::Fm(Fm::default())),
-                            ("Plucked string", Instrument::Pluck(Pluck::default())),
-                        ] {
-                            if ui.button(name).clicked() {
-                                self.channel = self.project.add_channel(name, i);
-                            }
-                        }
-                        ui.menu_button("Drum", |ui| {
-                            for k in DrumKind::ALL {
-                                if ui.button(k.label()).clicked() {
-                                    let d = Instrument::Drum(Drum::new(*k));
-                                    self.channel = self.project.add_channel(k.label(), d);
-                                }
-                            }
-                        });
-                        ui.menu_button("Drum kit", |ui| {
-                            for k in presets::kits() {
-                                if ui.button(k.name).on_hover_text(k.about).clicked() {
-                                    self.channel = self.project.add_kit(k).start;
-                                }
-                            }
-                        });
-                        if ui.button("VST3 instrument...").clicked() {
-                            self.open_picker(plugins::Pick::Instrument);
-                        }
-                        if ui.button("Sound files...").clicked() {
-                            self.dialog(ui.ctx(), |d| {
-                                d.add_filter("Sound files", &files::AUDIO).pick_files().map(Job::Samples)
-                            });
-                        }
-                    });
-                });
-            });
-        });
-        ui.separator();
-
-        let editor_h = 250.0;
+    /// The steps of the track's channels, or of all of them.
+    pub fn steps(&mut self, ui: &mut Ui) {
+        let mut some = self.project.lane_channels(self.playlist.track.min(LANES - 1));
+        if self.all_steps || !some.contains(&self.channel) {
+            some = (0..self.project.channels.len()).collect();
+        }
         let mut act = None;
-        ScrollArea::both()
-            .id_salt("rack")
-            .max_height((ui.available_height() - editor_h).max(80.0))
-            .auto_shrink([false, false])
-            .show(ui, |ui| {
-                ui.spacing_mut().item_spacing = vec2(5.0, 2.0);
-                for i in 0..self.project.channels.len() {
-                    ui.push_id(i, |ui| ui.horizontal(|ui| self.rack_row(ui, i, &mut act)));
-                }
-            });
+        ScrollArea::both().id_salt("rack").auto_shrink([false, false]).show(ui, |ui| {
+            ui.spacing_mut().item_spacing = vec2(5.0, 2.0);
+            for i in some {
+                ui.push_id(i, |ui| ui.horizontal(|ui| self.rack_row(ui, i, &mut act)));
+            }
+        });
         if !ui.input(|i| i.pointer.any_down()) {
             self.rack_paint = None;
         }
@@ -104,13 +49,11 @@ impl App {
             }
             None => {}
         }
-        ui.separator();
-        ScrollArea::vertical().id_salt("inst").auto_shrink([false, false]).show(ui, |ui| self.instrument(ui));
     }
 
     fn rack_row(&mut self, ui: &mut Ui, i: usize, act: &mut Option<Act>) {
         let c = &mut self.project.channels[i];
-        if led(ui, !c.mute, GREEN, "On or muted. Right-click for solo").clicked() {
+        if led(ui, !c.mute, ACCENT, "On or muted. Right-click for solo").clicked() {
             c.mute = !c.mute;
         }
         let (lr, lresp) = ui.allocate_exact_size(vec2(14.0, 20.0), Sense::click());
@@ -132,14 +75,13 @@ impl App {
                 .fmt(fader_db),
         );
         let selected = self.channel == i;
-        let b = Button::new(RichText::new(&c.name).color(if selected { Color32::BLACK } else { TEXT }))
+        let b = Button::new(RichText::new(&c.name).color(if selected { INK } else { TEXT }))
             .truncate()
             .fill(if selected { col(c.color) } else { RAISED })
             .stroke(Stroke::new(1.0, col(c.color)));
-        let r = ui.add_sized([88.0, 21.0], b).on_hover_text("Click to select, double-click for the piano roll");
+        let r = ui.add_sized([88.0, 21.0], b).on_hover_text("Click to select, double-click for its notes");
         if r.clicked() || r.secondary_clicked() {
-            self.channel = i;
-            self.piano.selection.clear();
+            self.pick_channel(i);
         }
         if r.double_clicked() {
             self.editor = Editor::Piano;
@@ -156,7 +98,7 @@ impl App {
                     }
                 }
             });
-            if ui.button("Open in piano roll").clicked() {
+            if ui.button("Open its notes").clicked() {
                 self.editor = Editor::Piano;
             }
             if ui.button("Clear its notes in this pattern").clicked() {
@@ -193,8 +135,7 @@ impl App {
                 if !ui.is_rect_visible(q) {
                     continue;
                 }
-                let base =
-                    if (s / 4) % 2 == 0 { Color32::from_rgb(80, 88, 101) } else { Color32::from_rgb(61, 67, 77) };
+                let base = if (s / 4) % 2 == 0 { Color32::from_rgb(86, 83, 78) } else { Color32::from_rgb(64, 61, 57) };
                 let on = notes.iter().find(|n| n.start == s * STEP);
                 let fill = on.map_or(base, |n| base.lerp_to_gamma(color, 0.45 + 0.55 * n.vel));
                 p.rect_filled(q, 3.0, fill);
@@ -222,7 +163,7 @@ impl App {
                     notes.retain(|n| n.start != start);
                 }
             }
-            r.on_hover_text_at_pointer("Click for a hit. Set its loudness and pitch in the piano roll");
+            r.on_hover_text_at_pointer("Click for a hit. Set its loudness and pitch under Notes");
         } else {
             p.rect_filled(rect.shrink(1.0), 3.0, BG);
             let lo = notes.iter().map(|n| n.key).min().unwrap_or(0) as f32 - 1.0;
@@ -239,7 +180,7 @@ impl App {
             if let Some(s) = play {
                 p.vline(rect.left() + s as f32 * CELL, rect.y_range(), Stroke::new(1.0, Color32::WHITE));
             }
-            if r.on_hover_text("Click to edit in the piano roll").clicked() {
+            if r.on_hover_text("Click to edit these under Notes").clicked() {
                 self.channel = i;
                 self.piano.selection.clear();
                 self.editor = Editor::Piano;
@@ -271,34 +212,41 @@ impl App {
                     }
                 });
             }
-            for g in presets::all().chunk_by(|a, b| a.group == b.group) {
-                ui.menu_button(&g[0].group, |ui| {
-                    for p in g {
-                        if ui.button(&p.name).on_hover_text(&p.about).clicked() {
-                            chosen = Some(p.clone());
-                        }
-                    }
-                });
+            if let Some(p) = App::sound_menu(ui) {
+                chosen = Some(p);
             }
         });
         chosen
     }
 
-    fn instrument(&mut self, ui: &mut Ui) {
+    pub fn instrument(&mut self, ui: &mut Ui) {
         if self.channel >= self.project.channels.len() {
             ui.label("Add a channel to start.");
             return;
         }
         let mut preview = false;
-        let mut relink = false;
-        let mut slice = None;
-        let mut spread = false;
         let mut preset = None;
-        ui.horizontal(|ui| {
+        let mut easy = false;
+        ui.horizontal_wrapped(|ui| {
             let c = &self.project.channels[self.channel];
-            ui.heading(RichText::new(&c.name).color(col(c.color)));
-            preset = self.preset_menu(ui);
+            let both = sound::has_easy(&c.instrument);
+            easy = both && !self.settings.advanced;
+            // The easy view has a page of its own for each.
+            if both && self.settings.full_view {
+                for (on, name, tip) in [
+                    (false, "Main", "The few knobs that matter most"),
+                    (true, "All settings", "Every setting of the same sound"),
+                ] {
+                    if ui.selectable_label(self.settings.advanced == on, name).on_hover_text(tip).clicked() {
+                        self.settings.advanced = on;
+                    }
+                }
+            }
+            if !easy {
+                preset = self.preset_menu(ui);
+            }
             preview = ui.button("Test sound").clicked();
+            self.grab_menu(ui);
             let c = &mut self.project.channels[self.channel];
             ui.label("Mixer");
             let now = self.project.inserts[c.insert].name.clone();
@@ -322,35 +270,34 @@ impl App {
                             mono: c.mono,
                             glide: c.glide,
                         });
+                        c.sound = self.preset_name.trim().into();
                         self.preset_name.clear();
+                        self.browsing.1.clear();
                     }
                 });
             }
         });
-        let c = &mut self.project.channels[self.channel];
         if let Some(p) = preset {
-            p.put_on(c);
+            self.use_sound(&p);
         }
+        if easy {
+            preview |= self.easy(ui);
+            self.test_sound(ui, preview);
+            return;
+        }
+        if self.project.channels[self.channel].instrument.is_sampler() {
+            self.channel_row(ui);
+            // The large one is open already.
+            if self.editor != Editor::Sampler || !(self.settings.full_view || self.table.big()) {
+                self.sampler_wave(ui, 64.0);
+            }
+            self.sampler_settings(ui);
+            self.test_sound(ui, preview);
+            return;
+        }
+        self.channel_row(ui);
+        let c = &mut self.project.channels[self.channel];
         let owner = Owner::Channel(self.channel);
-        ui.horizontal(|ui| {
-            let dim = |ui: &mut Ui, t: &str| ui.label(RichText::new(t).color(DIM));
-            ui.add(Knob::new(&mut c.pitch, -24.0..=24.0, 0.0, "Pitch").auto(owner, "pitch").size(22.0).fmt(semis));
-            dim(ui, "Pitch");
-            toggle(ui, &mut c.mono, "Mono", ACCENT, "One note at a time, for basses and leads");
-            ui.add_enabled_ui(c.mono, |ui| {
-                ui.add(Knob::new(&mut c.glide, 0.0..=2.0, 0.0, "Glide between notes").size(22.0).fmt(secs));
-                dim(ui, "Glide");
-            });
-            ui.add(Knob::new(&mut c.swing, 0.0..=1.0, 1.0, "Share of the song's swing").size(22.0).fmt(pct));
-            dim(ui, "Swing");
-            dim(ui, "Cut group");
-            let v = DragValue::new(&mut c.cut).range(0..=99).speed(0.05);
-            ui.add(v.custom_formatter(|v, _| if v == 0.0 { "off".into() } else { format!("{v:.0}") }))
-                .on_hover_text("Channels in the same group silence each other, such as closed and open hats");
-            dim(ui, "Octave");
-            ui.add(DragValue::new(&mut self.octave).range(0..=8).speed(0.05))
-                .on_hover_text("What the computer keyboard plays");
-        });
         let mut plugin = None;
         let wave = |ui: &mut Ui, id: &str, w: &mut Wave| choose(ui, id, w, Wave::ALL, Wave::label);
         ui.horizontal_wrapped(|ui| {
@@ -455,6 +402,15 @@ impl App {
                     dial(ui, owner, s, "noise", "Pick", pct);
                     dial(ui, owner, s, "drive", "Drive", pct);
                 }),
+                Instrument::Struck(s) => {
+                    ui.push_id("struck", |ui| sound::struck(ui, owner, s));
+                }
+                Instrument::Held(s) => {
+                    ui.push_id("held", |ui| sound::held(ui, owner, s));
+                }
+                Instrument::Organ(s) => {
+                    ui.push_id("organ", |ui| sound::organ(ui, owner, s));
+                }
                 Instrument::Drum(d) => section(ui, "Drum", |ui| {
                     ComboBox::from_id_salt("drum").width(90.0).selected_text(d.kind.label()).show_ui(ui, |ui| {
                         for k in DrumKind::ALL {
@@ -470,100 +426,25 @@ impl App {
                     dial(ui, owner, d, "metal", "Metal", pct);
                     dial(ui, owner, d, "drive", "Drive", pct);
                 }),
-                Instrument::Sampler(s) => {
-                    let smp = self.samples.get(&s.path);
-                    ui.vertical(|ui| {
-                        ui.horizontal(|ui| {
-                            relink = ui.button("Choose file...").clicked();
-                            ui.menu_button("Slice", |ui| {
-                                ui.label("One slice per key, from C5 upwards");
-                                if ui.button("At every hit").clicked() {
-                                    slice = Some(None);
-                                }
-                                for n in [4, 8, 16, 32] {
-                                    if ui.button(format!("Into {n} equal parts")).clicked() {
-                                        slice = Some(Some(n));
-                                    }
-                                }
-                                if !s.slices.is_empty() {
-                                    ui.separator();
-                                    spread = ui.button("Write the slices as notes in this pattern").clicked();
-                                    if ui.button("Remove the slices").clicked() {
-                                        s.slices.clear();
-                                    }
-                                }
-                            });
-                            match smp {
-                                Some(Err(e)) => ui.colored_label(RED, e),
-                                _ => ui.add(Label::new(RichText::new(&s.path).color(DIM)).truncate()),
-                            };
-                        });
-                        let size = vec2(ui.available_width().min(560.0), 56.0);
-                        let (r, _) = ui.allocate_exact_size(size, Sense::hover());
-                        let p = ui.painter_at(r);
-                        p.rect_filled(r, 3.0, BG);
-                        if let Some(Ok(x)) = smp
-                            && !x.frames.is_empty()
-                        {
-                            let (n, w, y) = (x.frames.len(), r.width() as usize, r.center().y);
-                            for px in 0..w {
-                                let h = x.peak(px * n / w, (n / w).max(1)).min(1.0) * r.height() / 2.0;
-                                let used = !s.slices.is_empty() || (s.start..=s.end).contains(&(px as f32 / w as f32));
-                                let c = if used { ACCENT } else { LINE_BAR };
-                                p.vline(r.left() + px as f32, y - h..=y + h + 0.5, Stroke::new(1.0, c));
-                            }
-                            for t in &s.slices {
-                                let x = r.left() + t * x.rate / n as f32 * r.width();
-                                p.vline(x, r.y_range(), Stroke::new(1.0, TEXT));
-                            }
-                        }
-                    });
-                    section(ui, "Playback", |ui| {
-                        ui.vertical(|ui| {
-                            ui.horizontal(|ui| {
-                                ui.label("Original key");
-                                let v = DragValue::new(&mut s.root).range(0..=127).speed(0.1);
-                                ui.add(v.custom_formatter(|v, _| key_name(v as u8)));
-                            });
-                            ui.checkbox(&mut s.one_shot, "Always play to the end");
-                        });
-                        ui.vertical(|ui| {
-                            ui.checkbox(&mut s.reverse, "Reverse");
-                            ui.add_enabled(!s.one_shot, Checkbox::new(&mut s.looped, "Loop"));
-                        });
-                        dial(ui, owner, s, "start", "Start", pct);
-                        dial(ui, owner, s, "end", "End", pct);
-                        dial(ui, owner, s, "tune", "Tune", semis);
-                        dial(ui, owner, s, "attack", "Attack", secs);
-                        dial(ui, owner, s, "release", "Release", secs);
-                    });
-                }
+                Instrument::Sampler(_) => {}
             }
         });
-        if slice.is_some() || spread {
-            let path = match &self.project.channels[self.channel].instrument {
-                Instrument::Sampler(s) => s.path.clone(),
-                _ => String::new(),
-            };
-            if let Some(x) = self.sound(&path) {
-                if let Some(parts) = slice {
-                    let n = self.project.slice(self.channel, &x, parts);
-                    self.say(format!("Cut into {n} slices. Play them from C5 upwards."));
-                }
-                if spread {
-                    self.project.play_slices(self.channel, self.pattern, &x, None);
-                    self.editor = Editor::Piano;
-                }
-            }
-        }
         if let Some(id) = plugin {
             self.plugin_panel(ui, id);
         }
+        self.test_sound(ui, preview);
+    }
+
+    /// Plays one short note when asked to, and ends it in time.
+    pub fn test_sound(&mut self, ui: &Ui, preview: bool) {
         if preview {
-            // On and off together would cancel out, so let the note ring for a moment.
-            let ch = self.channel;
-            self.note_on(ch, STEP_KEY, 0.8);
-            self.piano.pending_off = Some((ch, STEP_KEY, ui.input(|i| i.time) + 0.3));
+            // A key that the real instrument has, as near to the middle as it gets.
+            let c = &self.project.channels[self.channel];
+            let key = match &c.instrument {
+                Instrument::Sampler(s) if !s.slices.is_empty() => s.root,
+                i => i.range().map_or(STEP_KEY, |(lo, hi)| STEP_KEY.clamp(lo.min(hi), hi)),
+            };
+            self.test_key(ui, key);
         }
         if let Some((ch, k, at)) = self.piano.pending_off {
             if ui.input(|i| i.time) > at {
@@ -571,11 +452,39 @@ impl App {
                 self.piano.pending_off = None;
             }
         }
-        if relink {
-            let ch = self.channel;
-            self.dialog(ui.ctx(), move |d| {
-                d.add_filter("Sound files", &files::AUDIO).pick_file().map(|p| Job::Relink(ch, p))
-            });
+    }
+    pub fn test_key(&mut self, ui: &Ui, key: u8) {
+        // On and off together would cancel out, so let the note ring for a moment.
+        let ch = self.channel;
+        if let Some((c, k, _)) = self.piano.pending_off.take() {
+            self.note_off(c, k);
         }
+        self.note_on(ch, key, 0.8);
+        self.piano.pending_off = Some((ch, key, ui.input(|i| i.time) + 0.6));
+    }
+
+    /// What every channel has, whatever plays it.
+    fn channel_row(&mut self, ui: &mut Ui) {
+        let c = &mut self.project.channels[self.channel];
+        let owner = Owner::Channel(self.channel);
+        ui.horizontal(|ui| {
+            let dim = |ui: &mut Ui, t: &str| ui.label(RichText::new(t).color(DIM));
+            ui.add(Knob::new(&mut c.pitch, -24.0..=24.0, 0.0, "Pitch").auto(owner, "pitch").size(22.0).fmt(semis));
+            dim(ui, "Pitch");
+            toggle(ui, &mut c.mono, "Mono", ACCENT, "One note at a time, for basses and leads");
+            ui.add_enabled_ui(c.mono, |ui| {
+                ui.add(Knob::new(&mut c.glide, 0.0..=2.0, 0.0, "Glide between notes").size(22.0).fmt(secs));
+                dim(ui, "Glide");
+            });
+            ui.add(Knob::new(&mut c.swing, 0.0..=1.0, 1.0, "Share of the song's swing").size(22.0).fmt(pct));
+            dim(ui, "Swing");
+            dim(ui, "Cut group");
+            let v = DragValue::new(&mut c.cut).range(0..=99).speed(0.05);
+            ui.add(v.custom_formatter(|v, _| if v == 0.0 { "off".into() } else { format!("{v:.0}") }))
+                .on_hover_text("Channels in the same group silence each other, such as closed and open hats");
+            dim(ui, "Octave");
+            ui.add(DragValue::new(&mut self.octave).range(0..=8).speed(0.05))
+                .on_hover_text("What the computer keyboard plays");
+        });
     }
 }

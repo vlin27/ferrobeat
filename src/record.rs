@@ -34,12 +34,16 @@ pub struct Take {
     pub since: Instant,
 }
 
-fn new_file() -> Result<PathBuf, String> {
+/// Claims a new file "name 1.wav" in the person's music folder, or in a folder inside it.
+pub fn new_file(folder: &str, name: &str) -> Result<PathBuf, String> {
     let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).ok_or("no home folder")?;
-    let dir = PathBuf::from(home).join("Music").join("Ferrobeat");
+    let dir = PathBuf::from(home).join("Music").join("Ferrobeat").join(folder);
+    let safe = |c: char| if c.is_alphanumeric() || " -_#".contains(c) { c } else { '_' };
+    let name: String = name.chars().map(safe).take(80).collect();
+    let name = name.trim();
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     for n in 1..100_000 {
-        let p = dir.join(format!("Recording {n}.wav"));
+        let p = dir.join(format!("{name} {n}.wav"));
         // Claims the name, so nothing is ever overwritten.
         match std::fs::OpenOptions::new().write(true).create_new(true).open(&p) {
             Ok(_) => return Ok(p),
@@ -52,7 +56,7 @@ fn new_file() -> Result<PathBuf, String> {
 
 impl Take {
     /// Starts recording from the named device, or the system default when `name` is empty.
-    pub fn start(name: &str) -> Result<Take, String> {
+    pub fn start(name: &str, folder: &str) -> Result<Take, String> {
         let (device, format, config) = input(name)?;
         let (mut tx, mut rx) = rtrb::RingBuffer::<f32>::new(config.sample_rate as usize * 2 * 5);
         let (first, lost, stop): (Arc<AtomicU64>, Arc<AtomicBool>, Arc<AtomicBool>) = Default::default();
@@ -73,7 +77,7 @@ impl Take {
             }
         })?;
 
-        let path = new_file().map_err(|e| format!("Could not create a recording: {e}"))?;
+        let path = new_file(folder, "Recording").map_err(|e| format!("Could not create a recording: {e}"))?;
         let spec = hound::WavSpec {
             channels: 2,
             sample_rate: config.sample_rate,

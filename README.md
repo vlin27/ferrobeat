@@ -2,7 +2,9 @@
 
 A pattern-based music studio for Linux and Windows, written in Rust.
 
-![A synthwave beat made through the AI tools, playing](docs/screenshot.png)
+![The easy view: a song as a table of sections and instruments](docs/easy.png)
+
+![The advanced view of the same song](docs/advanced.png)
 
 ## Run it
 
@@ -23,39 +25,65 @@ Export without opening the window: `ferrobeat --render song.fbeat out.wav`
 
 Measure how hard a song is on the processor: `ferrobeat --bench song.fbeat`
 
+List the built-in sounds, or write one note of a sound to a file:
+
+    ferrobeat --sound
+    ferrobeat --sound "Grand piano" 60 0.8 1.5 3 note.wav   # key, velocity, seconds held, seconds in all
+
 Press F1 in the app for the shortcuts.
 
 ## What works
 
+**Two views of the same song**
+
+- Easy: a table with the song's sections across and its instruments down. Click a square to hear, change or edit that
+  part. What you pick shows at the right with a few plain sliders. A change to the notes stays in that section, unless
+  you say otherwise
+- Advanced: a timeline where each track has its own volume, pan and effects beside it, and the notes, effects and sound
+  of the chosen track are below. Drag a track, a section or a panel by its edge to resize it
+- Switch at the top right at any time. Both can do everything, and nothing is lost on the way
+- Give tracks and sections your own name, icon and color, put them in any order, and hide or copy tracks
+
 **Sounds**
 
+- 224 real instruments: pianos, organs, mallets, guitars, basses, strings, brass, woodwinds, choirs, instruments from
+  around the world, drums and percussion. All generated as you play, from measurements of real ones. No recordings inside
+- 64 synth sounds and drum machines, and 17 drum kits, from trap and drill to house, amapiano, rock and jazz. Save your own
+- Pick a family and a sound, and turn a few plain knobs, or open every setting of the same sound
 - Synth with unison, sub, noise, pitch drop, filter and wobble; FM synth; plucked strings; 14 synthesised drums; sampler
-- 80 ready-made sounds and 12 drum kits, from trap and drill to house, techno, amapiano and rock. Save your own
+- Samples have a filter, and an envelope and wobble each for volume, pan, filter and pitch
 - 808s with slide notes, mono channels with glide, cut groups for hats
-- Slice a loop at every hit and play the slices from the keys
+- Sampler: record or load a sound, trim it, loop it, and play it in tune from the keys. It can find the note by itself
+- Slice a recording at every hit, by beats or by hand, and give each slice its own loudness, panning, pitch and direction
+- Stretch a sample to the song's tempo, or move its pitch and leave its speed alone
+- Resample: turn a note, a pattern or part of the song into a new sample. Files go to `Music/Ferrobeat/Samples`
 - VST3 instruments and effects, with their own windows
 
 **Writing**
 
-- Channel rack with step buttons, patterns of up to 256 steps, swing per channel
-- Piano roll with chords, scales, slides, ghost notes, quantize, strum, arpeggio, humanize, chop and more
+- Step buttons for drums, patterns of up to 256 steps, swing per channel
+- Notes on a grid with chords, scales, slides, ghost notes, quantize, strum, arpeggio, humanize, chop and more
+- Velocity, pan, fine tuning, filter and release for each note, drawn below the notes
 - Live playing and recording from the computer keyboard or a MIDI keyboard
-- Playlist with 24 tracks: select, copy, repeat and cut clips, name and mute tracks
+- 24 tracks: select, copy, repeat and cut parts
+- Sections such as Verse and Chorus, which move, copy and stretch with all their music
 - Automation: right-click a knob, fader, plugin setting or the tempo, choose Automate, then draw its curve
 - Undo for everything
 
 **Recordings**
 
 - Audio clips from WAV, FLAC, MP3 and OGG files. Fit tempo stretches one to the song without changing its pitch
-- Recording from a microphone or instrument onto the playlist, lined up with the song. Files go to `Music/Ferrobeat`
+- Change a clip's pitch with or without its speed, play it backwards, and fade it in and out
+- Recording from a microphone or instrument onto the timeline, lined up with the song. Files go to `Music/Ferrobeat`
 - Hear the microphone through the mixer and its effects
-- Sample browser: click to listen, drag to the playlist, double-click for a sampler channel
+- Sample browser: click to listen, drag to the timeline, double-click to play it with notes
 
 **Mixing**
 
 - 32 inserts and a master. Send any insert to others, to group tracks or share a reverb
-- Filter, bit crusher, drive, EQ, compressor, chorus, phaser, tremolo, delay, reverb, width and ducking (sidechain),
-  in any order
+- Up to 32 effects on each track, in any order, the same one more than once if you like. Drag to reorder
+- Filter, three-band EQ and a seven-band one with a curve to drag, compressor, multiband compressor, transient shaper,
+  limiter, soft clipper, drive, bit crusher, chorus, phaser, tremolo, delay, reverb, width and ducking (sidechain)
 - Tracks stay in time when a plugin delays its sound
 
 **Files**
@@ -74,9 +102,12 @@ Then ask for anything, exact or loose:
 - "Make me a drum and bass song" starts with a few questions about mood, energy, main sound and length, so the track
   fits you. The less you say, the more typical it gets. Say "just make it" to skip the questions.
 
-It knows how 24 styles are usually made: tempo, chords, drums, sounds, arrangement and levels. A new song comes out
+It knows how 25 styles are usually made: tempo, chords, drums, sounds, arrangement and levels. A new song comes out
 different every time. The assistant can then change every part of it, and its `listen` and `balance` tools measure the
 result and set the levels.
+
+It can sample too. "Chop up the piano" makes a recording of the song's own piano, cuts it and plays the pieces in a new
+order. It measures a recording to know its note, tempo and hits.
 
 The server only listens on this computer and starts switched off every time. Each edit to the song is one undo step.
 The assistant can also save and open songs when you ask. It never opens one while you have unsaved changes, never
@@ -85,7 +116,7 @@ saves over another file, and before it first saves over your file it keeps your 
 ## Use VST3 plugins
 
 Install plugins in the usual folder: `C:\Program Files\Common Files\VST3` on Windows, `~/.vst3` or `/usr/lib/vst3` on
-Linux. Then use Add channel, VST3 instrument, or "+ VST3 effect" in the mixer.
+Linux. Then use Add track, VST3 instrument, or "+ VST3 effect" among a track's effects.
 
 - Plugins must match your system: Windows plugins run on Windows, Linux plugins on Linux.
 - A plugin runs inside Ferrobeat, so one that crashes closes the app. Unsaved work is copied every minute and before
@@ -93,9 +124,27 @@ Linux. Then use Add channel, VST3 instrument, or "+ VST3 effect" in the mixer.
 - A song can only load plugins from the standard folders, never from a path hidden in the file.
 - On Wayland, plugin windows need XWayland.
 
+## Where the instruments come from
+
+Each real instrument is a small table of numbers: how loud each overtone is, how fast it fades, how much breath or
+hammer noise there is. The scripts in `measure/` worked them out from free recordings. No recording is in this
+repository or in the app. Thanks to the people who made them:
+
+- Greg Sullivan, [E-Pianos](https://github.com/sfzinstruments/GregSullivan.E-Pianos) (CC BY 3.0)
+- Jeff Learman, [jRhodes3c](https://github.com/sfzinstruments/jlearman.jRhodes3c) (CC BY 4.0) and SteelDrum (public domain)
+- Lars Muldjord, [MuldjordKit](https://github.com/freepats/muldjordkit) (CC BY 4.0)
+- Public domain (CC0): Versilian Studios' VCSL and VSCO 2 Community Edition, the FreePats project, karoryfer's saxophones,
+  Virtuosity Drums and others listed in `measure/sources.py`
+
+The koto, oud, duduk, tabla, taiko, choirs and distorted guitars, among others, are shaped by hand from related
+measurements, so they are further from the real thing.
+
+The type is [IBM Plex](https://github.com/IBM/plex), under the SIL Open Font License in `assets/fonts/OFL.txt`.
+
 ## Not there yet
 
-VST2 and CLAP plugins, ASIO, MP3 export, changing the pitch of an audio clip, time signatures other than 4/4.
+VST2 and CLAP plugins, ASIO, MP3 export, time signatures other than 4/4. Pan, fine tuning, filter and release for each
+note only reach the built-in instruments, not VST3 ones. A sampler plays one recording, not a different one for each key. VST3 effects always come after the built-in ones on a track.
 
 ## How the code is laid out
 
@@ -103,9 +152,12 @@ VST2 and CLAP plugins, ASIO, MP3 export, changing the pitch of an audio clip, ti
 | --- | --- |
 | `src/model.rs` | The song document. Plain data, saved as JSON |
 | `src/sounds.rs` | Every setting of the instruments and effects, with its range |
-| `src/presets.rs` | Ready-made sounds and drum kits |
+| `src/presets.rs` | Ready-made synth sounds and drum machines |
+| `src/instruments.rs` | Ready-made real instruments and kits |
+| `src/measured.rs` | What was measured on the real instruments: `struck.bin`, `held.bin` |
 | `src/notes.rs` | Chords, scales and tools that change notes |
 | `src/dsp.rs` | Voices and effects |
+| `src/dsp/acoustic.rs` | Struck, plucked, bowed, blown and sung sounds, and the organ |
 | `src/engine.rs` | Real-time engine: scheduling, mixing, offline render |
 | `src/auto.rs` | Automation curves and what they can control |
 | `src/plugins.rs` | Finding, loading and running VST3 plugins |
@@ -114,11 +166,15 @@ VST2 and CLAP plugins, ASIO, MP3 export, changing the pitch of an audio clip, ti
 | `src/files.rs` | Projects, reading and writing sound files |
 | `src/midi.rs` | MIDI files |
 | `src/stretch.rs` | Fitting recordings to the tempo, and slicing them |
+| `src/sampling.rs` | What is in a recording, and making samples of the song's own sounds |
 | `src/listen.rs` | Measuring a mix |
+| `src/sections.rs` | Song sections, and moving the music along with them |
+| `src/tracks.rs` | A track's name, icon, color and place |
 | `src/tools.rs` | The edits an AI assistant can make |
 | `src/styles.rs`, `src/styles.json` | How styles of music are made, and the first version of a song |
 | `src/mcp.rs` | The MCP server and its link to the open app |
-| `src/ui/` | The window |
+| `src/ui/` | The window. `easy.rs` is the easy view; `panels.rs`, `heads.rs` and `playlist.rs` the advanced one; `sampler.rs` the sampler |
+| `measure/` | Python that measured the real instruments. Not needed to build |
 
 The one rule to keep: `Engine::process` runs on the audio thread and must never allocate, free, wait for a
 lock or touch files. The UI edits its own `Project`, compiles it into an immutable `Song`, and sends that

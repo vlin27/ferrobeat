@@ -131,7 +131,7 @@ fn need_style(a: &Value) -> Result<&'static Style, String> {
     })
 }
 
-pub fn guide(a: &Value) -> Result<Value, String> {
+pub fn guide(a: &Value, own: &[Preset]) -> Result<Value, String> {
     tools::no_strangers(a, &["style"])?;
     if a.get("style").is_none() {
         let all = BOOK.styles.iter().map(|s| json!({"name": s.name, "also": s.also, "about": s.about, "bpm": s.bpm}));
@@ -144,11 +144,14 @@ pub fn guide(a: &Value) -> Result<Value, String> {
     v["progressions"] = json!(chords);
     v["forms"] = json!(forms);
     v["levels"] = json!(levels(Some(s)));
-    v["ask_first"] = questions(s);
+    for (n, part) in &s.parts {
+        v["parts"][n]["sounds"] = json!(installed(&part.sounds, own));
+    }
+    v["ask_first"] = questions(s, own);
     v["how_to_read"] = json!({
         "bpm": "slowest, usual, fastest",
         "beats": "one row per drum, as 'hits' in write_notes",
-        "parts": "the instruments. 'sounds' lists fitting presets, best first; not every one may be installed",
+        "parts": "the instruments. 'sounds' lists fitting presets, best first",
         "bass rows": "1 root, 3 third, 5 fifth, 7 seventh, 8 octave, n next chord's root, s slide to the next root, S slide up an octave, = hold, - rest",
         "chord, pad, strings and lead rows": "x or X starts a chord or note, = holds it, - rest",
         "pluck rows": "numbers count the chord's notes from the lowest up",
@@ -160,12 +163,11 @@ pub fn guide(a: &Value) -> Result<Value, String> {
 }
 
 /// What to ask someone who wants a song in this style, with answers that lead somewhere.
-fn questions(s: &Style) -> Value {
-    let main: Vec<&str> = ["lead", "chords", "pluck"]
+fn questions(s: &Style, own: &[Preset]) -> Value {
+    let main: Vec<String> = ["lead", "chords", "pluck"]
         .iter()
         .filter_map(|p| s.parts.get(*p))
-        .flat_map(|p| p.sounds.iter().take(2))
-        .map(String::as_str)
+        .flat_map(|p| installed(&p.sounds, own).into_iter().take(2))
         .collect();
     let [slow, usual, fast] = s.bpm;
     json!({
@@ -357,6 +359,49 @@ fn to_json(v: &[Written]) -> Value {
         .collect()
 }
 
+/// Four bars from a drum row, with the small changes a drummer makes in the second and fourth.
+fn vary(d: &mut Dice, name: &str, row: &str) -> String {
+    if row.contains('=') {
+        return row.into();
+    }
+    let mut v: Vec<char> = row.chars().cycle().take(64).collect();
+    let free = |v: &[char], s: usize| v[s] == '-';
+    match name {
+        // Four on the floor stays as it is, others get a pickup into the next round.
+        "Kick" if (0..64).step_by(4).all(|s| v[s] != '-') => {}
+        "Kick" => {
+            for (s, odds) in [(26, 0.3), (58, 0.5), (62, 0.45)] {
+                if d.unit() < odds && free(&v, s) && free(&v, s + 1) {
+                    v[s] = 'x';
+                }
+            }
+        }
+        "Hat" => {
+            for s in [30, 46, 60, 62] {
+                if d.unit() < 0.45 && v[s] == 'x' {
+                    v[s] = *d.pick(&['2', '2', '3', '-']);
+                }
+            }
+        }
+        "Ghost snare" => {
+            for s in [22, 41, 55, 57, 63] {
+                if d.unit() < 0.4 && free(&v, s) {
+                    v[s] = 'o';
+                }
+            }
+        }
+        "Rim" | "Perc" | "Conga" | "Shaker" | "Cowbell" | "Tom" | "Timbale" => {
+            for s in [27, 45, 59, 61] {
+                if d.unit() < 0.35 {
+                    v[s] = if free(&v, s) { 'o' } else { '-' };
+                }
+            }
+        }
+        _ => {}
+    }
+    v.into_iter().collect()
+}
+
 /// Splits a row into starts and lengths over `steps`, repeating it, and cutting held notes where the
 /// chord changes. Returns step, length, the character and whether the chord change started it.
 fn spans(row: &str, steps: usize, chord: usize) -> Vec<(usize, usize, char)> {
@@ -434,6 +479,9 @@ impl Maker<'_> {
                 held.len = (s + n) as f64 - held.step; // it keeps sounding while it bends
             }
             let vel = if s % 16 == 0 { 0.92 } else { self.dice.between(0.74, 0.86) };
+            // Now and then a short note jumps an octave at the end of a bar.
+            let jump = n <= 2 && s % 16 >= 12 && !slide && key < root + 7 && self.dice.unit() < 0.3;
+            let key = key + 12 * jump as i32;
             out.push(Written { step: s as f64, len: n as f64 * 0.98, key, vel, slide });
         }
         out
@@ -452,8 +500,10 @@ impl Maker<'_> {
         let mut out = vec![];
         for (s, n, c) in spans(row, self.len(), self.chord) {
             let vel = loud(c) * soft * self.dice.between(0.93, 1.05);
+            // Played by hand, not all on the grid. The first of each chord stays in time.
+            let drift = if part.strum > 0.0 && s % self.chord != 0 { self.dice.between(0.0, 0.12) } else { 0.0 };
             for (i, key) in voices[(s / self.chord) % self.song.len()].iter().enumerate() {
-                let late = (part.strum * i as f64).min(n as f64 * 0.5);
+                let late = drift + (part.strum * i as f64).min(n as f64 * 0.5);
                 let vel = vel * self.dice.between(0.94, 1.04);
                 out.push(Written { step: s as f64 + late, len: n as f64 * 0.97 - late, key: *key, vel, slide: false });
             }
@@ -519,6 +569,24 @@ impl Maker<'_> {
         }
         out
     }
+}
+
+/// A sound for a drum the kit does not have.
+fn spare(drum: &str, kit: &str) -> String {
+    match (drum, kit.to_lowercase().as_str()) {
+        ("Rim" | "Perc", _) => "Rimshot",
+        ("Snap", _) => "Finger snap",
+        // Real kits get real cymbals, and soft hits on their own snare.
+        ("Crash", "studio drums") => "Studio crash",
+        ("Crash", "jazz drums") => "Jazz crash",
+        ("Crash", _) => "Crash cymbal",
+        ("Ghost snare", "studio drums") => "Studio snare",
+        ("Ghost snare", "jazz drums") => "Jazz snare",
+        ("Vinyl", _) => "Vinyl noise",
+        ("Clap", _) => "Wide clap",
+        (n, _) => n,
+    }
+    .into()
 }
 
 /// Sounds that are installed, in the style's order.
@@ -678,22 +746,25 @@ pub fn start(p: &mut Project, a: &Value, own: &[Preset]) -> Result<Value, String
                 drums.insert(n.to_string(), i as usize);
             }
         }
+        // Kits of real drums use other names for the same jobs.
+        for (ours, theirs) in [("Rim", "Side stick"), ("Tom", "Low tom")] {
+            if let (false, Some(i)) = (drums.contains_key(ours), drums.get(theirs).copied()) {
+                drums.remove(theirs);
+                drums.insert(ours.into(), i);
+            }
+        }
     }
-    let fill = (!style.fills.is_empty()).then(|| m.dice.pick(&style.fills));
-    let used: BTreeSet<String> = (beats.iter().copied().chain(fill))
+    // A small one every eight bars, and another into the next section.
+    let fills: Vec<&Beat> = if style.fills.is_empty() {
+        vec![]
+    } else {
+        let (x, y) = m.dice.two(&style.fills);
+        vec![x, y]
+    };
+    let used: BTreeSet<String> = (beats.iter().chain(&fills))
         .flat_map(|b| b.keys().cloned())
         .filter(|n| !without.contains(&n.to_lowercase()))
         .collect();
-    let spare = |n: &str| {
-        match n {
-            "Rim" | "Perc" => "Rimshot",
-            "Snap" => "Finger snap",
-            "Crash" => "Crash cymbal",
-            "Ghost snare" => "Ghost snare",
-            n => n,
-        }
-        .to_string()
-    };
     let mut wanted_drums = used.clone();
     wanted_drums.extend(from_kit.iter().filter(|n| drums.contains_key(**n)).map(|n| n.to_string()));
     if !no_drums {
@@ -706,7 +777,7 @@ pub fn start(p: &mut Project, a: &Value, own: &[Preset]) -> Result<Value, String
             drums.values_mut().filter(|v| **v > *i).for_each(|v| *v -= 1);
         }
         for n in used.iter().filter(|n| !drums.contains_key(*n)).cloned().collect::<Vec<_>>() {
-            let preset = style.add.get(&n).cloned().unwrap_or_else(|| spare(&n));
+            let preset = style.add.get(&n).cloned().unwrap_or_else(|| spare(&n, &kit));
             if presets::find(&preset, own).is_none() {
                 continue;
             }
@@ -767,11 +838,11 @@ pub fn start(p: &mut Project, a: &Value, own: &[Preset]) -> Result<Value, String
         return Err("With all of that left out there is nothing to play.".into());
     }
     let mut extra: BTreeMap<&str, usize> = BTreeMap::new();
-    for (n, vol) in [("Crash", 0.45), ("Riser", 0.65)] {
+    for (n, vol) in [("Crash", 0.45), ("Riser", 0.65), ("Impact", 0.5)] {
         if !no_drums && !without.contains(&n.to_lowercase()) && !without.contains("effects") {
             let i = match drums.get(n) {
                 Some(i) => *i,
-                None => m.call("add_channel", json!({"name": n, "preset": spare(n), "volume": vol}))?["channel"]
+                None => m.call("add_channel", json!({"name": n, "preset": spare(n, &kit), "volume": vol}))?["channel"]
                     .as_u64()
                     .unwrap_or(0) as usize,
             };
@@ -829,6 +900,17 @@ pub fn start(p: &mut Project, a: &Value, own: &[Preset]) -> Result<Value, String
         }
     }
 
+    // Real drums peak far above their body, so the peaks are rounded off the way a mix engineer would.
+    if ["studio drums", "jazz drums"].contains(&kit.to_lowercase().as_str()) {
+        for (n, gain, ceiling) in [("Kick", 8.0, -9.0), ("Snare", 7.0, -9.0), ("Ghost snare", 4.0, -14.0)] {
+            if let Some(ch) = drums.get(n) {
+                let i = insert(&m, *ch);
+                let fx = json!({"clipper_on": true, "clipper_gain": gain, "clipper_ceiling": ceiling});
+                m.call("set_mixer", json!({"insert": i, "fx": fx}))?;
+            }
+        }
+    }
+
     // Patterns. The empty song has one, which becomes the first.
     let mut first = true;
     let mut pattern = |m: &mut Maker, name: &str, steps: u32| -> Result<usize, String> {
@@ -862,18 +944,30 @@ pub fn start(p: &mut Project, a: &Value, own: &[Preset]) -> Result<Value, String
         }
         Ok(Some(i))
     };
-    let mut drum_patterns = [None; 4];
+    let mut drum_patterns = [None; 5];
     let light: Beat =
         beats[0].iter().filter(|(n, _)| style.light.contains(n)).map(|(n, r)| (n.clone(), r.clone())).collect();
-    // A fill keeps the hats and shakers of the beat it interrupts.
-    let mut filled = beats[0].clone();
-    filled.extend(fill.into_iter().flatten().map(|(n, r)| (n.clone(), r.clone())));
     if !no_drums {
+        let four =
+            |m: &mut Maker, b: &Beat| -> Beat { b.iter().map(|(n, r)| (n.clone(), vary(&mut m.dice, n, r))).collect() };
+        let (a, b, light) = (four(&mut m, beats[0]), four(&mut m, beats[1]), four(&mut m, &light));
+        // A fill keeps the hats and shakers of the beat it interrupts.
+        let mut filled = [beats[0].clone(), beats[1].clone()];
+        for (i, f) in filled.iter_mut().enumerate() {
+            f.extend(fills.get(i).into_iter().flat_map(|f| f.iter()).map(|(n, r)| (n.clone(), r.clone())));
+            f.values_mut().for_each(|r| *r = r.chars().cycle().take(16).collect());
+        }
+        // The big one stops for the last beat, so the next section lands harder.
+        for (n, r) in filled[1].iter_mut().filter(|(n, _)| *n != "Vinyl") {
+            let keep = if n == "Snare" || n == "Clap" { 14 } else { 12 };
+            *r = format!("{}{}", &r[..keep], "-".repeat(16 - keep));
+        }
         drum_patterns = [
-            beat(&mut m, "Beat A", beats[0], 32)?,
-            beat(&mut m, "Beat B", beats[1], 32)?,
-            beat(&mut m, "Beat light", &light, 32)?,
-            beat(&mut m, "Fill", &filled, 16)?,
+            beat(&mut m, "Beat A", &a, 64)?,
+            beat(&mut m, "Beat B", &b, 64)?,
+            beat(&mut m, "Beat light", &light, 64)?,
+            beat(&mut m, "Fill", &filled[0], 16)?,
+            beat(&mut m, "Fill and stop", &filled[1], 16)?,
         ];
     }
     let mut melodic: BTreeMap<&str, (usize, usize, u32)> = BTreeMap::new();
@@ -934,6 +1028,16 @@ pub fn start(p: &mut Project, a: &Value, own: &[Preset]) -> Result<Value, String
         None => None,
     };
 
+    let boom = match extra.get("Impact") {
+        Some(c) => {
+            let i = pattern(&mut m, "Impact", 32)?;
+            let note = json!([{"step": 0, "length": 32, "key": 48, "velocity": 0.75}]);
+            m.call("write_notes", json!({"pattern": i, "channel": c, "notes": note}))?;
+            Some(i)
+        }
+        None => None,
+    };
+
     // Arrangement, stretched to the length asked for in steps of 4 bars.
     let form_name = match text(a, "form")? {
         Some(f) if !BOOK.forms.contains_key(&f) => {
@@ -957,6 +1061,16 @@ pub fn start(p: &mut Project, a: &Value, own: &[Preset]) -> Result<Value, String
     };
     let mut sections = vec![];
     let mut sweep: Vec<Value> = vec![];
+    // The chords open up on the way to a drop, and the tune echoes on at the end of a phrase.
+    let base = parts.get("chords").and_then(|c| {
+        let i = m.p.channels[*c].insert;
+        m.p.inserts[i].fx.iter().find_map(|s| match &s.effect {
+            Effect::Filter(f) if f.filter == Filter::Low => Some(f.filter_freq as f64),
+            _ => None,
+        })
+    });
+    let mut open: Vec<Value> = vec![];
+    let mut echo: Vec<Value> = vec![];
     let mut at = 0u32;
     let mut busiest = (0u32, 0u32, 0usize);
     let mut mains = 0;
@@ -974,7 +1088,8 @@ pub fn start(p: &mut Project, a: &Value, own: &[Preset]) -> Result<Value, String
                     if let Some(i) = drum_patterns[order[(b / 8 % 2) as usize]].or(drum_patterns[0]) {
                         put(i, 0, at + b, long - ends as u32, 0);
                     }
-                    if let (true, Some(f)) = (ends, drum_patterns[3]) {
+                    let f = drum_patterns[if b + 8 >= bars { 4 } else { 3 }];
+                    if let (true, Some(f)) = (ends, f) {
                         put(f, 0, at + b + long - 1, 1, 0);
                     }
                 }
@@ -985,12 +1100,12 @@ pub fn start(p: &mut Project, a: &Value, own: &[Preset]) -> Result<Value, String
                 if let Some(i) = drum_patterns[2] {
                     put(i, 0, at, bars - ends as u32, 0);
                 }
-                if let (true, Some(f)) = (ends, drum_patterns[3]) {
+                if let (true, Some(f)) = (ends, drum_patterns[4]) {
                     put(f, 0, at + bars - 1, 1, 0);
                 }
             }
             _ => {
-                if let (true, Some(f)) = (next == "full", drum_patterns[3]) {
+                if let (true, Some(f)) = (next == "full", drum_patterns[4]) {
                     put(f, 0, at + bars - 1, 1, 0);
                 }
             }
@@ -1029,17 +1144,49 @@ pub fn start(p: &mut Project, a: &Value, own: &[Preset]) -> Result<Value, String
             sweep.push(json!({"bar": end as f64 - 0.05, "value": 900}));
             sweep.push(json!({"bar": end, "value": 220}));
         }
+        if let Some(base) = base {
+            let end = (at + bars) as f64;
+            if next == "full" && !full {
+                open.push(json!({"bar": at, "value": (base * 0.12).max(350.0)}));
+                open.push(json!({"bar": end - 0.05, "value": base}));
+            } else {
+                open.push(json!({"bar": at, "value": base, "hold": true}));
+            }
+        }
+        if full {
+            for b in (8..=bars).step_by(8) {
+                let end = (at + b) as f64;
+                echo.push(json!({"bar": end - 0.75, "value": 0.5, "hold": true}));
+                echo.push(json!({"bar": end, "value": 0.22, "hold": true}));
+            }
+        }
+        if let (true, Some(b)) = (at > 0 && !full, boom) {
+            put(b, 8, at, 2, 0);
+        }
         sections
             .push(json!({"name": name, "bar": at, "bars": bars, "drums": drum, "parts": on, "joins_halfway": late}));
         at += bars;
     }
     m.call("write_clips", json!({"clips": clips, "replace": true}))?;
+    let names: Vec<_> = sections.iter().map(|s| json!({"name": s["name"], "bars": s["bars"]})).collect();
+    m.call("set_sections", json!({"sections": names}))?;
     for (i, n) in ["Drums", "Bass", "Chords", "Pad", "Strings", "Pluck", "Lead", "Crash", "Riser"].iter().enumerate() {
-        m.call("set_track", json!({"lane": i, "name": n}))?;
+        // A style without this part leaves its track empty, and an unnamed empty track does not show.
+        if m.p.clips.iter().any(|c| c.lane == i) {
+            m.call("set_track", json!({"lane": i, "name": n}))?;
+        }
     }
+    m.call("set_track", json!({"lane": 0, "icon": "drum"}))?;
     if let (Some(ch), false) = (parts.get("pad"), sweep.is_empty()) {
         let i = insert(&m, *ch);
         m.call("write_automation", json!({"insert": i, "setting": "filter_freq", "points": sweep, "lane": 9}))?;
+    }
+
+    for (part, setting, points, lane) in [("chords", "filter_freq", open, 10), ("lead", "delay_mix", echo, 11)] {
+        if let (Some(ch), false) = (parts.get(part), points.len() < 2) {
+            let i = insert(&m, *ch);
+            m.call("write_automation", json!({"insert": i, "setting": setting, "points": points, "lane": lane}))?;
+        }
     }
 
     let written: Vec<String> =
@@ -1079,6 +1226,65 @@ pub fn busiest(p: &Project) -> (f64, f64) {
     (best as f64, (best + long) as f64)
 }
 
+/// The beats in which each insert plays something, over the whole song.
+fn beats_played(p: &Project) -> Vec<BTreeSet<u32>> {
+    const BEAT: u32 = BAR / 4;
+    let mut on = vec![BTreeSet::new(); INSERTS];
+    for c in &p.clips {
+        let pat = &p.patterns[c.pattern];
+        let end = c.start + c.len;
+        for (ch, notes) in pat.notes.iter().enumerate().filter(|(_, n)| !n.is_empty()) {
+            let drum = matches!(p.channels[ch].instrument, Instrument::Drum(_));
+            for n in notes {
+                // Every time the pattern comes round within the clip.
+                let mut at = (c.start + n.start) as i64 - c.offset as i64;
+                while at < end as i64 {
+                    if at >= c.start as i64 {
+                        let from = at as u32 / BEAT;
+                        let to = if drum { from } else { ((at as u32 + n.len).min(end) - 1) / BEAT };
+                        on[p.channels[ch].insert].extend(from..=to.max(from));
+                    }
+                    at += pat.len() as i64;
+                }
+            }
+        }
+    }
+    for c in &p.audio {
+        on[c.insert].extend(c.start / BEAT..(c.start + c.len).div_ceil(BEAT));
+    }
+    on
+}
+
+/// Where to listen for a balance: the main stretch first, then others for tracks that hardly play
+/// in it, and which stretch each insert is judged by. A cymbal that only fades out in the main
+/// stretch would otherwise seem far too quiet.
+pub fn stretches(p: &Project, main: (f64, f64), inserts: &[usize]) -> (Vec<(f64, f64)>, BTreeMap<usize, usize>) {
+    let on = beats_played(p);
+    let count = |i: usize, (a, b): (f64, f64)| on[i].range((a * 4.0) as u32..(b * 4.0).ceil() as u32).count();
+    let end = p.song_len().div_ceil(BAR);
+    let all: Vec<(f64, f64)> = (0..end).step_by(4).map(|b| (b as f64, (b + 8).min(end) as f64)).collect();
+    let best: BTreeMap<usize, usize> =
+        inserts.iter().map(|i| (*i, all.iter().map(|w| count(*i, *w)).max().unwrap_or(0))).collect();
+    let enough = |i: usize, w| count(i, w) * 10 >= best[&i] * 7;
+    let mut out = vec![main];
+    let mut left: Vec<usize> = inserts.iter().copied().filter(|i| best[i] > 0 && !enough(*i, main)).collect();
+    while !left.is_empty() && out.len() < 4 {
+        let helps = |w: &&(f64, f64)| left.iter().filter(|i| enough(**i, **w)).count();
+        let Some(w) = all.iter().max_by_key(helps).copied() else { break };
+        out.push(w);
+        left.retain(|i| !enough(*i, w));
+    }
+    let judge = |i: &usize| {
+        let first = out.iter().position(|w| enough(*i, *w));
+        Some((*i, first.or_else(|| (0..out.len()).max_by_key(|n| count(*i, out[*n])))?))
+    };
+    let mut by: BTreeMap<usize, usize> = inserts.iter().filter(|i| best[i] > 0).filter_map(judge).collect();
+    // A shared reverb or a group has no notes of its own, and is judged by the main stretch.
+    let owned = |i: usize| p.channels.iter().any(|c| c.insert == i) || p.audio.iter().any(|c| c.insert == i);
+    by.extend(inserts.iter().filter(|i| !owned(**i)).map(|i| (*i, 0)));
+    (out, by)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1109,11 +1315,9 @@ mod tests {
             for b in s.beats.iter().chain(&s.fills) {
                 for (n, row) in b {
                     assert!([16, 32].contains(&row.len()), "{} {n}: {row}", s.name);
-                    let extra = s.add.get(n).map_or(n.as_str(), |x| x);
-                    let known = kit.parts.iter().any(|p| p.0 == n)
-                        || presets::find(extra, &[]).is_some()
-                        || n == "Rim"
-                        || n == "Perc";
+                    let extra = s.add.get(n).cloned().unwrap_or_else(|| spare(n, &s.kit));
+                    let same = |x: &str| x == n || (n == "Tom" && x == "Low tom");
+                    let known = kit.parts.iter().any(|p| same(p.0)) || presets::find(&extra, &[]).is_some();
                     assert!(known, "{} has no {n}", s.name);
                 }
             }
@@ -1130,10 +1334,24 @@ mod tests {
     }
 
     #[test]
+    fn a_guide_only_names_sounds_that_exist() {
+        for s in &BOOK.styles {
+            let g = guide(&json!({"style": s.name}), &[]).unwrap();
+            for (n, part) in g["parts"].as_object().unwrap() {
+                let sounds = part["sounds"].as_array().unwrap();
+                assert!(!sounds.is_empty(), "{} {n}", s.name);
+                assert!(sounds.iter().all(|x| presets::find(x.as_str().unwrap(), &[]).is_some()), "{} {n}", s.name);
+            }
+            assert_eq!(g["ask_first"]["questions"].as_array().unwrap().len(), 6);
+        }
+    }
+
+    #[test]
     fn loose_words_find_the_right_style() {
         for (text, name) in [
             ("a dnb song", "Drum and bass"),
-            ("dark liquid dnb", "Liquid drum and bass"),
+            ("dark liquid dnb", "Dark liquid"),
+            ("warm liquid dnb", "Liquid drum and bass"),
             ("something like UK drill please", "Drill"),
             ("Lo-Fi beat to study to", "Lo-fi"),
             ("90s hip-hop", "Boom bap"),
@@ -1216,5 +1434,24 @@ mod tests {
         assert_eq!(target("My 808", None), target("bass", None));
         assert_eq!(target("Upright piano", None), target("chords", None));
         assert_eq!(target("Thing", None), None);
+    }
+
+    #[test]
+    fn tracks_are_judged_where_they_play() {
+        let mut p = Project::demo();
+        // A ride that plays only from bar 12, and one hit at the end of the stretch before.
+        let ride = p.add_channel("Ride", Instrument::Drum(Drum::new(DrumKind::Ride)));
+        let i = p.channels[ride].insert;
+        let pat = p.add_pattern();
+        p.patterns[pat].notes[ride] = (0..8).map(|s| Note::new(s * 2 * STEP, STEP, 60, 0.8)).collect();
+        p.clips.push(Clip::new(pat, 5, 7 * BAR, BAR));
+        p.clips.push(Clip::new(pat, 5, 12 * BAR, 8 * BAR));
+        let (at, by) = stretches(&p, (0.0, 8.0), &[1, i, 30]);
+        assert_eq!((at[0], by[&1]), ((0.0, 8.0), 0));
+        assert_eq!(at[by[&i]], (12.0, 20.0));
+        assert_eq!(by[&30], 0, "a bus without channels goes by the main stretch");
+        let idle = p.add_channel("Idle", Instrument::Synth(Synth::default()));
+        let idle = p.channels[idle].insert;
+        assert!(!stretches(&p, (0.0, 8.0), &[idle]).1.contains_key(&idle), "a track that never plays is left alone");
     }
 }

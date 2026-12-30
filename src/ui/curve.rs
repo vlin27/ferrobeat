@@ -54,6 +54,26 @@ impl App {
         tell_knobs(ctx, now);
     }
 
+    /// The value of a setting at a height of its curve.
+    pub fn setting_text(&mut self, target: &Target, v: f32) -> String {
+        match auto::setting(&mut self.project, target) {
+            Some(s) => {
+                let v = s.range.real(v);
+                match target {
+                    Target::Insert { setting, .. } | Target::Channel { setting, .. } if setting == "volume" => {
+                        return fader_db(v);
+                    }
+                    Target::Insert { setting, .. } | Target::Channel { setting, .. } if setting == "pan" => {
+                        return pan(v);
+                    }
+                    _ => {}
+                }
+                if v.abs() < 100.0 { format!("{}", (v * 100.0).round() / 100.0) } else { format!("{v:.0}") }
+            }
+            None => self.param_text(target, v),
+        }
+    }
+
     pub fn curve_header(&mut self, ui: &mut Ui) {
         if self.project.curves.is_empty() {
             return;
@@ -84,13 +104,7 @@ impl App {
         self.curve.shown = self.curve.shown.min(self.project.curves.len() - 1);
         let area = Rect::from_min_max(full.min + vec2(64.0, 30.0), full.max - vec2(16.0, 40.0));
         let target = self.project.curves[self.curve.shown].target.clone();
-        let label = |app: &mut App, v: f32| match auto::setting(&mut app.project, &target) {
-            Some(s) => {
-                let v = s.range.real(v);
-                if v.abs() < 100.0 { format!("{}", (v * 100.0).round() / 100.0) } else { format!("{v:.0}") }
-            }
-            None => app.param_text(&target, v),
-        };
+        let label = |app: &mut App, v: f32| app.setting_text(&target, v);
         let c = &self.project.curves[self.curve.shown];
         let (start, len) = (c.start, c.len);
         let zx = area.width() / len as f32;

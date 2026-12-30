@@ -1,4 +1,4 @@
-//! Piano roll: keys on the left, notes in the middle, velocity bars below.
+//! Piano roll: keys on the left, notes in the middle, and bars below for what each note has for itself.
 
 use super::widgets::*;
 use super::*;
@@ -15,19 +15,66 @@ enum Drag {
     Resize { orig: Vec<(usize, Note)>, tick: f32 },
     Select(Pos2),
     Erase,
-    Velocity,
+    Bars,
     Key(u8),
     Seek,
 }
 
+/// What the bars under the notes show.
+#[derive(Clone, Copy, PartialEq)]
+enum Bars {
+    Velocity,
+    Pan,
+    Fine,
+    Filter,
+    Release,
+}
+impl Bars {
+    const ALL: [(Bars, &str, &str); 5] = [
+        (Bars::Velocity, "Velocity", "How hard each note is struck"),
+        (Bars::Pan, "Pan", "Each note further left (down) or right (up)"),
+        (Bars::Fine, "Fine tune", "Each note a little higher or lower than its key"),
+        (Bars::Filter, "Filter", "Each note darker (down) or thinner (up)"),
+        (Bars::Release, "Release", "A shorter or longer fade-out for each note"),
+    ];
+    fn of(self, n: &mut Note) -> (&mut f32, Range) {
+        match self {
+            Bars::Velocity => (&mut n.vel, Range { lo: 0.0, hi: 1.0, log: false }),
+            Bars::Pan => (&mut n.feel.pan, Feel::PAN),
+            Bars::Fine => (&mut n.feel.fine, Feel::FINE),
+            Bars::Filter => (&mut n.feel.filter, Feel::FILTER),
+            Bars::Release => (&mut n.feel.release, Feel::RELEASE),
+        }
+    }
+    fn height(self, mut n: Note) -> f32 {
+        let (v, r) = self.of(&mut n);
+        r.height(*v)
+    }
+    fn plain(self) -> f32 {
+        *self.of(&mut Note::new(0, 1, 0, 0.8)).0
+    }
+    fn text(self, mut n: Note) -> String {
+        let v = *self.of(&mut n).0;
+        match self {
+            Bars::Velocity => pct(v),
+            Bars::Pan => pan(v),
+            Bars::Fine => format!("{v:+.0} ct"),
+            Bars::Filter if v.abs() < 0.005 => "As it is".into(),
+            Bars::Filter => format!("{:.0}% {}", v.abs() * 100.0, if v < 0.0 { "darker" } else { "thinner" }),
+            Bars::Release => times(v),
+        }
+    }
+}
+
 pub struct State {
     view: View,
+    bars: Bars,
     drag: Option<Drag>,
     pub selection: BTreeSet<usize>,
     clipboard: Vec<Note>,
     last_len: u32,
     /// Channel and pattern last shown, to scroll to the notes when they change.
-    shown: Option<(usize, usize)>,
+    pub shown: Option<(usize, usize)>,
     pub pending_off: Option<(usize, u8, f64)>,
     /// What one click draws: a chord from the list, or a single note.
     chord: Option<usize>,
@@ -42,6 +89,7 @@ impl Default for State {
     fn default() -> Self {
         State {
             view: View { x: 0.0, y: (127.0 - 76.0) * ROW, zx: 1.0 },
+            bars: Bars::Velocity,
             drag: None,
             selection: BTreeSet::new(),
             clipboard: vec![],
@@ -64,7 +112,7 @@ impl App {
     fn note_tools(&mut self, ui: &mut Ui) -> Option<Tool> {
         let mut tool = None;
         let snap = self.snap;
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             let s = &mut self.piano;
             let what = if s.selection.is_empty() { "all notes" } else { "the selected notes" };
             ui.menu_button("Tools", |ui| {
@@ -288,8 +336,8 @@ impl App {
                         drag = Some(Drag::Move { orig, tick: tick_at(p.x), key: key_at(p.y), sound: n.key });
                     }
                 }
-            } else if vel.contains(p) && !right {
-                drag = Some(Drag::Velocity);
+            } else if vel.contains(p) {
+                drag = Some(Drag::Bars);
             } else if p.x < grid.left() && p.y > grid.top() && p.y < grid.bottom() {
                 let k = key_at(p.y) as u8;
                 sound.push((true, k));
@@ -348,8 +396,14 @@ impl App {
                         sel.clear();
                     }
                 }
-                Drag::Velocity => {
-                    let v = ((vel.bottom() - p.y) / vel.height()).clamp(0.02, 1.0);
+                Drag::Bars => {
+                    let bars = self.piano.bars;
+                    let low = if bars == Bars::Velocity { 0.02 } else { 0.0 };
+                    let mut h = ((vel.bottom() - p.y) / (vel.height() - 6.0)).clamp(low, 1.0);
+                    if bars != Bars::Velocity && (h - 0.5).abs() < 0.03 {
+                        h = 0.5; // easy to put back in the middle
+                    }
+                    let reset = ui.input(|i| i.pointer.secondary_down());
                     let t = tick_at(p.x);
                     // Notes at the nearest start within reach; a selection narrows a chord.
                     let near = notes
@@ -359,7 +413,8 @@ impl App {
                     if let Some(s) = near.filter(|s| (*s as f32 - t).abs() * zx < 14.0) {
                         for (i, n) in notes.iter_mut().enumerate() {
                             if n.start == s && (sel.is_empty() || sel.contains(&i)) {
-                                n.vel = v;
+                                let (v, r) = bars.of(n);
+                                *v = if reset { bars.plain() } else { r.real(h) };
                             }
                         }
                     }
@@ -445,7 +500,7 @@ impl App {
         for k in keys.clone() {
             let row = Rect::from_min_size(pos2(grid.left(), y_of(k)), vec2(grid.width(), ROW));
             let dark = scale.map_or(black(k), |(root, s)| !notes::in_scale(k as u8, root, s));
-            let mut c = if dark { Color32::from_rgb(33, 37, 43) } else { Color32::from_rgb(41, 46, 53) };
+            let mut c = if dark { Color32::from_rgb(28, 26, 23) } else { Color32::from_rgb(36, 34, 31) };
             if scale.is_some_and(|s| s.0 as i32 == k % 12) {
                 c = c.lerp_to_gamma(ACCENT, 0.16);
             }
@@ -460,7 +515,10 @@ impl App {
         let end = x_of(self.project.patterns[self.pattern].len() as f32);
         g.rect_filled(Rect::from_min_max(pos2(end, grid.top()), grid.max), 0.0, Color32::from_black_alpha(110));
         let vp = ui.painter_at(vel);
-        vp.rect_filled(vel, 0.0, Color32::from_rgb(33, 37, 43));
+        vp.rect_filled(vel, 0.0, BG);
+        if self.piano.bars != Bars::Velocity {
+            vp.hline(vel.x_range(), vel.bottom() - (vel.height() - 6.0) / 2.0, Stroke::new(1.0, LINE_BAR));
+        }
         if self.piano.ghosts {
             // Drums all sit on one key and say nothing about harmony, so they stay out.
             let others = self.project.patterns[self.pattern].notes.iter().zip(&self.project.channels).enumerate();
@@ -501,12 +559,38 @@ impl App {
                     Color32::BLACK,
                 );
             }
-            let top = vel.bottom() - n.vel * (vel.height() - 6.0);
+            let bars = self.piano.bars;
+            let level = |h: f32| vel.bottom() - h * (vel.height() - 6.0);
+            let top = level(bars.height(*n));
+            let from = if bars == Bars::Velocity { vel.bottom() } else { level(0.5) };
             let s = Stroke::new(2.0, if chosen { Color32::WHITE } else { color });
-            vp.vline(x0 + 1.0, top..=vel.bottom(), s);
+            vp.vline(x0 + 1.0, top.min(from)..=top.max(from), s);
             vp.circle_filled(pos2(x0 + 1.0, top), 3.0, s.color);
         }
-        p.text(pos2(full.left() + 6.0, vel.top() + 4.0), Align2::LEFT_TOP, "Velocity", FontId::proportional(11.0), DIM);
+        if let Some(q) = pos.filter(|q| vel.contains(*q))
+            && let Some(n) = notes.iter().rev().find(|n| (x_of(n.start as f32) - q.x).abs() < 7.0)
+        {
+            let at = pos2((q.x + 12.0).min(vel.right() - 80.0), vel.top() + 2.0);
+            vp.text(at, Align2::LEFT_TOP, self.piano.bars.text(*n), FontId::proportional(11.0), TEXT);
+        }
+        for (i, (b, name, tip)) in Bars::ALL.into_iter().enumerate() {
+            let at = pos2(full.left() + 1.0, vel.top() + i as f32 * 14.0);
+            let row = Rect::from_min_size(at, vec2(KEYS - 3.0, 13.0));
+            let t = ui.interact(row, r.id.with(("bars", i)), Sense::click()).on_hover_text(tip);
+            let on = self.piano.bars == b;
+            if t.clicked() {
+                self.piano.bars = b;
+            }
+            p.rect_filled(row, 2.0, if on { ACCENT } else { PANEL });
+            let c = if on {
+                Color32::BLACK
+            } else if t.hovered() {
+                TEXT
+            } else {
+                DIM
+            };
+            p.text(row.left_center() + vec2(4.0, 0.0), Align2::LEFT_CENTER, name, FontId::proportional(10.5), c);
+        }
         if let (Some(Drag::Select(from)), Some(at)) = (&drag, pos) {
             g.rect_stroke(Rect::from_two_pos(*from, at), 0.0, Stroke::new(1.0, ACCENT), StrokeKind::Inside);
         }
@@ -521,9 +605,9 @@ impl App {
                 if lit {
                     ACCENT
                 } else if black(k) {
-                    Color32::from_rgb(20, 22, 26)
+                    EDGE
                 } else {
-                    Color32::from_rgb(205, 209, 215)
+                    ACCENT
                 },
             );
             if k % 12 == 0 {
@@ -567,7 +651,7 @@ pub fn grid_lines(p: &Painter, r: Rect, vx: f32, zx: f32, snap: u32) {
         .filter(|u| *u >= snap)
         .find(|u| *u as f32 * zx > 5.0)
         .unwrap_or(BAR * 8);
-    for (u, c) in [(unit, LINE), (PPQ, Color32::from_rgb(60, 66, 76)), (BAR, LINE_BAR)] {
+    for (u, c) in [(unit, LINE), (PPQ, LINE_BEAT), (BAR, LINE_BAR)] {
         if u < unit {
             continue;
         }

@@ -12,7 +12,7 @@ pub const INSERTS: usize = 33; // 0 is the master
 pub const LANES: usize = 24;
 pub const STEP_KEY: u8 = 60;
 pub const MAX_CHANNELS: usize = 128;
-pub const FORMAT_VERSION: u32 = 6;
+pub const FORMAT_VERSION: u32 = 8;
 pub const MAX_TICK: u32 = BAR * 2000;
 
 /// A plugin's own settings, as the plugin wrote them. Shared, so copies of a project stay cheap.
@@ -66,8 +66,27 @@ pub enum Instrument {
     Fm(Fm),
     Pluck(Pluck),
     Drum(Drum),
+    Struck(Struck),
+    Held(Held),
+    Organ(Organ),
     Sampler(Sampler),
     Plugin(PluginRef),
+}
+
+impl Instrument {
+    pub fn is_sampler(&self) -> bool {
+        matches!(self, Instrument::Sampler(_))
+    }
+    /// The keys on which a measured instrument sounds like the real one. None for the rest, and for drums.
+    pub fn range(&self) -> Option<(u8, u8)> {
+        let (r, tune) = match self {
+            Instrument::Struck(s) => (s.body.range()?, s.tune),
+            Instrument::Held(s) => (s.body.range(), s.tune),
+            _ => return None,
+        };
+        let at = |k: u8| (k as f32 - tune).round().clamp(0.0, 127.0) as u8;
+        Some((at(r.0), at(r.1)))
+    }
 }
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
@@ -75,6 +94,9 @@ pub struct Channel {
     pub name: String,
     pub color: [u8; 3],
     pub instrument: Instrument,
+    /// The ready-made sound it started from.
+    #[serde(default)]
+    pub sound: String,
     pub volume: f32,
     pub pan: f32,
     pub mute: bool,
@@ -109,10 +131,51 @@ pub struct Note {
     /// Makes no sound of its own: it bends the notes already sounding to its key, over its length.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub slide: bool,
+    /// How this note differs from the others of its channel.
+    #[serde(default, skip_serializing_if = "Feel::is_plain")]
+    pub feel: Feel,
 }
 impl Note {
     pub fn new(start: u32, len: u32, key: u8, vel: f32) -> Note {
-        Note { start, len, key, vel, slide: false }
+        Note { start, len, key, vel, slide: false, feel: Feel::default() }
+    }
+}
+
+/// What one note can have for itself.
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Feel {
+    /// From -1, left, to 1, right.
+    pub pan: f32,
+    /// Cents above or below the key.
+    pub fine: f32,
+    /// Below 0 it is darker, above 0 thinner.
+    pub filter: f32,
+    /// Multiplies the fade-out after the note.
+    pub release: f32,
+}
+impl Default for Feel {
+    fn default() -> Self {
+        Feel { pan: 0.0, fine: 0.0, filter: 0.0, release: 1.0 }
+    }
+}
+impl Feel {
+    pub const PAN: Range = Range { lo: -1.0, hi: 1.0, log: false };
+    pub const FINE: Range = Range { lo: -100.0, hi: 100.0, log: false };
+    pub const FILTER: Range = Range { lo: -1.0, hi: 1.0, log: false };
+    pub const RELEASE: Range = Range { lo: 0.1, hi: 10.0, log: true };
+    pub fn is_plain(&self) -> bool {
+        *self == Feel::default()
+    }
+    fn tame(&mut self) {
+        for (v, r) in [
+            (&mut self.pan, Self::PAN),
+            (&mut self.fine, Self::FINE),
+            (&mut self.filter, Self::FILTER),
+            (&mut self.release, Self::RELEASE),
+        ] {
+            crate::sounds::tame(v, r.lo, r.hi);
+        }
     }
 }
 
@@ -160,8 +223,22 @@ fn is_zero(v: &u32) -> bool {
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Lane {
+    /// Empty when it is called after what it plays, as with the icon and the color.
     pub name: String,
     pub mute: bool,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub icon: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub color: Option<[u8; 3]>,
+    /// Left out of the track list. It still plays.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub hidden: bool,
+    /// How tall it is drawn, or 0 for the usual size.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub height: u32,
+    /// The channel it was made for, which matters while it has no notes to go by.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub channel: Option<usize>,
 }
 
 /// A sound file placed on the playlist.
@@ -172,30 +249,84 @@ pub struct AudioClip {
     pub lane: usize,
     pub start: u32,
     pub len: u32,
-    /// Seconds of the file to skip.
+    /// Seconds of the file to skip. When it plays backwards, they are counted from its end.
     pub offset: f32,
     pub volume: f32,
     pub insert: usize,
     /// The recording's own tempo, to stretch it to the song's. Zero plays it at its own speed.
     #[serde(default)]
     pub bpm: f32,
+    /// Semitones up or down.
+    #[serde(default)]
+    pub pitch: f32,
+    /// The pitch also changes the speed, as on a tape machine. Not for a clip that follows the tempo.
+    #[serde(default)]
+    pub tape: bool,
+    #[serde(default)]
+    pub reverse: bool,
+    /// Seconds.
+    #[serde(default)]
+    pub fade_in: f32,
+    #[serde(default)]
+    pub fade_out: f32,
 }
 impl AudioClip {
-    /// The second of the file that belongs `ticks` after the start of a stretched clip.
-    pub fn file_secs(&self, ticks: f64) -> f64 {
-        self.offset as f64 + ticks / PPQ as f64 * 60.0 / self.bpm as f64
+    pub fn new(path: String, name: String, lane: usize, start: u32, len: u32) -> AudioClip {
+        AudioClip {
+            path,
+            name,
+            lane,
+            start,
+            len,
+            offset: 0.0,
+            volume: 1.0,
+            insert: 0,
+            bpm: 0.0,
+            pitch: 0.0,
+            tape: false,
+            reverse: false,
+            fade_in: 0.0,
+            fade_out: 0.0,
+        }
+    }
+    /// How fast the file runs, where only its pitch changes that.
+    pub fn speed(&self) -> f64 {
+        if self.tape && self.bpm <= 0.0 { 2f64.powf(self.pitch as f64 / 12.0) } else { 1.0 }
+    }
+    /// Whether its sound has to be worked out ahead, because it cannot simply be read from the file.
+    pub fn is_made(&self) -> bool {
+        self.bpm > 0.0 || self.pitch != 0.0 && !self.tape
+    }
+    /// How many seconds into the file, in the direction it plays, the clip is `ticks` after its start.
+    pub fn file_secs(&self, ticks: f64, tempo: &crate::auto::Tempo) -> f64 {
+        let start = self.start as f64;
+        let since = if self.bpm > 0.0 {
+            ticks / PPQ as f64 * 60.0 / self.bpm as f64
+        } else {
+            (tempo.secs(start + ticks) - tempo.secs(start)) * self.speed()
+        };
+        self.offset as f64 + since
+    }
+    /// Turns the clip around, so that the part of the file it plays stays the same.
+    pub fn turn(&mut self, secs: f64, tempo: &crate::auto::Tempo) {
+        self.reverse = !self.reverse;
+        self.offset = (secs - self.file_secs(self.len as f64, tempo)).max(0.0) as f32;
+    }
+    /// Changes something about the clip's speed and makes it as long as it takes to play the same part.
+    pub fn keep_part(&mut self, tempo: &crate::auto::Tempo, change: impl FnOnce(&mut Self)) {
+        let secs = self.file_secs(self.len as f64, tempo) - self.offset as f64;
+        change(self);
+        let start = self.start as f64;
+        let len = if self.bpm > 0.0 {
+            secs * self.bpm as f64 / 60.0 * PPQ as f64
+        } else {
+            tempo.after(start, secs / self.speed()) - start
+        };
+        self.len = (len.round() as u32).clamp(STEP, MAX_TICK);
     }
     /// Changes the recording's own tempo and keeps the same part of the file in the clip.
     pub fn fit(&mut self, bpm: f32, tempo: &crate::auto::Tempo) {
-        let (start, end) = (self.start as f64, (self.start + self.len) as f64);
-        let secs = if self.bpm > 0.0 {
-            self.file_secs(self.len as f64) - self.offset as f64
-        } else {
-            tempo.secs(end) - tempo.secs(start)
-        };
-        self.bpm = bpm;
-        let len = if bpm > 0.0 { secs * bpm as f64 / 60.0 * PPQ as f64 } else { tempo.after(start, secs) - start };
-        self.len = (len.round() as u32).clamp(STEP, MAX_TICK);
+        self.keep_part(tempo, |c| c.bpm = bpm);
     }
 }
 
@@ -206,7 +337,9 @@ pub struct Insert {
     pub pan: f32,
     pub mute: bool,
     pub solo: bool,
-    pub fx: Fx,
+    /// The built-in effects, in the order they run.
+    #[serde(default, deserialize_with = "read_slots")]
+    pub fx: Vec<Slot>,
     /// Effect plugins, run in order after the built-in effects.
     #[serde(default)]
     pub plugins: Vec<PluginSlot>,
@@ -231,11 +364,39 @@ impl Insert {
             pan: 0.0,
             mute: false,
             solo: false,
-            fx: Fx::default(),
+            fx: vec![],
             plugins: vec![],
             output: 0,
             sends: vec![],
         }
+    }
+    /// Puts an effect at the end of the chain, switched on. The caller sees to the limit.
+    pub fn add_effect(&mut self, k: FxKind) -> &mut Slot {
+        self.put_effect(self.fx.len(), k)
+    }
+    fn put_effect(&mut self, at: usize, k: FxKind) -> &mut Slot {
+        let id = self.fx.iter().map(|s| s.id).max().unwrap_or(0) + 1;
+        self.fx.insert(at, Slot { id, on: true, effect: Effect::new(k) });
+        &mut self.fx[at]
+    }
+    /// What to call an effect: its kind, with a number if there are several of that kind.
+    pub fn slot_name(&self, at: usize) -> String {
+        let k = self.fx[at].effect.kind();
+        let same = |s: &&Slot| s.effect.kind() == k;
+        match self.fx[..at].iter().filter(same).count() {
+            0 if self.fx.iter().filter(same).count() < 2 => k.label().into(),
+            n => format!("{} {}", k.label(), n + 1),
+        }
+    }
+    /// The first effect of a kind. If there is none, puts one where it usually belongs, switched off.
+    pub fn effect(&mut self, k: FxKind) -> &mut Slot {
+        if let Some(i) = self.fx.iter().position(|s| s.effect.kind() == k) {
+            return &mut self.fx[i];
+        }
+        let at = self.fx.iter().position(|s| s.effect.kind() as usize > k as usize).unwrap_or(self.fx.len());
+        let s = self.put_effect(at, k);
+        s.on = false;
+        s
     }
 }
 
@@ -254,9 +415,27 @@ pub struct Project {
     pub inserts: Vec<Insert>,
     #[serde(default)]
     pub lanes: Vec<Lane>,
+    /// From the start of the song, end to end. Empty until someone sets them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sections: Vec<crate::sections::Section>,
 }
 
-pub const PALETTE: [[u8; 3]; 8] = [
+pub const PALETTE: [[u8; 3]; 12] = [
+    [201, 105, 92],
+    [78, 156, 163],
+    [205, 177, 78],
+    [108, 143, 203],
+    [185, 117, 149],
+    [168, 156, 124],
+    [184, 80, 90],
+    [142, 128, 194],
+    [134, 183, 208],
+    [156, 114, 86],
+    [141, 149, 158],
+    [165, 165, 87],
+];
+/// The colors that channels were given before the redesign, in the order of their replacements.
+const OLD_PALETTE: [[u8; 3]; 8] = [
     [240, 138, 75],
     [94, 184, 172],
     [231, 196, 84],
@@ -279,6 +458,7 @@ impl Project {
             clips: vec![],
             curves: vec![],
             lanes: vec![],
+            sections: vec![],
             audio: vec![],
             inserts,
         };
@@ -290,9 +470,6 @@ impl Project {
 
     pub fn lane_mute(&self, i: usize) -> bool {
         self.lanes.get(i).is_some_and(|l| l.mute)
-    }
-    pub fn lane_name(&self, i: usize) -> String {
-        self.lanes.get(i).filter(|l| !l.name.is_empty()).map_or(format!("Track {}", i + 1), |l| l.name.clone())
     }
     pub fn lane_mut(&mut self, i: usize) -> &mut Lane {
         if self.lanes.len() <= i {
@@ -324,6 +501,7 @@ impl Project {
             name: name.into(),
             color: PALETTE[i % PALETTE.len()],
             instrument,
+            sound: String::new(),
             volume: 0.75,
             pan: 0.0,
             mute: false,
@@ -350,6 +528,9 @@ impl Project {
         }
         for p in &mut self.patterns {
             p.notes.remove(i);
+        }
+        for l in &mut self.lanes {
+            l.channel = l.channel.filter(|c| *c != i).map(|c| c - (c > i) as usize);
         }
         self.curves.retain_mut(|c| match &mut c.target {
             Target::Channel { channel, .. } if *channel == i => false,
@@ -414,6 +595,11 @@ impl Project {
     /// Makes a project loaded from disk safe to play: every index in range, every number finite.
     pub fn sanitize(&mut self) {
         use crate::sounds::tame as fix;
+        for c in &mut self.channels {
+            if let Some(i) = OLD_PALETTE.iter().position(|o| *o == c.color) {
+                c.color = PALETTE[i];
+            }
+        }
         fix(&mut self.bpm, 20.0, 400.0);
         fix(&mut self.swing, 0.0, 1.0);
         let base = Project::empty().inserts;
@@ -423,9 +609,18 @@ impl Project {
         for i in &mut self.inserts {
             fix(&mut i.volume, 0.0, 1.25);
             fix(&mut i.pan, -1.0, 1.0);
-            i.fx.tame();
-            i.fx.fix_order();
-            i.fx.duck_from = i.fx.duck_from.min(INSERTS - 1);
+            i.fx.truncate(MAX_SLOTS);
+            let mut seen = vec![];
+            for s in &mut i.fx {
+                s.effect.tame();
+                if let Effect::Duck(d) = &mut s.effect {
+                    d.duck_from = d.duck_from.min(INSERTS - 1);
+                }
+                if seen.contains(&s.id) || s.id > 1 << 30 {
+                    s.id = (1..).find(|n| !seen.contains(n)).unwrap_or(0);
+                }
+                seen.push(s.id);
+            }
             i.sends.iter_mut().for_each(|s| fix(&mut s.amount, 0.0, 1.25));
         }
         self.fix_routes();
@@ -442,13 +637,10 @@ impl Project {
                 Instrument::Fm(s) => s.tame(),
                 Instrument::Pluck(s) => s.tame(),
                 Instrument::Drum(s) => s.tame(),
-                Instrument::Sampler(s) => {
-                    s.root = s.root.min(127);
-                    s.tame();
-                    s.slices.retain(|t| t.is_finite() && *t >= 0.0);
-                    s.slices.sort_by(f32::total_cmp);
-                    s.slices.truncate(128);
-                }
+                Instrument::Struck(s) => s.tame(),
+                Instrument::Held(s) => s.tame(),
+                Instrument::Organ(s) => s.tame(),
+                Instrument::Sampler(s) => s.tidy(),
                 Instrument::Plugin(_) => {}
             }
         }
@@ -469,6 +661,7 @@ impl Project {
                 n.len = n.len.clamp(1, MAX_TICK);
                 n.key = n.key.min(127);
                 fix(&mut n.vel, 0.0, 1.0);
+                n.feel.tame();
             }
         }
         let np = self.patterns.len();
@@ -478,6 +671,12 @@ impl Project {
             c.offset %= self.patterns[c.pattern].len();
         }
         self.lanes.truncate(LANES);
+        let channels = self.channels.len();
+        for l in &mut self.lanes {
+            l.channel = l.channel.filter(|c| *c < channels);
+            l.height = l.height.min(400);
+        }
+        self.tame_sections();
         self.audio.retain(|c| c.lane < LANES && c.start <= MAX_TICK);
         for c in &mut self.audio {
             c.len = c.len.clamp(STEP, MAX_TICK);
@@ -487,8 +686,20 @@ impl Project {
             if c.bpm != 0.0 {
                 fix(&mut c.bpm, 20.0, 400.0);
             }
+            fix(&mut c.pitch, -24.0, 24.0);
+            fix(&mut c.fade_in, 0.0, 600.0);
+            fix(&mut c.fade_out, 0.0, 600.0);
         }
         let mut curves = std::mem::take(&mut self.curves);
+        for c in &mut curves {
+            // Older songs name only the setting, because every effect was there once.
+            if let Target::Insert { insert, setting } = &mut c.target
+                && let Some(k) = effect_with(setting)
+                && let Some(i) = self.inserts.get_mut(*insert)
+            {
+                *setting = format!("fx{}.{setting}", i.effect(k).id);
+            }
+        }
         curves.retain_mut(|c| {
             let real = match &c.target {
                 Target::Plugin { id, .. } => self.plugins().any(|p| p.id == *id),
@@ -574,9 +785,9 @@ impl Project {
         for (ch, name) in ["Kick", "Snare", "Clap", "Hat", "Bass", "Chords", "Pluck"].iter().enumerate() {
             p.inserts[ch + 1].name = name.to_string();
         }
-        p.inserts[keys + 1].fx.reverb_on = true;
-        p.inserts[lead + 1].fx.delay_on = true;
-        p.inserts[lead + 1].fx.reverb_on = true;
+        p.inserts[keys + 1].add_effect(FxKind::Reverb);
+        p.inserts[lead + 1].add_effect(FxKind::Delay);
+        p.inserts[lead + 1].add_effect(FxKind::Reverb);
 
         p.patterns[0].name = "Beat".into();
         for (ch, steps) in [(0, vec![0, 6, 8, 14]), (2, vec![4, 12]), (3, vec![0, 2, 4, 6, 8, 10, 12, 14, 15])] {

@@ -7,8 +7,20 @@ use std::collections::HashSet;
 /// What is dragged out of the browser.
 pub struct Dragged(pub PathBuf);
 
+#[derive(Default, Clone, Copy, PartialEq)]
+pub enum Tab {
+    #[default]
+    Sounds,
+    Files,
+    Plugins,
+}
+
 #[derive(Default)]
 pub struct State {
+    pub tab: Tab,
+    /// What to look for among the ready-made sounds, and the family that is open.
+    pub sound: String,
+    pub family: String,
     pub open: bool,
     expanded: HashSet<PathBuf>,
     /// Folder contents: subfolders, then sounds.
@@ -40,12 +52,16 @@ fn list(dir: &Path) -> (Vec<PathBuf>, Vec<PathBuf>) {
     (dirs, sounds)
 }
 
+impl State {
+    pub fn new() -> State {
+        State { open: true, ..Default::default() }
+    }
+}
+
 impl App {
     pub fn browser(&mut self, ui: &mut Ui) {
         let folders = self.settings.sample_folders.clone();
-        ui.add_space(4.0);
         ui.horizontal(|ui| {
-            ui.heading("Sounds");
             if ui.button("Add folder...").clicked() {
                 self.dialog(ui.ctx(), |d| d.pick_folder().map(Job::Folder));
             }
@@ -123,8 +139,9 @@ impl App {
                     .frame(false)
                     .truncate()
                     .sense(Sense::click_and_drag());
-                let r =
-                    ui.add(b).on_hover_text("Click to listen. Drag to the playlist, or double-click to add a channel");
+                let r = ui
+                    .add(b)
+                    .on_hover_text("Click to listen. Drag it to the timeline, or double-click to play it with notes");
                 r.dnd_set_drag_payload(Dragged(s.clone()));
                 if r.clicked() {
                     *play = Some(s.clone());
@@ -174,17 +191,7 @@ impl App {
         let len = ((end - start as f64 - 1e-6).ceil() as u32).clamp(STEP, MAX_TICK);
         let lane = lane.unwrap_or_else(|| self.project.free_lane(start, len));
         let name = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
-        self.project.audio.push(AudioClip {
-            path: key,
-            name,
-            lane,
-            start,
-            len,
-            offset: 0.0,
-            volume: 1.0,
-            insert: 0,
-            bpm: 0.0,
-        });
+        self.project.audio.push(AudioClip::new(key, name, lane, start, len));
         self.playlist.chosen = Some(self.project.audio.len() - 1);
     }
 }

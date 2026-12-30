@@ -10,8 +10,12 @@ use std::collections::BTreeMap;
 /// A balance in progress. Works on its own copy, so the person can keep editing meanwhile.
 pub struct Balance {
     song: Project,
-    from: f64,
-    to: f64,
+    /// Bars to listen to. The first are the main ones, by which the master is set.
+    at: Vec<(f64, f64)>,
+    /// Which of those each insert is judged by.
+    by: BTreeMap<usize, usize>,
+    /// The last loudness heard of each insert.
+    heard: BTreeMap<usize, f64>,
     /// Wanted loudness of each insert.
     targets: BTreeMap<usize, f64>,
     goal: f64,
@@ -21,8 +25,19 @@ pub struct Balance {
     reply: Sender<mcp::Reply>,
 }
 
+/// What was heard in one stretch: each insert, the whole, and how hard the limiter worked.
+pub type Heard = (Vec<Option<f64>>, Option<f64>, f64);
+
 /// Rounds of listening: two for the tracks, then the master, then a last look.
 const PASSES: u32 = 4;
+
+/// The gain after the first compressor that is on.
+fn makeup(x: &mut Insert) -> Option<&mut f32> {
+    x.fx.iter_mut().filter(|s| s.on).find_map(|s| match &mut s.effect {
+        Effect::Comp(c) => Some(&mut c.makeup),
+        _ => None,
+    })
+}
 
 fn names(p: &Project) -> Vec<&str> {
     p.channels.iter().map(|c| c.name.as_str()).collect()
@@ -78,30 +93,62 @@ impl App {
         self.balancing = true;
         self.say("AI: balancing the mix...");
         let song = self.project.clone();
-        self.listen_for(Balance { song, from, to, targets, goal, pass: 0, started: started.map(|s| s.1), reply });
+        let (at, by) = styles::stretches(&song, (from, to), &targets.keys().copied().collect::<Vec<_>>());
+        self.listen_for(Balance {
+            song,
+            at,
+            by,
+            heard: BTreeMap::new(),
+            targets,
+            goal,
+            pass: 0,
+            started: started.map(|s| s.1),
+            reply,
+        });
         Ok(())
     }
 
     fn listen_for(&mut self, b: Balance) {
-        let song = self.compile_as(None, |p| *p = b.song.clone());
+        // The tracks are only corrected in the first two rounds.
+        let at = if b.pass < 2 { b.at.clone() } else { b.at[..1].to_vec() };
+        let songs: Vec<_> = at.iter().map(|w| (*w, self.compile_as(None, |p| *p = b.song.clone()))).collect();
         let rate = self.export_rate();
+        // Loaded plugins cannot play two parts of the song at once.
+        let alone = self.project.plugins().next().is_some();
         let (tx, ctx) = (self.tx.clone(), self.ctx.clone());
         std::thread::spawn(move || {
-            let part = Some((b.from * BAR as f64, b.to * BAR as f64));
-            let r = engine::render_part(song, true, rate, part, true);
             let loud = |x: &[[f32; 2]]| crate::listen::loudness(x, rate as f32);
-            let tracks = r.taps.inserts.iter().map(|x| loud(x)).collect();
-            let _ = tx.send(Job::Heard(Box::new(b), tracks, loud(&r.master), -20.0 * (r.squeeze as f64).log10()));
+            let hear = |((from, to), song): ((f64, f64), Song)| {
+                let part = Some((from * BAR as f64, to * BAR as f64));
+                let r = engine::render_part(song, true, rate, part, true);
+                let tracks: Vec<_> = r.taps.inserts.iter().map(|x| loud(x)).collect();
+                (tracks, loud(&r.master), -20.0 * (r.squeeze as f64).log10())
+            };
+            let all: Vec<_> = if alone {
+                songs.into_iter().map(hear).collect()
+            } else {
+                std::thread::scope(|s| {
+                    let jobs: Vec<_> = songs.into_iter().map(|x| s.spawn(|| hear(x))).collect();
+                    jobs.into_iter().map(|j| j.join().expect("a render does not fail")).collect()
+                })
+            };
+            let _ = tx.send(Job::Heard(Box::new(b), all));
             ctx.request_repaint();
         });
     }
 
     /// One round of listening is done: correct what it showed, and listen again or finish.
-    pub fn heard(&mut self, mut b: Box<Balance>, tracks: Vec<Option<f64>>, whole: Option<f64>, squeeze: f64) {
+    pub fn heard(&mut self, mut b: Box<Balance>, all: Vec<Heard>) {
         b.pass += 1;
+        for (i, n) in &b.by {
+            if let Some(l) = all.get(*n).and_then(|h| h.0[*i]) {
+                b.heard.insert(*i, l);
+            }
+        }
+        let (_, whole, squeeze) = all[0];
         if b.pass <= 2 {
             for (i, want) in &b.targets {
-                let Some(Some(is)) = tracks.get(*i) else { continue };
+                let Some(is) = b.heard.get(i) else { continue };
                 let by = 10f64.powf((want - is).clamp(-40.0, 40.0) / 40.0) as f32;
                 let v = b.song.inserts[*i].volume * by;
                 b.song.inserts[*i].volume = v.clamp(0.02, 1.25);
@@ -113,25 +160,26 @@ impl App {
                         rest = rest.max(louder / 1.25);
                     }
                     // Both volumes are at the top, so the compressor's gain does what is left.
-                    let fx = &mut b.song.inserts[*i].fx;
-                    if fx.comp_on {
-                        fx.makeup = (fx.makeup + 40.0 * rest.log10()).min(24.0);
+                    if let Some(m) = makeup(&mut b.song.inserts[*i]) {
+                        *m = (*m + 40.0 * rest.log10()).min(24.0);
                     }
                 }
             }
         }
         if let (Some(is), true) = (whole, (2..PASSES).contains(&b.pass)) {
-            let fx = &mut b.song.inserts[0].fx;
-            if !fx.comp_on {
-                (fx.comp_on, fx.threshold, fx.ratio, fx.comp_attack, fx.makeup) = (true, -14.0, 2.0, 0.012, 0.0);
+            let master = &mut b.song.inserts[0];
+            if makeup(master).is_none() {
+                let comp = CompFx { threshold: -14.0, ratio: 2.0, comp_attack: 0.012, ..CompFx::default() };
+                master.add_effect(FxKind::Comp).effect = Effect::Comp(comp);
             }
             // Loud, but not so loud that the limiter flattens the hits.
             let mut more = b.goal - is;
             if squeeze > 3.0 {
                 more = more.min(3.0 - squeeze);
             }
-            let need = fx.makeup as f64 + more;
-            fx.makeup = need.clamp(0.0, 24.0) as f32;
+            let gain = makeup(master).expect("the master has a compressor now");
+            let need = *gain as f64 + more;
+            *gain = need.clamp(0.0, 24.0) as f32;
             if need < 0.0 {
                 b.song.inserts[0].volume *= 10f64.powf(need / 40.0) as f32;
             }
@@ -144,7 +192,10 @@ impl App {
         if still {
             self.commit();
             for (x, y) in self.project.inserts.iter_mut().zip(&b.song.inserts) {
-                (x.volume, x.fx.makeup) = (y.volume, y.fx.makeup);
+                x.volume = y.volume;
+                if let (Some(x), Some(y)) = (makeup(x), makeup(&mut y.clone())) {
+                    *x = *y;
+                }
             }
             for (x, y) in self.project.channels.iter_mut().zip(&b.song.channels) {
                 x.volume = y.volume;
@@ -158,7 +209,7 @@ impl App {
         }
         let round = |v: f64| (v * 10.0).round() / 10.0;
         let rows: Vec<Value> = (b.targets.iter())
-            .filter_map(|(i, want)| Some((i, want, tracks.get(*i).copied().flatten()?)))
+            .filter_map(|(i, want)| Some((i, want, b.heard.get(i).copied()?)))
             .map(|(i, want, is)| {
                 let mut v = json!({"insert": i, "name": b.song.inserts[*i].name, "loudness": round(is), "volume": round(b.song.inserts[*i].volume as f64 * 100.0) / 100.0});
                 if (want - is).abs() > 1.5 {
@@ -168,13 +219,13 @@ impl App {
             })
             .collect();
         let quiet: Vec<&str> = (b.targets.keys())
-            .filter(|i| b.song.channels.iter().any(|c| c.insert == **i) && tracks.get(**i).is_none_or(|t| t.is_none()))
+            .filter(|i| b.song.channels.iter().any(|c| c.insert == **i) && !b.heard.contains_key(i))
             .map(|i| b.song.inserts[*i].name.as_str())
             .collect();
-        let mut out = json!({"measured_bars": [b.from, b.to], "loudness_lufs": whole.map(round), "wanted_lufs": round(b.goal),
+        let mut out = json!({"measured_bars": [b.at[0].0, b.at[0].1], "loudness_lufs": whole.map(round), "wanted_lufs": round(b.goal),
             "limiter_reduction_db": round(squeeze), "tracks": rows});
         if !quiet.is_empty() {
-            out["silent_there_so_unchanged"] = json!(quiet);
+            out["never_play_so_unchanged"] = json!(quiet);
         }
         if !still {
             out["note"] = json!("The song changed while it was being measured, so its levels were left alone.");
