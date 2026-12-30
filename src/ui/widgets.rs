@@ -6,24 +6,66 @@ use crate::sounds::Settings;
 use eframe::egui::{self, *};
 use std::sync::Arc;
 
-// Warm charcoal, with ivory for whatever is on. FL Studio's look is off limits here: no orange highlight,
-// no green lights or meters, no blue-grey surfaces and no Ubuntu type.
-pub const EDGE: Color32 = Color32::from_rgb(22, 20, 17);
-pub const BG: Color32 = Color32::from_rgb(33, 31, 28);
-pub const PANEL: Color32 = Color32::from_rgb(43, 41, 38);
-pub const RAISED: Color32 = Color32::from_rgb(56, 54, 51);
-pub const HOVER: Color32 = Color32::from_rgb(72, 70, 66);
-pub const LINE: Color32 = Color32::from_rgb(45, 43, 40);
-pub const LINE_BEAT: Color32 = Color32::from_rgb(56, 54, 50);
-pub const LINE_BAR: Color32 = Color32::from_rgb(88, 85, 80);
-pub const TEXT: Color32 = Color32::from_rgb(233, 228, 221);
-pub const DIM: Color32 = Color32::from_rgb(172, 168, 162);
+// Plum charcoal, with ivory for whatever is on, and solid track colors. FL Studio's look is off limits here:
+// no orange highlight, no green lights or meters, no blue-grey surfaces and no Ubuntu type.
+/// What shows between the panels.
+pub const BASE: Color32 = Color32::from_rgb(27, 24, 29);
+/// Wells: pictures, meters and the slots of sliders.
+pub const EDGE: Color32 = Color32::from_rgb(23, 20, 24);
+/// Grids, lists and fields inside a panel.
+pub const BG: Color32 = Color32::from_rgb(35, 31, 36);
+pub const PANEL: Color32 = Color32::from_rgb(43, 39, 45);
+/// The bar at the top of a panel.
+pub const BAR_FILL: Color32 = Color32::from_rgb(53, 48, 56);
+pub const RAISED: Color32 = Color32::from_rgb(62, 56, 65);
+pub const HOVER: Color32 = Color32::from_rgb(78, 71, 81);
+/// The caps of knobs.
+pub const CAP: Color32 = Color32::from_rgb(87, 80, 91);
+pub const LINE: Color32 = Color32::from_rgb(43, 38, 44);
+pub const LINE_BEAT: Color32 = Color32::from_rgb(53, 47, 55);
+pub const LINE_BAR: Color32 = Color32::from_rgb(96, 87, 99);
+pub const TEXT: Color32 = Color32::from_rgb(243, 237, 228);
+pub const DIM: Color32 = Color32::from_rgb(184, 176, 186);
 /// Whatever is switched on or picked. Text on it is `INK`.
-pub const ACCENT: Color32 = Color32::from_rgb(218, 213, 204);
-pub const INK: Color32 = Color32::from_rgb(25, 23, 20);
-pub const RED: Color32 = Color32::from_rgb(217, 88, 76);
+pub const ACCENT: Color32 = TEXT;
+pub const INK: Color32 = Color32::from_rgb(27, 24, 29);
+pub const RED: Color32 = Color32::from_rgb(236, 98, 90);
 /// Automation curves.
-pub const CURVE: Color32 = Color32::from_rgb(134, 183, 208);
+pub const CURVE: Color32 = Color32::from_rgb(125, 170, 229);
+
+/// How round a panel is, and how far apart panels are.
+pub const ROUND: f32 = 8.0;
+pub const GAP: i8 = 6;
+
+/// Draws a panel with round corners and what is in it.
+pub fn card(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
+    let r = ui.max_rect();
+    ui.painter().rect_filled(r, ROUND, PANEL);
+    ui.set_clip_rect(ui.clip_rect().intersect(r));
+    add(ui);
+    // What is inside has square corners of its own, so cover those.
+    let p = ui.painter_at(r);
+    for (corner, turn) in [(r.left_top(), 2.0), (r.right_top(), 3.0), (r.right_bottom(), 0.0), (r.left_bottom(), 1.0)] {
+        let quarter = std::f32::consts::FRAC_PI_2;
+        let mid = corner - Vec2::angled((turn + 0.5) * quarter) * ROUND * std::f32::consts::SQRT_2;
+        let arc: Vec<Pos2> = (0..=8).map(|i| mid + Vec2::angled((turn + i as f32 / 8.0) * quarter) * ROUND).collect();
+        for w in arc.windows(2) {
+            p.add(Shape::convex_polygon(vec![corner, w[0], w[1]], BASE, Stroke::NONE));
+        }
+        p.add(Shape::line(arc, Stroke::new(1.0, BASE)));
+    }
+}
+/// Buttons that belong together, in one well.
+pub fn set(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
+    Frame::new().fill(EDGE).corner_radius(6.0).inner_margin(1.0).show(ui, |ui| {
+        ui.spacing_mut().item_spacing.x = 1.0;
+        add(ui);
+    });
+}
+/// Colors the knobs that follow, such as with the color of their track.
+pub fn tint(ui: &mut Ui, c: Color32) {
+    ui.visuals_mut().hyperlink_color = c;
+}
 
 pub fn col(c: [u8; 3]) -> Color32 {
     Color32::from_rgb(c[0], c[1], c[2])
@@ -37,13 +79,14 @@ pub fn bold(size: f32) -> FontId {
 pub fn theme(ctx: &Context) {
     let mut f = FontDefinitions::empty();
     for (name, data, family) in [
-        ("sans", &include_bytes!("../../assets/fonts/IBMPlexSans-Regular.ttf")[..], FontFamily::Proportional),
-        ("semi", &include_bytes!("../../assets/fonts/IBMPlexSans-SemiBold.ttf")[..], FontFamily::Name("bold".into())),
-        ("mono", &include_bytes!("../../assets/fonts/IBMPlexMono-Medium.ttf")[..], FontFamily::Monospace),
+        ("sans", &include_bytes!("../../assets/fonts/HankenGrotesk-Regular.ttf")[..], FontFamily::Proportional),
+        ("semi", &include_bytes!("../../assets/fonts/HankenGrotesk-SemiBold.ttf")[..], FontFamily::Name("bold".into())),
     ] {
         f.font_data.insert(name.into(), Arc::new(FontData::from_static(data)));
         f.families.insert(family, vec![name.into()]);
     }
+    // Its figures are all equally wide, so it also serves where they must not jump about.
+    f.families.insert(FontFamily::Monospace, vec!["sans".into()]);
     ctx.set_fonts(f);
     ctx.set_theme(egui::Theme::Dark);
     ctx.all_styles_mut(|s| {
@@ -53,8 +96,9 @@ pub fn theme(ctx: &Context) {
         v.window_fill = PANEL;
         v.extreme_bg_color = BG;
         v.override_text_color = Some(TEXT);
-        v.selection.bg_fill = Color32::from_rgb(96, 91, 83);
+        v.selection.bg_fill = Color32::from_rgb(103, 93, 107);
         v.selection.stroke = Stroke::new(1.0, ACCENT);
+        v.hyperlink_color = ACCENT;
         v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, EDGE);
         v.widgets.inactive.weak_bg_fill = RAISED;
         v.widgets.inactive.bg_fill = RAISED;
@@ -66,11 +110,11 @@ pub fn theme(ctx: &Context) {
         v.widgets.active.bg_stroke = Stroke::NONE;
         v.widgets.open.weak_bg_fill = HOVER;
         v.window_stroke = Stroke::new(1.0, EDGE);
-        v.window_corner_radius = CornerRadius::same(2);
-        v.menu_corner_radius = CornerRadius::same(2);
+        v.window_corner_radius = CornerRadius::same(ROUND as u8);
+        v.menu_corner_radius = CornerRadius::same(ROUND as u8);
         let w = &mut v.widgets;
         for w in [&mut w.noninteractive, &mut w.inactive, &mut w.hovered, &mut w.active, &mut w.open] {
-            w.corner_radius = CornerRadius::same(2);
+            w.corner_radius = CornerRadius::same(4);
             w.expansion = 0.0;
         }
         s.spacing.item_spacing = vec2(6.0, 5.0);
@@ -139,7 +183,7 @@ pub fn dial<S: Settings>(
 ) -> Response {
     sized_dial(ui, owner, s, name, label, fmt, 30.0)
 }
-/// The same, larger, for Easy mode.
+/// The same, larger, for the knobs that matter most.
 pub fn big_dial<S: Settings>(
     ui: &mut Ui,
     owner: Owner,
@@ -176,7 +220,7 @@ pub fn section(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui)) {
     if ui.available_size_before_wrap().x < last && ui.cursor().left() > ui.max_rect().left() + 1.0 {
         ui.end_row();
     }
-    let r = Frame::new().fill(BG).corner_radius(4.0).inner_margin(4.0).show(ui, |ui| {
+    let r = Frame::new().fill(BG).corner_radius(6.0).inner_margin(5.0).show(ui, |ui| {
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 2.0;
             ui.label(RichText::new(title).size(11.0).color(DIM));
@@ -240,10 +284,10 @@ impl Widget for Knob<'_> {
                 .collect()
         };
         let w = (self.size / 11.0).max(2.0);
-        p.circle_filled(c, rad - w, if r.hovered() || r.dragged() { HOVER } else { RAISED });
-        p.add(Shape::line(arc(0.0, 1.0), Stroke::new(w, BG)));
-        let origin = if lo < 0.0 { to_t(0.0) } else { 0.0 };
-        p.add(Shape::line(arc(origin, t), Stroke::new(w, ACCENT)));
+        p.circle_filled(c, rad - w, if r.hovered() || r.dragged() { LINE_BAR } else { CAP });
+        p.add(Shape::line(arc(0.0, 1.0), Stroke::new(w, EDGE)));
+        let origin = if lo < 0.0 && hi > 0.0 { to_t(0.0) } else { 0.0 };
+        p.add(Shape::line(arc(origin, t), Stroke::new(w, ui.visuals().hyperlink_color)));
         let an = (0.75 + 1.5 * t) * std::f32::consts::PI;
         p.line_segment([c + Vec2::angled(an) * rad * 0.25, c + Vec2::angled(an) * (rad - w)], Stroke::new(1.5, TEXT));
         if curve.is_some() {
@@ -341,22 +385,6 @@ pub fn read_value(text: &str, now: f32, fmt: fn(f32) -> String) -> Option<f32> {
         _ => v,
     };
     v.is_finite().then_some(v)
-}
-/// The right-click menu of a slider: automate it, or type a value over its end.
-pub fn type_menu(ui: &mut Ui, r: &Response, v: &mut f32, range: (f32, f32), fmt: fn(f32) -> String, to: Target) {
-    let id = r.id.with("typed");
-    r.context_menu(|ui| {
-        if ui.button("Type a value").clicked() {
-            start_typing(ui.ctx(), id, fmt(*v));
-        }
-        if ui.button("Automate").clicked() {
-            ui.ctx().data_mut(|d| d.insert_temp::<Request>(Id::NULL, Some((to.clone(), None))));
-        }
-    });
-    let field = Rect::from_min_max(pos2(r.rect.right() - 6.0, r.rect.center().y - 10.0), pos2(r.rect.right() + 60.0, r.rect.center().y + 10.0));
-    if let Some(x) = typed(ui, field, id, *v, range.0, range.1, fmt) {
-        *v = x;
-    }
 }
 type LinkRequest = Option<(String, Source)>;
 fn link_menu(ui: &mut Ui, to: &str) {
@@ -491,7 +519,7 @@ pub fn toggle(ui: &mut Ui, on: &mut bool, text: &str, color: Color32, tip: &str)
 
 /// A level lying down, in one tint that turns bright near the top.
 pub fn level(p: &Painter, r: Rect, level: f32) {
-    p.rect_filled(r, 0.0, EDGE);
+    p.rect_filled(r, 1.0, EDGE);
     let at = |db: f32| ((db + 54.0) / 54.0).clamp(0.0, 1.0) * r.width();
     let w = at(20.0 * level.max(1e-6).log10());
     let part = |a: f32, b: f32, c: Color32| {

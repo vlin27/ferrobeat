@@ -255,7 +255,9 @@ pub fn effect(ui: &mut Ui, owner: Owner, e: &mut Effect, names: &[String]) {
         Effect::Distortion(x) => distortion::show(ui, owner, x),
         Effect::Movement(x) => movement::show(ui, owner, x),
         Effect::Stereo(x) => stereo::show(ui, owner, x),
+        Effect::Voice(x) => voice::show(ui, owner, x, names),
         Effect::EchoRoom(x) => echoroom::show(ui, owner, x),
+        Effect::Loudness(x) => loudness::show(ui, owner, x, names),
         Effect::Comp(f) => {
             dials!(ui, f, "threshold" "Threshold" dbs, "ratio" "Ratio" to_one, "comp_attack" "Attack" secs,
             "comp_release" "Release" secs, "makeup" "Makeup" dbs, "comp_mix" "Mix" pct)

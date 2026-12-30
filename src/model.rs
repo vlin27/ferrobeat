@@ -4,6 +4,8 @@ use crate::auto::Target;
 pub use crate::bass::Bass;
 pub use crate::drums::Drums;
 pub use crate::sounds::*;
+pub use crate::strings_keys::StringsKeys;
+pub use crate::super_sampler::SuperSampler;
 pub use crate::super_synth::SuperSynth;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::sync::Arc;
@@ -15,7 +17,7 @@ pub const INSERTS: usize = 33; // 0 is the master
 pub const LANES: usize = 24;
 pub const STEP_KEY: u8 = 60;
 pub const MAX_CHANNELS: usize = 128;
-pub const FORMAT_VERSION: u32 = 12;
+pub const FORMAT_VERSION: u32 = 14;
 pub const MAX_TICK: u32 = BAR * 2000;
 
 /// A plugin's own settings, as the plugin wrote them. Shared, so copies of a project stay cheap.
@@ -68,6 +70,8 @@ pub enum Instrument {
     Synth(Synth),
     Bass(Box<Bass>),
     SuperSynth(Box<SuperSynth>),
+    StringsKeys(Box<StringsKeys>),
+    SuperSampler(Box<SuperSampler>),
     Drums(Box<Drums>),
     Fm(Fm),
     Pluck(Pluck),
@@ -80,9 +84,6 @@ pub enum Instrument {
 }
 
 impl Instrument {
-    pub fn is_bass(&self) -> bool {
-        matches!(self, Instrument::Bass(_))
-    }
     pub fn is_drums(&self) -> bool {
         matches!(self, Instrument::Drums(_))
     }
@@ -91,13 +92,15 @@ impl Instrument {
         match self {
             Instrument::Bass(b) => f(&mut b.fx),
             Instrument::Drums(d) => f(&mut d.fx),
+            Instrument::StringsKeys(s) => f(&mut s.fx),
             Instrument::SuperSynth(s) => s.chains(f),
+            Instrument::SuperSampler(s) => f(&mut s.fx),
             _ => {}
         }
     }
     /// Plays its notes itself, with effects and pages of its own.
     pub fn is_large(&self) -> bool {
-        matches!(self, Instrument::Bass(_) | Instrument::SuperSynth(_) | Instrument::Drums(_))
+        matches!(self, Instrument::Bass(_) | Instrument::SuperSynth(_) | Instrument::Drums(_) | Instrument::StringsKeys(_) | Instrument::SuperSampler(_))
     }
     /// The sound file of every sample of every pad, `LAYERS` for each pad, empty where there is none.
     pub fn pad_files(&self) -> impl Iterator<Item = &str> {
@@ -112,6 +115,7 @@ impl Instrument {
         let (r, tune) = match self {
             Instrument::Struck(s) => (s.body.range()?, s.tune),
             Instrument::Held(s) => (s.body.range(), s.tune),
+            Instrument::StringsKeys(s) => return s.range(),
             _ => return None,
         };
         let at = |k: u8| (k as f32 - tune).round().clamp(0.0, 127.0) as u8;
@@ -183,10 +187,10 @@ pub struct Feel {
     pub filter: f32,
     /// Multiplies the fade-out after the note.
     pub release: f32,
-    /// Bass and Synth only: how many steps it takes to sweep up, or below 0 down. 0 is no sweep.
+    /// Bass, Synth and StringsKeys only: how many steps it takes to sweep up, or below 0 down. 0 is no sweep.
     #[serde(skip_serializing_if = "is_still")]
     pub sweep: f32,
-    /// Bass and Synth only: how many semitones it bends away from its key by its end.
+    /// Bass, Synth and StringsKeys only: how many semitones it bends away from its key by its end.
     #[serde(skip_serializing_if = "is_still")]
     pub bend: f32,
 }
@@ -451,6 +455,21 @@ pub struct Project {
 }
 
 pub const PALETTE: [[u8; 3]; 12] = [
+    [228, 124, 106],
+    [103, 185, 179],
+    [230, 189, 85],
+    [125, 170, 229],
+    [215, 137, 175],
+    [200, 184, 142],
+    [208, 98, 112],
+    [164, 145, 225],
+    [150, 197, 219],
+    [190, 142, 110],
+    [180, 173, 184],
+    [174, 178, 110],
+];
+/// The same colors as songs up to 0.9 have them.
+const DULL_PALETTE: [[u8; 3]; 12] = [
     [201, 105, 92],
     [78, 156, 163],
     [205, 177, 78],
@@ -464,7 +483,7 @@ pub const PALETTE: [[u8; 3]; 12] = [
     [141, 149, 158],
     [165, 165, 87],
 ];
-/// The colors that channels were given before the redesign, in the order of their replacements.
+/// The colors that channels were given before that, in the order of their replacements.
 const OLD_PALETTE: [[u8; 3]; 8] = [
     [240, 138, 75],
     [94, 184, 172],
@@ -567,6 +586,15 @@ impl Project {
                 b.dip_from = b.dip_from.filter(|c| *c != i).map(|c| c - (c > i) as usize);
             }
         }
+        let moved = |fx: &mut Vec<Slot>| {
+            for s in fx {
+                if let Effect::Voice(v) = &mut s.effect {
+                    v.from = v.from.filter(|c| *c != i).map(|c| c - (c > i) as usize);
+                }
+            }
+        };
+        self.inserts.iter_mut().for_each(|x| moved(&mut x.fx));
+        self.channels.iter_mut().for_each(|c| c.instrument.chains(moved));
         self.curves.retain_mut(|c| match &mut c.target {
             Target::Channel { channel, .. } if *channel == i => false,
             Target::Channel { channel, .. } => {
@@ -638,9 +666,12 @@ impl Project {
     /// Makes a project loaded from disk safe to play: every index in range, every number finite.
     pub fn sanitize(&mut self) {
         use crate::sounds::tame as fix;
-        for c in &mut self.channels {
-            if let Some(i) = OLD_PALETTE.iter().position(|o| *o == c.color) {
-                c.color = PALETTE[i];
+        let own = self.lanes.iter_mut().filter_map(|l| l.color.as_mut());
+        let own = own.chain(self.sections.iter_mut().filter_map(|s| s.color.as_mut()));
+        for c in self.channels.iter_mut().map(|c| &mut c.color).chain(own) {
+            let old = OLD_PALETTE.iter().position(|o| o == c).or(DULL_PALETTE.iter().position(|o| o == c));
+            if let Some(i) = old {
+                *c = PALETTE[i];
             }
         }
         fix(&mut self.bpm, 20.0, 400.0);
@@ -668,6 +699,8 @@ impl Project {
                 Instrument::Synth(s) => s.tame(),
                 Instrument::Bass(s) => s.tame(),
                 Instrument::SuperSynth(s) => s.tame(),
+                Instrument::StringsKeys(s) => s.tame(),
+                Instrument::SuperSampler(s) => s.tame(),
                 Instrument::Drums(s) => s.tame(),
                 Instrument::Fm(s) => s.tame(),
                 Instrument::Pluck(s) => s.tame(),
@@ -858,5 +891,27 @@ impl Project {
         p.clips.push(Clip::new(m, 1, 8 * BAR, 4 * BAR));
         p.clips.push(Clip::new(l, 2, 8 * BAR, 4 * BAR));
         p
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn colors_of_older_songs_become_the_new_ones() {
+        let mut p = Project::demo();
+        p.channels[0].color = OLD_PALETTE[2];
+        p.channels[1].color = DULL_PALETTE[7];
+        p.channels[2].color = [1, 2, 3];
+        p.lane_mut(0).color = Some(DULL_PALETTE[4]);
+        p.sections = vec![crate::sections::Section::new("Intro", 4)];
+        p.sections[0].color = Some(DULL_PALETTE[11]);
+        for _ in 0..2 {
+            p.sanitize();
+            assert_eq!([0, 1, 2].map(|i| p.channels[i].color), [PALETTE[2], PALETTE[7], [1, 2, 3]]);
+            assert_eq!(p.lanes[0].color, Some(PALETTE[4]));
+            assert_eq!(p.sections[0].color, Some(PALETTE[11]));
+        }
     }
 }

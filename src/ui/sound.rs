@@ -1,14 +1,12 @@
-//! The sound of the selected channel. Easy shows families, sounds and a few plain knobs; Advanced shows every setting.
-//! Both turn the same settings, so nothing is lost by going back and forth.
+//! The sound of the selected channel: its name, the few knobs that matter most, and every setting of some of them.
 
 use super::widgets::*;
 use super::*;
 use crate::measured::{Body, Breath};
 use crate::presets::{self, Preset};
+use crate::super_sampler::Play;
 
-const MINE: &str = "My sounds";
-
-/// Setting, name and how it is written, for the knobs of Easy mode.
+/// Setting, name and how it is written, for the knobs that matter most.
 pub type Plain = (&'static str, &'static str, fn(f32) -> String);
 
 pub fn plain_knobs(i: &Instrument) -> &'static [Plain] {
@@ -65,6 +63,39 @@ pub fn plain_knobs(i: &Instrument) -> &'static [Plain] {
             ("bend_all", "Metal", times),
             ("glide", "Slide", secs),
         ],
+        // What matters depends on what makes the sound.
+        Instrument::StringsKeys(s) => strings_keys::mains(s),
+        // What matters depends on how it plays.
+        Instrument::SuperSampler(s) => match s.knobs.sound.play {
+            Play::Grains => &[
+                ("grain.place", "Place", pct),
+                ("grain.speed", "Movement", times),
+                ("grain.size", "Grain size", secs),
+                ("grain.spray", "Scatter", secs),
+                ("grain.sides", "Width", pct),
+                ("brightness", "Brightness", octaves),
+                ("attack", "Slow start", secs),
+                ("release", "Fade-out", secs),
+            ],
+            Play::Scratch => &[
+                ("scratch.speed", "Speed", times),
+                ("scratch.smooth", "Weight", secs),
+                ("tune", "Pitch", semis),
+                ("brightness", "Brightness", octaves),
+                ("drive", "Drive", dbs),
+                ("level", "Volume", dbs),
+            ],
+            _ => &[
+                ("tune", "Pitch", semis),
+                ("brightness", "Brightness", octaves),
+                ("attack", "Slow start", secs),
+                ("release", "Fade-out", secs),
+                ("drive", "Drive", dbs),
+                ("glide", "Slide", secs),
+                ("later", "Start later", pct),
+                ("level", "Volume", dbs),
+            ],
+        },
         Instrument::Drums(_) => &[
             ("kicks", "Kicks", dbs),
             ("snares", "Snares", dbs),
@@ -109,11 +140,6 @@ pub fn plain_knobs(i: &Instrument) -> &'static [Plain] {
     }
 }
 
-/// Whether Easy mode has something to show for it. Sound files and plugins look the same in both.
-pub fn has_easy(i: &Instrument) -> bool {
-    !plain_knobs(i).is_empty()
-}
-
 fn mix(e: &mut Effect) -> Option<&mut f32> {
     match e {
         Effect::Reverb(r) => Some(&mut r.reverb_mix),
@@ -144,12 +170,6 @@ pub fn wet_knob(ui: &mut Ui, fx: &mut Vec<Slot>, k: FxKind, name: &str, size: f3
     if ui.add_enabled(room, Knob::new(&mut v, 0.0..=0.7, 0.0, name).size(size).fmt(pct)).changed() {
         set_wet(fx, k, v);
     }
-}
-
-fn row(ui: &mut Ui, on: bool, text: &str) -> Response {
-    let t = RichText::new(text).color(if on { INK } else { TEXT });
-    let b = Button::new(t).fill(if on { ACCENT } else { Color32::TRANSPARENT }).stroke(Stroke::NONE).truncate();
-    ui.add(b)
 }
 
 impl App {
@@ -186,140 +206,90 @@ impl App {
         p.put_on(c);
     }
 
-    /// Families, sounds, and the few knobs that matter most. True when a sound was picked and should be heard.
-    pub fn easy(&mut self, ui: &mut Ui) -> bool {
-        let now = self.project.channels[self.channel].sound.clone();
+    /// The name of the sound between two arrows that try the ones before and after it.
+    pub fn sound_steps(&mut self, ui: &mut Ui, name: impl FnOnce(&mut App, &mut Ui)) -> Option<Preset> {
         let all = presets::all();
-        // Show the family of the channel's sound until the person looks at another.
-        if self.browsing.0 != self.channel || self.browsing.1.is_empty() {
-            let family = if self.settings.presets.iter().any(|p| p.name == now) {
-                MINE.to_string()
-            } else {
-                let start = match self.project.channels[self.channel].instrument {
-                    Instrument::Drum(_) => "Drum machines",
-                    Instrument::Synth(_) => "Synth leads",
-                    Instrument::Bass(_) => "Bass: held low",
-                    Instrument::SuperSynth(_) => "Synth: leads",
-                    Instrument::Drums(_) => "Drum kits in one",
-                    Instrument::Fm(_) => "Synth keys",
-                    Instrument::Pluck(_) => "Synth plucks",
-                    _ => all[0].group.as_str(),
-                };
-                all.iter().find(|p| p.name == now).map_or(start, |p| p.group.as_str()).to_string()
-            };
-            self.browsing = (self.channel, family);
+        let c = &self.project.channels[self.channel];
+        if matches!(c.instrument, Instrument::Sampler(_) | Instrument::Plugin(_)) {
+            name(self, ui);
+            return None;
         }
-        let mut pick: Option<Preset> = None;
-        let mut gone = None;
-        ui.horizontal_top(|ui| {
-            let high = 172.0;
-            let list = |ui: &mut Ui, id: &str, wide: f32, add: &mut dyn FnMut(&mut Ui)| {
-                Frame::new().fill(BG).corner_radius(4.0).inner_margin(3.0).show(ui, |ui| {
-                    ui.set_width(wide);
-                    ScrollArea::vertical().id_salt(id).max_height(high).auto_shrink([false, false]).show(ui, |ui| {
-                        ui.spacing_mut().item_spacing.y = 1.0;
-                        ui.with_layout(Layout::top_down_justified(Align::LEFT), |ui| add(ui));
-                    });
-                });
-            };
-            // The browser at the left lists the same sounds.
-            let lists = !self.browser.open || self.browser.tab != browser::Tab::Sounds;
-            if lists {
-                list(ui, "families", 148.0, &mut |ui| {
-                    if !self.settings.presets.is_empty() && row(ui, self.browsing.1 == MINE, MINE).clicked() {
-                        self.browsing.1 = MINE.into();
-                    }
-                    for g in all.chunk_by(|a, b| a.group == b.group) {
-                        if row(ui, self.browsing.1 == g[0].group, &g[0].group).clicked() {
-                            self.browsing.1 = g[0].group.clone();
-                        }
-                    }
-                });
-                list(ui, "sounds", 146.0, &mut |ui| {
-                    if self.browsing.1 == MINE {
-                        for (i, p) in self.settings.presets.iter().enumerate() {
-                            let r = row(ui, p.name == now, &p.name).on_hover_text("Right-click to delete");
-                            if r.clicked() {
-                                pick = Some(p.clone());
-                            }
-                            r.context_menu(|ui| {
-                                if ui.button("Delete this sound").clicked() {
-                                    gone = Some(i);
-                                }
-                            });
-                        }
-                    }
-                    for p in all.iter().filter(|p| p.group == self.browsing.1) {
-                        let r = row(ui, p.name == now, &p.name);
-                        let r = if p.about.is_empty() { r } else { r.on_hover_text(&p.about) };
-                        if r.clicked() {
-                            pick = Some(p.clone());
-                        }
-                    }
-                });
+        let at = all.iter().position(|p| p.name == c.sound);
+        let next = |by: isize| at.map_or(0, |i| (i as isize + by).rem_euclid(all.len() as isize) as usize);
+        let mut to = None;
+        set(ui, |ui| {
+            if ui.button("<").on_hover_text("The sound before it").clicked() {
+                to = Some(next(-1));
             }
-            ui.vertical(|ui| {
-                let about = all.iter().find(|p| p.name == now).map_or("", |p| &p.about);
-                let c = &mut self.project.channels[self.channel];
-                let title = if now.is_empty() { "Pick a sound, or shape this one" } else { &now };
-                ui.label(RichText::new(title).size(16.0).strong());
-                let range = c.instrument.range().map(|(lo, hi)| {
-                    let shift = |k: u8| (k as f32 - c.pitch).round().clamp(0.0, 127.0) as u8;
-                    format!("Most real from {} to {}.", key_name(shift(lo)), key_name(shift(hi)))
-                });
-                let line = [about.to_string(), range.unwrap_or_default()]
-                    .iter()
-                    .filter(|s| !s.is_empty())
-                    .cloned()
-                    .collect::<Vec<_>>();
-                let line = line.iter().map(|s| s.trim_end_matches('.')).collect::<Vec<_>>().join(". ");
-                ui.label(RichText::new(line).color(DIM));
-                ui.add_space(4.0);
-                let owner = Owner::Channel(self.channel);
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing = vec2(0.0, 6.0);
-                    for (name, label, fmt) in plain_knobs(&c.instrument) {
-                        let mut turn = |ui: &mut Ui| match &mut c.instrument {
-                            Instrument::Struck(s) => big_dial(ui, owner, s, name, label, *fmt),
-                            Instrument::Held(s) => big_dial(ui, owner, s, name, label, *fmt),
-                            Instrument::Organ(s) => big_dial(ui, owner, s, name, label, *fmt),
-                            Instrument::Synth(s) => big_dial(ui, owner, s, name, label, *fmt),
-                            Instrument::Bass(s) => big_dial(ui, owner, &mut **s, name, label, *fmt),
-                            Instrument::SuperSynth(s) => big_dial(ui, owner, &mut **s, name, label, *fmt),
-                            Instrument::Drums(s) => big_dial(ui, owner, &mut **s, name, label, *fmt),
-                            Instrument::Fm(s) => big_dial(ui, owner, s, name, label, *fmt),
-                            Instrument::Pluck(s) => big_dial(ui, owner, s, name, label, *fmt),
-                            Instrument::Drum(s) => big_dial(ui, owner, s, name, label, *fmt),
-                            _ => ui.label(""),
-                        };
-                        turn(ui);
-                    }
-                    // A bass has effects of its own, which leave its low layer clean.
-                    let fx = match &mut c.instrument {
-                        Instrument::Bass(b) => Some(&mut b.fx),
-                        Instrument::SuperSynth(s) => Some(&mut s.core.fx),
-                        Instrument::Drums(d) => Some(&mut d.fx),
-                        _ if c.insert > 0 => Some(&mut self.project.inserts[c.insert].fx),
-                        _ => None,
-                    };
-                    if let Some(fx) = fx {
-                        wet_knob(ui, fx, FxKind::Reverb, "Reverb", 36.0);
-                        wet_knob(ui, fx, FxKind::Delay, "Echo", 36.0);
-                    }
-                });
-                if let Instrument::Organ(s) = &mut c.instrument {
-                    ui.checkbox(&mut s.fast, "Spin the speaker fast");
-                }
-            });
+            name(self, ui);
+            if ui.button(">").on_hover_text("The next sound").clicked() {
+                to = Some(next(1));
+            }
         });
-        if let Some(i) = gone {
-            self.settings.presets.remove(i);
-            self.browsing.1.clear();
+        to.map(|i| all[i].clone())
+    }
+
+    /// What the sound is like, and which keys the real instrument has.
+    pub fn about_sound(&mut self, ui: &mut Ui) {
+        let c = &self.project.channels[self.channel];
+        let about = presets::all().iter().find(|p| p.name == c.sound).map_or("", |p| &p.about);
+        let range = c.instrument.range().map(|(lo, hi)| {
+            let shift = |k: u8| (k as f32 - c.pitch).round().clamp(0.0, 127.0) as u8;
+            format!("Most real from {} to {}.", key_name(shift(lo)), key_name(shift(hi)))
+        });
+        let line = [about.to_string(), range.unwrap_or_default()]
+            .iter()
+            .filter(|s| !s.is_empty())
+            .cloned()
+            .collect::<Vec<_>>();
+        let line = line.iter().map(|s| s.trim_end_matches('.')).collect::<Vec<_>>().join(". ");
+        if !line.is_empty() {
+            ui.add(Label::new(RichText::new(line).color(DIM)).wrap());
         }
-        if let Some(p) = &pick {
-            self.use_sound(p);
+    }
+
+    /// The few knobs that matter most.
+    pub fn main_knobs(&mut self, ui: &mut Ui) {
+        let c = &mut self.project.channels[self.channel];
+        if plain_knobs(&c.instrument).is_empty() {
+            return;
         }
-        pick.is_some()
+        let owner = Owner::Channel(self.channel);
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(0.0, 6.0);
+            for (name, label, fmt) in plain_knobs(&c.instrument) {
+                let mut turn = |ui: &mut Ui| match &mut c.instrument {
+                    Instrument::Struck(s) => big_dial(ui, owner, s, name, label, *fmt),
+                    Instrument::Held(s) => big_dial(ui, owner, s, name, label, *fmt),
+                    Instrument::Organ(s) => big_dial(ui, owner, s, name, label, *fmt),
+                    Instrument::Synth(s) => big_dial(ui, owner, s, name, label, *fmt),
+                    Instrument::Bass(s) => big_dial(ui, owner, &mut **s, name, label, *fmt),
+                    Instrument::SuperSynth(s) => big_dial(ui, owner, &mut **s, name, label, *fmt),
+                    Instrument::Drums(s) => big_dial(ui, owner, &mut **s, name, label, *fmt),
+                    Instrument::StringsKeys(s) => big_dial(ui, owner, &mut **s, name, label, *fmt),
+                    Instrument::SuperSampler(s) => big_dial(ui, owner, &mut **s, name, label, *fmt),
+                    Instrument::Fm(s) => big_dial(ui, owner, s, name, label, *fmt),
+                    Instrument::Pluck(s) => big_dial(ui, owner, s, name, label, *fmt),
+                    Instrument::Drum(s) => big_dial(ui, owner, s, name, label, *fmt),
+                    _ => ui.label(""),
+                };
+                turn(ui);
+            }
+            // A bass has effects of its own, which leave its low layer clean.
+            let fx = match &mut c.instrument {
+                Instrument::Bass(b) => Some(&mut b.fx),
+                Instrument::SuperSynth(s) => Some(&mut s.core.fx),
+                Instrument::Drums(d) => Some(&mut d.fx),
+                Instrument::StringsKeys(s) => Some(&mut s.fx),
+                Instrument::SuperSampler(s) => Some(&mut s.fx),
+                _ if c.insert > 0 => Some(&mut self.project.inserts[c.insert].fx),
+                _ => None,
+            };
+            if let Some(fx) = fx {
+                wet_knob(ui, fx, FxKind::Reverb, "Reverb", 36.0);
+                wet_knob(ui, fx, FxKind::Delay, "Echo", 36.0);
+            }
+        });
     }
 }
 
@@ -465,9 +435,9 @@ mod tests {
     use crate::sounds::Settings;
 
     #[test]
-    fn every_easy_knob_turns_a_real_setting() {
+    fn every_main_knob_turns_a_real_setting() {
         for p in presets::all() {
-            assert!(has_easy(&p.instrument), "{}", p.name);
+            assert!(!plain_knobs(&p.instrument).is_empty(), "{}", p.name);
             for (name, ..) in plain_knobs(&p.instrument) {
                 let found = match &mut p.instrument.clone() {
                     Instrument::Struck(s) => s.knob(name).is_some(),
@@ -476,7 +446,9 @@ mod tests {
                     Instrument::Synth(s) => s.knob(name).is_some(),
                     Instrument::Bass(s) => s.knob(name).is_some(),
                     Instrument::SuperSynth(s) => s.knob(name).is_some(),
+                    Instrument::SuperSampler(s) => s.knob(name).is_some(),
                     Instrument::Drums(s) => s.knob(name).is_some(),
+                    Instrument::StringsKeys(s) => s.knob(name).is_some(),
                     Instrument::Fm(s) => s.knob(name).is_some(),
                     Instrument::Pluck(s) => s.knob(name).is_some(),
                     Instrument::Drum(s) => s.knob(name).is_some(),

@@ -62,7 +62,7 @@ fn suits(c: &Channel) -> &'static str {
         match &c.instrument {
             Instrument::Drum(_) | Instrument::Drums(_) => "drum",
             Instrument::Sampler(s) if s.slices.is_empty() && s.one_shot => "drum",
-            Instrument::Sampler(_) => "tape",
+            Instrument::Sampler(_) | Instrument::SuperSampler(_) => "tape",
             _ => "keys",
         }
     }

@@ -4,6 +4,8 @@
 
 use crate::auto::{self, Curve, Target, Tempo};
 use crate::dsp::bass::{Beat, Hit, Player};
+use crate::dsp::strings_keys::StringsPlayer;
+use crate::dsp::super_sampler::{Rec, SamplerPlayer};
 use crate::dsp::super_synth::SuperPlayer;
 use crate::dsp::drums::{self, Out};
 use crate::dsp::*;
@@ -36,6 +38,8 @@ pub struct Event {
 pub struct Song {
     pub project: Project,
     pub samples: Vec<Option<Arc<Sample>>>,
+    /// The recordings of each channel that is a Sampler.
+    recs: Vec<Vec<Option<Arc<Rec>>>>,
     /// The samples of each channel that plays Drums, pad by pad, `LAYERS` for each. Empty for all others.
     pub layers: Vec<Vec<Option<Arc<Sample>>>>,
     pub pattern: (Vec<Event>, f64),
@@ -60,6 +64,8 @@ pub struct Song {
 struct Own {
     player: Option<Box<Player>>,
     synth: Option<Box<SuperPlayer>>,
+    strings: Option<Box<StringsPlayer>>,
+    sampler: Option<Box<SamplerPlayer>>,
     kit: Option<Box<drums::Player>>,
     /// The inserts that single pads of a kit go to, each with a line that keeps it in time.
     outs: Vec<Out>,
@@ -131,10 +137,10 @@ impl Graph {
         // receives that sound, its previous few frames do instead.
         for (i, ins) in p.inserts.iter().enumerate() {
             for s in ins.fx.iter().filter(|s| s.on) {
-                if let Effect::Duck(d) = &s.effect
-                    && !above(&before, d.duck_from, i)
+                if let Some(from) = s.effect.key()
+                    && !above(&before, from, i)
                 {
-                    before[i].push(d.duck_from);
+                    before[i].push(from);
                 }
             }
         }
@@ -187,6 +193,24 @@ impl Graph {
         }
     }
 }
+
+/// A note that is down, how many ticks it lasts from where it begins, and whether someone is playing it.
+struct Pressed {
+    at: crate::dsp::voice::Down,
+    left: f64,
+    live: bool,
+}
+struct Down(Vec<Pressed>);
+impl Down {
+    /// Tells an effect that follows a channel what that channel plays.
+    fn tell(&self, to: &mut FxState, e: &Effect) {
+        if let Effect::Voice(v) = e {
+            to.hear(self.0.iter().filter(|d| Some(d.at.channel) == v.from).map(|d| d.at));
+        }
+    }
+}
+/// The most notes that effects can follow at once.
+const PRESSED: usize = 256;
 
 /// Holds sound back by a number of frames.
 struct Line {
@@ -244,8 +268,10 @@ impl Song {
     pub fn compile(project: &Project, samples: Vec<Option<Arc<Sample>>>, pattern: usize) -> Song {
         // The waves of held instruments are made here, because the audio thread has no time for it.
         for c in &project.channels {
-            if let Instrument::Held(s) = &c.instrument {
-                s.body.prepare();
+            match &c.instrument {
+                Instrument::Held(s) => s.body.prepare(),
+                Instrument::StringsKeys(s) => s.prepare(),
+                _ => {}
             }
         }
         let pattern = pattern.min(project.patterns.len() - 1);
@@ -291,6 +317,7 @@ impl Song {
         Song {
             layers: vec![vec![]; samples.len()],
             samples,
+            recs: vec![],
             autos,
             audio: vec![None; project.audio.len()],
             tempo: [Tempo::flat(project.bpm), Tempo::new(&project)],
@@ -309,6 +336,12 @@ impl Song {
     pub fn with_audio(mut self, list: Vec<Option<Arc<Sample>>>) -> Song {
         self.audio = list;
         self.audio.resize(self.project.audio.len(), None);
+        self
+    }
+
+    /// Gives each Sampler its recordings, in the order it lists them.
+    pub fn with_recs(mut self, list: Vec<Vec<Option<Arc<Rec>>>>) -> Song {
+        self.recs = list;
         self
     }
 
@@ -335,6 +368,8 @@ impl Song {
                 ..Own::default()
             },
             Instrument::SuperSynth(s) => Own { synth: Some(Box::new(SuperPlayer::new(s, rate))), ..Own::default() },
+            Instrument::StringsKeys(s) => Own { strings: Some(Box::new(StringsPlayer::new(s, rate))), ..Own::default() },
+            Instrument::SuperSampler(s) => Own { sampler: Some(Box::new(SamplerPlayer::new(s, rate))), ..Own::default() },
             Instrument::Drums(d) => {
                 let mut to: Vec<usize> = d.pads.iter().flat_map(|p| [p.output, p.send_to]).flatten().collect();
                 to.sort_unstable();
@@ -440,6 +475,10 @@ pub struct Scope {
     /// Where the next frame goes.
     pub i: AtomicUsize,
     pub ring: Vec<[AtomicU32; 2]>,
+    /// How far Loudness turns the sound down, in dB.
+    pub meters: [AtomicU32; crate::dsp::loudness::METERS],
+    /// The note that is sung now and the one that comes out, for the effect Voice. Not a number if there is none.
+    pub notes: [AtomicU32; 2],
 }
 impl Scope {
     pub const LEN: usize = 8192;
@@ -480,6 +519,8 @@ impl Default for Shared {
                 at: Default::default(),
                 i: Default::default(),
                 ring: (0..Scope::LEN).map(|_| Default::default()).collect(),
+                meters: Default::default(),
+                notes: [AtomicU32::new(f32::NAN.to_bits()), AtomicU32::new(f32::NAN.to_bits())],
             },
         }
     }
@@ -598,6 +639,8 @@ pub struct Engine {
     start: f64,
     ch_gain: Vec<[f32; 2]>,
     in_gain: [[f32; 2]; INSERTS],
+    /// The notes that are down, for effects that follow them.
+    down: Down,
     /// By insert, then by slot.
     fx: Vec<Vec<FxState>>,
     /// By channel.
@@ -711,6 +754,7 @@ impl Engine {
             start: 0.0,
             ch_gain,
             in_gain,
+            down: Down(Vec::with_capacity(PRESSED)),
             fx,
             own,
             ch_keys: vec![[[0.0; 2]; CHUNK]; MAX_CHANNELS],
@@ -741,6 +785,10 @@ impl Engine {
         if ev.channel >= self.song.project.channels.len() {
             return;
         }
+        if !ev.slide && self.down.0.len() < PRESSED {
+            let at = crate::dsp::voice::Down { channel: ev.channel, key: ev.key, vel: ev.vel, on: delay, off: usize::MAX };
+            self.down.0.push(Pressed { at, left: ev.len, live: ev.len.is_infinite() });
+        }
         let c = &self.song.project.channels[ev.channel];
         let frame = self.tick_frames;
         if let Instrument::Bass(_) = c.instrument {
@@ -754,6 +802,20 @@ impl Engine {
             if let Some(p) = self.own.get_mut(ev.channel).and_then(|o| o.synth.as_mut()) {
                 self.born += !ev.slide as u64;
                 p.play(Hit { key: ev.key, vel: ev.vel, gate: ev.len, slide: ev.slide, feel: ev.feel }, delay, s);
+            }
+            return;
+        }
+        if let Instrument::StringsKeys(_) = &c.instrument {
+            if let Some(p) = self.own.get_mut(ev.channel).and_then(|o| o.strings.as_mut()) {
+                self.born += !ev.slide as u64;
+                p.play(Hit { key: ev.key, vel: ev.vel, gate: ev.len, slide: ev.slide, feel: ev.feel }, delay);
+            }
+            return;
+        }
+        if let Instrument::SuperSampler(_) = &c.instrument {
+            if let Some(p) = self.own.get_mut(ev.channel).and_then(|o| o.sampler.as_mut()) {
+                self.born += !ev.slide as u64;
+                p.play(Hit { key: ev.key, vel: ev.vel, gate: ev.len, slide: ev.slide, feel: ev.feel }, delay);
             }
             return;
         }
@@ -809,10 +871,19 @@ impl Engine {
     }
 
     fn release_all(&mut self) {
+        self.down.0.clear();
         self.voices.iter_mut().for_each(Voice::release);
         self.players().for_each(Player::let_go_all);
         self.synths().for_each(SuperPlayer::let_go_all);
+        self.samplers().for_each(SamplerPlayer::let_go_all);
         self.kits().for_each(drums::Player::let_go_all);
+        self.strings().for_each(StringsPlayer::let_go_all);
+    }
+    fn strings(&mut self) -> impl Iterator<Item = &mut StringsPlayer> {
+        self.own.iter_mut().filter_map(|o| o.strings.as_deref_mut())
+    }
+    fn samplers(&mut self) -> impl Iterator<Item = &mut SamplerPlayer> {
+        self.own.iter_mut().filter_map(|o| o.sampler.as_deref_mut())
     }
     fn synths(&mut self) -> impl Iterator<Item = &mut SuperPlayer> {
         self.own.iter_mut().filter_map(|o| o.synth.as_deref_mut())
@@ -850,6 +921,12 @@ impl Engine {
                         std::mem::swap(&mut n.dip, &mut o.dip);
                     }
                     if let (Some(n), Some(o)) = (&mut n.synth, &mut o.synth) {
+                        n.go_on(o);
+                    }
+                    if let (Some(n), Some(o)) = (&mut n.strings, &mut o.strings) {
+                        n.go_on(o);
+                    }
+                    if let (Some(n), Some(o)) = (&mut n.sampler, &mut o.sampler) {
                         n.go_on(o);
                     }
                     if n.kit.is_some() && o.kit.is_some() {
@@ -927,6 +1004,7 @@ impl Engine {
                 self.record(true, channel, key, vel);
             }
             Cmd::NoteOff { channel, key } => {
+                self.down.0.retain(|d| !(d.live && d.at.channel == channel && d.at.key == key));
                 for v in &mut self.voices {
                     if v.active && v.live && v.channel == channel && v.key == key {
                         v.release();
@@ -938,15 +1016,24 @@ impl Engine {
                 if let Some(p) = self.own.get_mut(channel).and_then(|o| o.synth.as_mut()) {
                     p.let_go(key);
                 }
+                if let Some(p) = self.own.get_mut(channel).and_then(|o| o.strings.as_mut()) {
+                    p.let_go(key);
+                }
+                if let Some(p) = self.own.get_mut(channel).and_then(|o| o.sampler.as_mut()) {
+                    p.let_go(key);
+                }
                 if let Some(p) = self.own.get_mut(channel).and_then(|o| o.kit.as_mut()) {
                     p.let_go(key);
                 }
                 self.record(false, channel, key, 0.0);
             }
             Cmd::Panic => {
+                self.down.0.clear();
                 self.voices.iter_mut().for_each(Voice::kill);
                 self.players().for_each(Player::silence);
                 self.synths().for_each(SuperPlayer::silence);
+                self.strings().for_each(StringsPlayer::silence);
+                self.samplers().for_each(SamplerPlayer::silence);
                 self.kits().for_each(drums::Player::silence);
                 self.own.iter_mut().flat_map(|o| &mut o.fx).for_each(FxState::clear);
                 self.fx.iter_mut().flatten().for_each(FxState::clear);
@@ -978,7 +1065,9 @@ impl Engine {
         s.playing.store(self.playing, Relaxed);
         let playing = self.own.iter().filter(|o| o.player.as_ref().is_some_and(|p| p.sounding)).count();
         let more: usize = self.own.iter().filter_map(|o| o.synth.as_ref()).map(|p| p.sounding()).sum();
+        let more = more + self.own.iter().filter_map(|o| o.sampler.as_ref()).map(|p| p.sounding()).sum::<usize>();
         let hits: usize = self.own.iter().filter_map(|o| o.kit.as_ref()).map(|k| k.sounding()).sum();
+        let more = more + self.own.iter().filter_map(|o| o.strings.as_ref()).map(|p| p.sounding()).sum::<usize>();
         s.voices.store(self.voices.iter().filter(|v| v.active).count() + playing + more + hits, Relaxed);
         let load = t0.elapsed().as_secs_f32() * self.rate / out.len().max(1) as f32;
         let old = f32::from_bits(s.load.load(Relaxed));
@@ -1101,6 +1190,10 @@ impl Engine {
         } else {
             (self.mic.on, self.mic.hold) = (false, Mic::LEAST);
         }
+        for d in &mut self.down.0 {
+            let long = d.left / tps.max(1e-9);
+            d.at.off = if long < n as f64 { d.at.on + long.max(1.0) as usize } else { usize::MAX };
+        }
         // Most channels have few voices, so count first and stop looking once all are found.
         let mut sounding = [0usize; MAX_CHANNELS];
         for v in self.voices.iter().filter(|v| v.active) {
@@ -1138,6 +1231,7 @@ impl Engine {
                 let mut scene = Scene { rate, bpm, pos, ticks: tps, key: &[] };
                 for (slot, state) in b.fx.iter().zip(&mut own.fx) {
                     if any && slot.on && slot.id == state.id && slot.effect.kind() == state.kind {
+                        self.down.tell(state, &slot.effect);
                         state.run(&mut tmp[..n], &slot.effect, &scene);
                     }
                 }
@@ -1158,6 +1252,21 @@ impl Engine {
                 // Even in silence, so that what never starts over keeps running.
                 player.render(&mut tmp[..n], s, &Beat { rate, ticks: tps, pitch: c.pitch }, &scene);
                 any |= player.busy();
+            } else if let Instrument::StringsKeys(s) = &c.instrument {
+                let Some(player) = self.own.get_mut(ci).and_then(|o| o.strings.as_mut()) else { continue };
+                any = player.busy();
+                let pos = self.playing.then_some(self.at);
+                let scene = Scene { rate, bpm, pos, ticks: tps, key: &[] };
+                player.render(&mut tmp[..n], s, &Beat { rate, ticks: tps, pitch: c.pitch }, &scene);
+                any |= player.busy();
+            } else if let Instrument::SuperSampler(s) = &c.instrument {
+                let Some(player) = self.own.get_mut(ci).and_then(|o| o.sampler.as_mut()) else { continue };
+                any = player.busy();
+                let pos = self.playing.then_some(self.at);
+                let scene = Scene { rate, bpm, pos, ticks: tps, key: &[] };
+                let recs = song.recs.get(ci).map_or(&[][..], |v| v);
+                player.render(&mut tmp[..n], s, recs, &Beat { rate, ticks: tps, pitch: c.pitch }, &scene);
+                any |= player.busy();
             } else if let Instrument::Drums(d) = &c.instrument {
                 let Some(own) = self.own.get_mut(ci) else { continue };
                 let Some(kit) = &mut own.kit else { continue };
@@ -1169,6 +1278,7 @@ impl Engine {
                 let scene = Scene { rate, bpm, pos: self.playing.then_some(self.at), ticks: tps, key: &[] };
                 for (slot, state) in d.fx.iter().zip(&mut own.fx) {
                     if any && slot.on && slot.id == state.id && slot.effect.kind() == state.kind {
+                        self.down.tell(state, &slot.effect);
                         state.run(&mut tmp[..n], &slot.effect, &scene);
                     }
                 }
@@ -1222,7 +1332,7 @@ impl Engine {
             let bus = &mut bus[..n];
             for (slot, state) in ins.fx.iter().zip(self.fx.get_mut(i).into_iter().flatten()) {
                 if slot.on && slot.id == state.id && slot.effect.kind() == state.kind {
-                    let from = if let Effect::Duck(d) = &slot.effect { d.duck_from } else { 0 };
+                    let from = slot.effect.key().unwrap_or(0);
                     let scene = Scene { rate, bpm, pos, ticks: tps, key: &self.keys[from][..n] };
                     let seen = slot.effect.kind().large() && self.shared.scope.at.load(Relaxed) == Scope::key(i, slot.id);
                     // A picture of the sides needs both of them afterwards, instead of before and after.
@@ -1231,9 +1341,16 @@ impl Engine {
                     if seen && !sides {
                         before.iter_mut().zip(bus.iter()).for_each(|(b, f)| *b = f[0] + f[1]);
                     }
+                    self.down.tell(state, &slot.effect);
                     state.run(bus, &slot.effect, &scene);
                     if seen {
                         self.shared.scope.put(&before[..n], bus, sides);
+                        if let Some(m) = state.meters() {
+                            self.shared.scope.meters.iter().zip(m).for_each(|(s, m)| s.store(m.to_bits(), Relaxed));
+                        }
+                        for (to, n) in self.shared.scope.notes.iter().zip(state.notes()) {
+                            to.store(n.to_bits(), Relaxed);
+                        }
                     }
                 }
             }
@@ -1274,6 +1391,11 @@ impl Engine {
                 mix(&mut self.buses[e.to][..n], &out[..n], [1.0; 2], [1.0; 2]);
             }
         }
+        self.down.0.retain_mut(|d| {
+            d.left -= tps * n.saturating_sub(d.at.on) as f64;
+            d.at.on = 0;
+            d.left > 0.0 && d.at.off > n
+        });
         if self.taps.is_some() {
             self.tapped += n;
         }
@@ -1466,7 +1588,7 @@ mod tests {
     use super::*;
 
     fn song(p: &Project) -> Song {
-        Song::compile(p, vec![None; p.channels.len()], 0)
+        Song::compile(p, vec![None; p.channels.len()], 0).with_recs(crate::dsp::super_sampler::load_all(p).unwrap())
     }
     fn one_kick(step: u32) -> Project {
         let mut p = Project::empty();
@@ -1886,6 +2008,42 @@ mod tests {
     }
 
     #[test]
+    fn voice_follows_the_notes_of_a_muted_channel_and_speaks_with_a_muted_insert() {
+        let tone = || Instrument::Synth(Synth { attack: 0.005, sustain: 1.0, ..Synth::default() });
+        let mut p = Project::empty();
+        p.channels.clear();
+        p.patterns[0].notes.clear();
+        for (i, (key, start)) in [(48, 0), (52, PPQ), (43, 0)].into_iter().enumerate() {
+            p.add_channel(["Voice", "Notes", "Speaker"][i], tone());
+            p.channels[i].insert = i + 1;
+            p.patterns[0].notes[i] = vec![Note::new(start, PPQ * 4 - start, key, 1.0)];
+        }
+        (p.channels[1].mute, p.inserts[3].mute, p.inserts[1].volume, p.inserts[0].fx) = (true, true, 0.3, vec![]);
+        let mut hear = |v: serde_json::Value, at: usize| {
+            let mut e = Effect::new(FxKind::Voice);
+            e.turn(v.as_object().unwrap()).unwrap();
+            p.inserts[1].fx = vec![Slot { id: 1, on: true, effect: e }];
+            let b = render(song(&p), false, 48000);
+            let mut d = crate::dsp::voice::Dull::default();
+            let low: Vec<f32> = b[..at].iter().map(|v| d.run(v[0], 48000.0)).collect();
+            69.0 + 12.0 * (48000.0 / crate::dsp::voice::wave_length(&low[at - 1312..], 640, 48000.0).0 / 440.0).log2()
+        };
+        let beat = (60.0 / Project::empty().bpm * 48000.0) as usize;
+        let notes = serde_json::json!({"tune.on": true, "tune.by": "Notes", "tune.speed": 0, "notes.from": 1});
+        for (at, key) in [(beat - 1000, 48.0), (beat * 2, 52.0)] {
+            let got = hear(notes.clone(), at);
+            assert!((got - key).abs() < 0.05, "{got} instead of {key}");
+        }
+        let got = hear(serde_json::json!({"robot.on": true, "robot.carrier": "Track", "robot.track": 3}), beat * 2);
+        // Its second wave is an octave up and slightly out of tune.
+        assert!((got - 43.0).rem_euclid(12.0) < 0.1, "{got}");
+        // The number goes along when a channel in front of it is removed.
+        p.inserts[1].fx[0].effect.turn(notes.as_object().unwrap()).unwrap();
+        p.remove_channel(0);
+        assert!(matches!(&p.inserts[1].fx[0].effect, Effect::Voice(v) if v.from == Some(0)));
+    }
+
+    #[test]
     fn separate_tracks_add_up_to_the_song() {
         let mut p = Project::demo();
         p.inserts[0].volume = 0.3; // well below where the limiter starts
@@ -2244,23 +2402,22 @@ mod tests {
             }
             e
         };
-        for (i, name) in ["Bass: held low", "Synth: leads", "Drum kits in one"].iter().enumerate() {
+        for (i, name) in ["Bass: held low", "Synth: leads", "Drum kits in one", "Played: guitars", "Sampler: pads and textures"].iter().enumerate() {
             let preset = crate::presets::all().iter().find(|q| q.group == *name).unwrap_or_else(|| panic!("{name}"));
             let mut c = Project::empty().channels[0].clone();
             (c.name, c.insert) = (name.to_string(), i + 1);
             preset.put_on(&mut c);
             c.instrument.chains(|fx| *fx = large.iter().enumerate().map(|(n, k)| Slot { id: n as u32 + 1, on: true, effect: wet(*k) }).collect());
+            let mut chain = 0;
+            c.instrument.chains(|fx| chain = chain.max(fx.len()));
+            assert_eq!(chain, large.len(), "{name}");
             p.channels.push(c);
-            let key = [36, 60, 36][i];
+            let key = [36, 60, 36, 52, 60][i];
             p.patterns[0].notes.push((0..4).map(|n| Note::new(n * 4 * STEP, 3 * STEP, key, 0.9)).collect());
             p.inserts[i + 1].fx = large.iter().enumerate().map(|(n, k)| Slot { id: n as u32 + 1, on: true, effect: Effect::new(*k) }).collect();
         }
         p.sanitize();
         let back: Project = serde_json::from_str(&serde_json::to_string(&p).unwrap()).unwrap();
-for (a, b) in back.channels.iter().zip(&p.channels) {
-            let (a, b) = (serde_json::to_value(&a.instrument).unwrap(), serde_json::to_value(&b.instrument).unwrap());
-            for (x, y) in a.to_string().split(',').zip(b.to_string().split(',')).filter(|(x, y)| x != y).take(5) { eprintln!("DIFFER {x} | {y}"); }
-        }
         for (a, b) in back.channels.iter().zip(&p.channels) {
             assert!(a.instrument == b.instrument, "{} is not saved whole", a.name);
         }
@@ -2268,7 +2425,7 @@ for (a, b) in back.channels.iter().zip(&p.channels) {
         let y = play(&back);
         assert!(y.iter().flatten().all(|v| v.is_finite()) && top(&y) <= 1.01, "{}", top(&y));
         // Each is heard on its own, also through a room inside it, which has to be made ready before it plays.
-        for i in 0..3 {
+        for i in 0..5 {
             let mut q = back.clone();
             q.channels.iter_mut().enumerate().for_each(|(n, c)| c.mute = n != i);
             q.inserts[i + 1].fx.clear();

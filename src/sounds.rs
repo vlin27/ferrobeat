@@ -292,6 +292,7 @@ impl Drum {
 
 settings!(
     /// Real things that are hit or plucked: pianos, guitars, basses, mallets, bells, drums. Played from measurements.
+    #[derive(Copy)]
     Struck {
         body: Body = Body::new("grand").unwrap(), "What is hit or plucked. get_sounds lists them all";
         let_ring: bool = false, "Ring on after the note ends, as drums and bells do";
@@ -326,6 +327,7 @@ settings!(
 
 settings!(
     /// Real things that are bowed, blown or sung: strings, brass, woodwind, pipes, choirs. Played from measurements.
+    #[derive(Copy)]
     Held {
         body: Breath = Breath::new("violins").unwrap(), "What is bowed, blown or sung. get_sounds lists them all";
         ---
@@ -358,6 +360,7 @@ settings!(
 
 settings!(
     /// An organ with tone wheels and a turning speaker.
+    #[derive(Copy)]
     Organ {
         fast: bool = false, "The speaker turns fast instead of slow";
         third: bool = true, "The percussion plays the third harmonic instead of the second";
@@ -533,13 +536,15 @@ pub trait Edit<E> {
 
 /// The large effects have tabs, and many more settings. They sit in a box so that the others stay small.
 pub type EqFilterFx = Box<crate::eqfilter::EqFilter>;
+pub type LoudnessFx = Box<crate::loudness::Loudness>;
 pub type DistortionFx = Box<crate::distortion::Distortion>;
 pub type MovementFx = Box<crate::movement::Movement>;
 pub type StereoFx = Box<crate::stereo::Stereo>;
+pub type VoiceFx = Box<crate::voice::Voice>;
 pub type EchoRoomFx = Box<crate::echoroom::EchoRoom>;
 impl FxKind {
     pub fn large(self) -> bool {
-        matches!(self, FxKind::EqFilter | FxKind::EchoRoom | FxKind::Distortion | FxKind::Movement | FxKind::Stereo)
+        matches!(self, FxKind::Loudness | FxKind::EqFilter | FxKind::EchoRoom | FxKind::Distortion | FxKind::Movement | FxKind::Stereo | FxKind::Voice)
     }
 }
 
@@ -551,6 +556,21 @@ impl Effect {
         }
         if let Effect::Distortion(x) = self {
             x.sound.whole.quality = crate::distortion::Quality::Plain;
+        }
+        if let Effect::Loudness(x) = self {
+            x.be_quick();
+        }
+        if let Effect::Voice(x) = self {
+            x.sound.whole.lowest = crate::voice::Lowest::High;
+        }
+    }
+    /// The other insert it listens to, if any.
+    pub fn key(&self) -> Option<usize> {
+        match self {
+            Effect::Duck(d) => Some(d.duck_from),
+            Effect::Loudness(x) => x.key(),
+            Effect::Voice(v) if v.sound.robot.on && v.sound.robot.carrier == crate::voice::Carrier::Track => Some(v.track),
+            _ => None,
         }
     }
     /// Works out what the audio thread has no time for.
@@ -571,6 +591,8 @@ effects! {
     Distortion(DistortionFx) "Distortion" "distortion_on" "Adds warmth, grit or destruction: three stages with a curve to draw, digital damage, pedals, an amplifier with a speaker box, and movement in time with the song";
     Movement(MovementFx) "Movement" "movement_on" "Makes a sound move: half speed, stops, rewinds and stutters, a volume that chops in rhythm, chorus, flanger, phaser and a pad with twelve effects";
     Stereo(StereoFx) "Stereo and volume" "stereo_on" "Where a sound is between left and right, how wide and how loud, with width for bass, middle and treble apart";
+    Loudness(LoudnessFx) "Loudness" "loudness_on" "Evens out, tightens and raises a sound: a gate, punch, compressors for bass, middle and treble and for the whole, a soft clipper, a loudness to aim for and a limiter";
+    Voice(VoiceFx) "Voice" "voice_on" "For singing and speech, or anything that plays one note at a time: puts it in tune, adds up to four voices of harmony, changes the size of the throat, and lets a synth speak the words";
     Comp(CompFx) "Compressor" "comp_on" "Holds loud parts down, so everything is more even";
     Shaper(ShaperFx) "Transient shaper" "shaper_on" "Makes the start of each hit harder or softer, and its tail longer or shorter";
     Chorus(ChorusFx) "Chorus" "chorus_on" "Thickens with wavering copies";

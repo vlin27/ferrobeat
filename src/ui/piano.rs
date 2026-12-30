@@ -38,8 +38,8 @@ impl Bars {
         (Bars::Fine, "Fine tune", "Each note a little higher or lower than its key"),
         (Bars::Filter, "Filter", "Each note darker (down) or thinner (up)"),
         (Bars::Release, "Release", "A shorter or longer fade-out for each note"),
-        (Bars::Sweep, "Sweep", "Bass and Synth only: each note sweeps up or down. Further from the middle takes longer"),
-        (Bars::Bend, "Bend", "Bass and Synth only: each note bends up or down by its end"),
+        (Bars::Sweep, "Sweep", "Bass, Synth and Strings, guitar and keys only: each note sweeps up or down. Further from the middle takes longer"),
+        (Bars::Bend, "Bend", "Bass, Synth and Strings, guitar and keys only: each note bends up or down by its end"),
     ];
     fn of(self, n: &mut Note) -> (&mut f32, Range) {
         match self {
@@ -244,8 +244,8 @@ impl App {
             return;
         }
         let color = col(self.project.channels[ch].color);
-        // Only a bass plays the last two kinds of bars.
-        let kinds = Bars::ALL.len() - if matches!(self.project.channels[ch].instrument, Instrument::Bass(_)) { 0 } else { 2 };
+        // Only some instruments play the last two kinds of bars.
+        let kinds = Bars::ALL.len() - if matches!(self.project.channels[ch].instrument, Instrument::Bass(_) | Instrument::SuperSynth(_) | Instrument::StringsKeys(_)) { 0 } else { 2 };
         if !Bars::ALL[..kinds].iter().any(|b| b.0 == self.piano.bars) {
             self.piano.bars = Bars::Velocity;
         }
@@ -515,7 +515,7 @@ impl App {
         for k in keys.clone() {
             let row = Rect::from_min_size(pos2(grid.left(), y_of(k)), vec2(grid.width(), ROW));
             let dark = scale.map_or(black(k), |(root, s)| !notes::in_scale(k as u8, root, s));
-            let mut c = if dark { Color32::from_rgb(28, 26, 23) } else { Color32::from_rgb(36, 34, 31) };
+            let mut c = if dark { Color32::from_rgb(33, 29, 34) } else { Color32::from_rgb(40, 36, 42) };
             if scale.is_some_and(|s| s.0 as i32 == k % 12) {
                 c = c.lerp_to_gamma(ACCENT, 0.16);
             }
@@ -629,7 +629,7 @@ impl App {
                 } else if black(k) {
                     EDGE
                 } else {
-                    ACCENT
+                    Color32::from_rgb(212, 208, 202)
                 },
             );
             if let Some(name) = pads.get(&(k as u8)) {

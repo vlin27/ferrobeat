@@ -140,7 +140,7 @@ impl App {
                 if !ui.is_rect_visible(q) {
                     continue;
                 }
-                let base = if (s / 4) % 2 == 0 { Color32::from_rgb(86, 83, 78) } else { Color32::from_rgb(64, 61, 57) };
+                let base = if (s / 4) % 2 == 0 { CAP } else { RAISED };
                 let on = notes.iter().find(|n| n.start == s * STEP);
                 let fill = on.map_or(base, |n| base.lerp_to_gamma(color, 0.45 + 0.55 * n.vel));
                 p.rect_filled(q, 3.0, fill);
@@ -225,7 +225,7 @@ impl App {
                     let p = ui.painter_at(rect);
                     for s in 0..steps {
                         let q = Rect::from_min_size(rect.min + vec2(s as f32 * CELL, 1.0), vec2(CELL - 3.0, 18.0));
-                        let base = if (s / 4) % 2 == 0 { Color32::from_rgb(86, 83, 78) } else { Color32::from_rgb(64, 61, 57) };
+                        let base = if (s / 4) % 2 == 0 { CAP } else { RAISED };
                         let on = notes.iter().filter(|n| within(n, s)).map(|n| n.vel).fold(None, |a: Option<f32>, v| Some(a.unwrap_or(0.0).max(v)));
                         p.rect_filled(q, 3.0, on.map_or(base, |v| base.lerp_to_gamma(color, 0.45 + 0.55 * v)));
                         let many = notes.iter().filter(|n| within(n, s)).count();
@@ -263,7 +263,9 @@ impl App {
     /// The menu of ready-made sounds.
     fn preset_menu(&mut self, ui: &mut Ui) -> Option<Preset> {
         let mut chosen = None;
-        ui.menu_button("Presets", |ui| {
+        let now = self.project.channels.get(self.channel).map_or("", |c| &c.sound);
+        let name = if now.is_empty() { "Choose a sound" } else { now }.to_string();
+        ui.menu_button(name, |ui| {
             let own = &mut self.settings.presets;
             if !own.is_empty() {
                 ui.menu_button("My presets", |ui| {
@@ -298,25 +300,9 @@ impl App {
         }
         let mut preview = false;
         let mut preset = None;
-        let mut easy = false;
         ui.horizontal_wrapped(|ui| {
-            let c = &self.project.channels[self.channel];
-            let both = sound::has_easy(&c.instrument);
-            easy = both && !self.settings.advanced;
-            // The easy view has a page of its own for each.
-            if both && self.settings.full_view {
-                for (on, name, tip) in [
-                    (false, "Main", "The few knobs that matter most"),
-                    (true, "All settings", "Every setting of the same sound"),
-                ] {
-                    if ui.selectable_label(self.settings.advanced == on, name).on_hover_text(tip).clicked() {
-                        self.settings.advanced = on;
-                    }
-                }
-            }
-            if !easy {
-                preset = self.preset_menu(ui);
-            }
+            let by = self.sound_steps(ui, |app, ui| preset = app.preset_menu(ui));
+            preset = preset.take().or(by);
             preview = ui.button("Test sound").clicked();
             self.grab_menu(ui);
             let c = &mut self.project.channels[self.channel];
@@ -344,23 +330,21 @@ impl App {
                         });
                         c.sound = self.preset_name.trim().into();
                         self.preset_name.clear();
-                        self.browsing.1.clear();
                     }
                 });
             }
         });
-        if let Some(p) = preset {
-            self.use_sound(&p);
+        if let Some(p) = &preset {
+            self.use_sound(p);
         }
-        if easy {
-            preview |= self.easy(ui);
-            self.test_sound(ui, preview);
-            return;
-        }
+        preview |= preset.is_some();
+        self.about_sound(ui);
+        let large = self.project.channels[self.channel].instrument.is_large();
+        let open = self.editor == Editor::Sampler;
         if self.project.channels[self.channel].instrument.is_sampler() {
             self.channel_row(ui);
             // The large one is open already.
-            if self.editor != Editor::Sampler || !(self.settings.full_view || self.table.big()) {
+            if !open {
                 self.sampler_wave(ui, 64.0);
             }
             self.sampler_settings(ui);
@@ -368,12 +352,22 @@ impl App {
             return;
         }
         self.channel_row(ui);
-        if self.project.channels[self.channel].instrument.is_large() {
+        if large {
             // The large one is open already.
-            if self.editor == Editor::Sampler && (self.settings.full_view || self.table.big()) {
+            if open {
                 ui.label(RichText::new("All of its knobs are on the left.").color(DIM));
             } else {
-                self.large(ui);
+                self.main_knobs(ui);
+                let name = match self.project.channels[self.channel].instrument {
+                    Instrument::Bass(_) => "Open the bass",
+                    Instrument::Drums(_) => "Open the drums",
+                    Instrument::StringsKeys(_) => "Open the instrument",
+                    Instrument::SuperSampler(_) => "Open the Sampler",
+                    _ => "Open the synth",
+                };
+                if ui.button(name).on_hover_text("Every knob it has, at the left").clicked() {
+                    self.editor = Editor::Sampler;
+                }
             }
             self.test_sound(ui, preview);
             return;
@@ -386,7 +380,7 @@ impl App {
             ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
             match &mut c.instrument {
                 Instrument::Plugin(p) => plugin = Some(p.id),
-                Instrument::Bass(_) | Instrument::SuperSynth(_) | Instrument::Drums(_) => {}
+                Instrument::Bass(_) | Instrument::SuperSynth(_) | Instrument::Drums(_) | Instrument::StringsKeys(_) | Instrument::SuperSampler(_) => {}
                 Instrument::Synth(s) => {
                     section(ui, "Oscillators", |ui| {
                         ui.vertical(|ui| {
@@ -545,10 +539,15 @@ impl App {
     pub fn large(&mut self, ui: &mut Ui) {
         // Something wider above it must not make it wider than what can be seen.
         let seen = ui.clip_rect().right() - ui.cursor().left() - 6.0;
-        ui.set_max_width(ui.available_width().min(seen.max(240.0)));
-        self.bass(ui);
-        self.super_synth(ui);
-        self.drums(ui);
+        let mut space = ui.available_rect_before_wrap();
+        space.set_width(space.width().min(seen.max(240.0)));
+        ui.scope_builder(UiBuilder::new().max_rect(space), |ui| {
+            self.bass(ui);
+            self.super_synth(ui);
+            self.drums(ui);
+            self.strings_keys(ui);
+            self.super_sampler(ui);
+        });
     }
     pub fn test_hit(&mut self, ui: &Ui, key: u8, vel: f32) {
         // On and off together would cancel out, so let the note ring for a moment.
@@ -564,7 +563,7 @@ impl App {
     fn channel_row(&mut self, ui: &mut Ui) {
         let c = &mut self.project.channels[self.channel];
         let owner = Owner::Channel(self.channel);
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             let dim = |ui: &mut Ui, t: &str| ui.label(RichText::new(t).color(DIM));
             ui.add(Knob::new(&mut c.pitch, -24.0..=24.0, 0.0, "Pitch").auto(owner, "pitch").size(22.0).fmt(semis));
             dim(ui, "Pitch");

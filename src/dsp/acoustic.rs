@@ -236,6 +236,8 @@ impl Voice {
         r.n = 0;
         let copies = if s.detune > 0.0 { 2 } else { 1 };
         let mean = s.position > 0.0;
+        // What the partials come to before and after a finger takes most of them away.
+        let mut sum = [0f32; 2];
         for up in 0..if s.octave > 0.0 { 2 } else { 1 } {
             for p in &hit.partials {
                 if up == 1 && p.ratio > 12.0 {
@@ -262,6 +264,13 @@ impl Voice {
                 if up == 1 {
                     level *= s.octave;
                 }
+                if self.harmonic > 1.0 {
+                    // A finger rests where the string would swing, and only what is still there goes on.
+                    let off = (q.ratio / self.harmonic - (q.ratio / self.harmonic).round()).abs();
+                    sum[0] += level * level;
+                    level *= if q.ratio < self.harmonic * 0.7 || off > 0.12 { 0.006 } else { 1.0 };
+                    sum[1] += level * level;
+                }
                 let ratio = q.ratio * q.ratio.max(0.1).powf(s.stretch) * if up == 1 { 2.0 } else { 1.0 };
                 for c in 0..copies {
                     let phase = q.phase + if up == 1 || c == 1 { self.rng.next() * 0.6 } else { 0.0 };
@@ -271,6 +280,11 @@ impl Voice {
                     r.add(&q, ratio * off.exp2(), k, phase, lean, s.width);
                 }
             }
+        }
+        if sum[1] > 0.0 {
+            // The hand makes up for some of it.
+            let k = (0.4 * sum[0] / sum[1]).sqrt().clamp(1.0, 5.0);
+            r.hit.iter_mut().chain(&mut r.now).flatten().for_each(|v| *v *= k);
         }
         // The rest are silent.
         let n = r.n;

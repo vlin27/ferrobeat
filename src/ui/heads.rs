@@ -86,7 +86,7 @@ pub fn look_fields(
                 let (r, resp) = ui.allocate_exact_size(vec2(wide / 7.0, 28.0), Sense::click());
                 let on = *n == now.icon;
                 if on || resp.hovered() {
-                    ui.painter().rect_filled(r, 2.0, if on { ACCENT } else { HOVER });
+                    ui.painter().rect_filled(r, 4.0, if on { ACCENT } else { HOVER });
                 }
                 icon(ui.painter(), r, d, 24.0, 17.0, if on { INK } else { TEXT });
                 resp.widget_info(|| WidgetInfo::selected(Role::Button, true, on, *n));
@@ -128,12 +128,11 @@ fn fader(ui: &mut Ui, id: Id, r: Rect, v: &mut f32, levels: [f32; 2], name: &str
         resp.mark_changed();
     }
     let p = ui.painter();
-    p.rect_filled(Rect::from_center_size(slot.center(), vec2(slot.width(), 2.0)), 0.0, EDGE);
+    p.rect_filled(Rect::from_center_size(slot.center(), vec2(slot.width(), 3.0)), 1.5, EDGE);
     let zero = slot.left() + 3.5 + room * 0.8;
     p.vline(zero, slot.center().y - 4.0..=slot.center().y + 4.0, Stroke::new(1.0, LINE_BAR));
-    let cap = Rect::from_center_size(pos2(slot.left() + 3.5 + room * *v / 1.25, slot.center().y), vec2(7.0, 14.0));
-    p.rect_filled(cap, 1.0, if resp.hovered() || resp.dragged() { TEXT } else { Color32::from_rgb(190, 186, 179) });
-    p.vline(cap.center().x, cap.y_range(), Stroke::new(1.0, EDGE));
+    let cap = Rect::from_center_size(pos2(slot.left() + 3.5 + room * *v / 1.25, slot.center().y), vec2(8.0, 14.0));
+    p.rect_filled(cap, 3.0, if resp.hovered() || resp.dragged() { Color32::WHITE } else { TEXT });
     for (s, l) in levels.into_iter().enumerate() {
         let y = slot.bottom() + 2.0 + s as f32 * 3.0;
         level(p, Rect::from_min_size(pos2(slot.left(), y), vec2(slot.width(), 2.0)), l);
@@ -218,10 +217,11 @@ impl App {
         let used: Vec<_> = notes.iter().filter(|n| !n.is_empty()).collect();
         let steps = !used.is_empty() && used.iter().all(|n| is_steps(n));
         let drum = used.is_empty()
-            && matches!(self.project.channels.get(self.channel), Some(c) if matches!(c.instrument, Instrument::Drum(_) | Instrument::Drums(_)));
-        let sampler =
-            used.is_empty() && self.project.channels.get(self.channel).is_some_and(|c| c.instrument.is_sampler());
-        self.editor = if sampler {
+            && matches!(self.project.channels.get(self.channel), Some(c) if matches!(c.instrument, Instrument::Drum(_)));
+        // These have a screen of their own, which a new one opens.
+        let own = |c: &Channel| c.instrument.is_sampler() || c.instrument.is_large();
+        let own = used.is_empty() && self.project.channels.get(self.channel).is_some_and(own);
+        self.editor = if own {
             Editor::Sampler
         } else if steps || drum {
             Editor::Steps
@@ -241,6 +241,23 @@ impl App {
         }
     }
 
+    /// A track with a channel for each drum of a kit.
+    pub fn new_kit(&mut self, k: crate::presets::Kit) {
+        let first = self.project.channels.len();
+        self.new_track(k.name, Instrument::Drum(Drum::new(DrumKind::ALL[0])));
+        if self.project.channels.len() > first {
+            // The kit brings its own channels, so the first one only held the place.
+            self.project.remove_channel(first);
+            let name = k.name.to_string();
+            self.channel = self.project.add_kit(k).start;
+            let lane = self.playlist.track;
+            let l = self.project.lane_mut(lane);
+            (l.name, l.channel, l.icon) = (name, Some(self.channel), "drum".into());
+            self.editor = Editor::Steps;
+            self.all_steps = true;
+        }
+    }
+
     /// The menu that adds a track.
     pub fn track_menu(&mut self, ui: &mut Ui, title: &str) {
         ui.menu_button(title, |ui| {
@@ -252,19 +269,7 @@ impl App {
             ui.menu_button("Drum kit", |ui| {
                 for k in crate::presets::kits() {
                     if ui.button(k.name).on_hover_text(k.about).clicked() {
-                        let first = self.project.channels.len();
-                        self.new_track(k.name, Instrument::Drum(Drum::new(DrumKind::ALL[0])));
-                        if self.project.channels.len() > first {
-                            // The kit brings its own channels, so the first one only held the place.
-                            self.project.remove_channel(first);
-                            let name = k.name.to_string();
-                            self.channel = self.project.add_kit(k).start;
-                            let lane = self.playlist.track;
-                            let l = self.project.lane_mut(lane);
-                            (l.name, l.channel, l.icon) = (name, Some(self.channel), "drum".into());
-                            self.editor = Editor::Steps;
-                            self.all_steps = true;
-                        }
+                        self.new_kit(k);
                     }
                 }
             });
@@ -273,6 +278,7 @@ impl App {
                     ("Synth", Instrument::SuperSynth(Box::default())),
                     ("Simple synth", Instrument::Synth(Synth::default())),
                     ("Bass", Instrument::Bass(Box::default())),
+                    ("Strings, guitar and keys", Instrument::StringsKeys(Box::default())),
                     ("Drums", Instrument::Drums(Box::default())),
                     ("FM synth", Instrument::Fm(Fm::default())),
                     ("Plucked string", Instrument::Pluck(Pluck::default())),
@@ -287,7 +293,8 @@ impl App {
             });
             ui.menu_button("Sampler", |ui| {
                 if ui.button("Empty sampler").on_hover_text("To record or load a sound into").clicked() {
-                    self.new_track("Sampler", Instrument::Sampler(Sampler::default()));
+                    self.new_track("Sampler", Instrument::SuperSampler(Box::default()));
+                    self.editor = Editor::Sampler;
                 }
                 self.grab_song_menu(ui);
             });
@@ -364,6 +371,15 @@ impl App {
                 }
                 ui.label(RichText::new("Right-click any knob for the rest").color(DIM));
             });
+            self.over_menu(ui);
+            if ui.button("Fit").on_hover_text("Show the whole song at once").clicked()
+                && let Some(area) = self.playlist.area
+            {
+                let mix = if self.show_mixer && area.width() > HEAD + MIX + 200.0 { MIX } else { 0.0 };
+                let v = &mut self.playlist.view;
+                v.zx = ((area.width() - HEAD - mix - 16.0) / self.project.song_len() as f32).clamp(0.01, 2.0);
+                (v.x, v.y) = (0.0, 0.0);
+            }
             let hidden: Vec<usize> = (0..LANES).filter(|l| self.project.lane_hidden(*l)).collect();
             if !hidden.is_empty() {
                 ui.menu_button(format!("{} hidden", hidden.len()), |ui| {
@@ -384,6 +400,10 @@ impl App {
                     if ui.selectable_label(*on, name).on_hover_text(tip).clicked() {
                         *on = !*on;
                     }
+                }
+                // In a small window it would cover the buttons at the left.
+                if ui.available_width() < 170.0 {
+                    return;
                 }
                 ui.add_space(6.0);
                 ui.spacing_mut().item_spacing.x = 0.0;
@@ -412,7 +432,7 @@ impl App {
     pub fn section_band(&mut self, ui: &mut Ui, r: Rect, vx: f32, zx: f32) {
         let all = self.project.all_sections();
         let p = ui.painter_at(r);
-        p.rect_filled(r, 0.0, PANEL);
+        p.rect_filled(r, 0.0, BAR_FILL);
         let x_of = |t: u32| r.left() + (t as f32 - vx) * zx;
         let now = self.shared.pos() as u32;
         let mut change = None;
@@ -429,9 +449,8 @@ impl App {
             let color = s.color.map(col);
             let seen = b.intersect(r);
             if seen.width() > 1.0 {
-                let fill = if here { ACCENT } else { color.map_or(PANEL, |c| PANEL.lerp_to_gamma(c, 0.45)) };
-                p.rect_filled(b, 0.0, fill);
-                p.vline(b.right() - 0.5, r.y_range(), Stroke::new(1.0, EDGE));
+                let fill = if here { ACCENT } else { color.map_or(RAISED, |c| PANEL.lerp_to_gamma(c, 0.45)) };
+                p.rect_filled(Rect::from_min_max(b.min + vec2(0.0, 1.0), b.max - vec2(2.0, 1.0)), 4.0, fill);
                 let ink = if here { INK } else { TEXT };
                 let q = p.with_clip_rect(seen.shrink2(vec2(3.0, 0.0)));
                 let mut x = b.left() + 6.0;
@@ -476,7 +495,7 @@ impl App {
                     }
                 }
                 if matches!(drag, Some(SectionDrag::Move { to, at }) if to == i && at != i) {
-                    p.rect_stroke(b, 0.0, Stroke::new(2.0, TEXT), StrokeKind::Inside);
+                    p.rect_stroke(b, 4.0, Stroke::new(2.0, TEXT), StrokeKind::Inside);
                 }
                 Popup::context_menu(&resp).close_behavior(PopupCloseBehavior::CloseOnClickOutside).width(264.0).show(
                     |ui| {
@@ -498,6 +517,10 @@ impl App {
                         });
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = 4.0;
+                            if ui.button("Play from here").clicked() {
+                                self.play_section(i);
+                                ui.close();
+                            }
                             if ui.button("Copy").clicked() {
                                 change = Some(Change::Copy { at: i, to: i + 1 });
                                 ui.close();
@@ -507,6 +530,7 @@ impl App {
                                 ui.close();
                             }
                         });
+                        self.part_menu(ui, i);
                         if new != *s {
                             let mut all = all.clone();
                             all[i] = new;
@@ -542,7 +566,7 @@ impl App {
                 let on = self.insert == i && self.playlist.track == LANES;
                 p.rect_filled(r, 0.0, if on { HOVER } else { PANEL });
                 p.hline(r.x_range(), r.bottom() - 0.5, Stroke::new(1.0, EDGE));
-                let at = pos2(r.left() + 32.0, r.center().y);
+                let at = pos2(r.left() + 38.0, r.center().y);
                 p.text(at, Align2::LEFT_CENTER, &self.project.inserts[i].name, bold(12.5), TEXT);
                 if ui.interact(seen, r_id(ui, "bus", i), Sense::click()).clicked() {
                     (self.insert, self.playlist.track) = (i, LANES);
@@ -557,17 +581,17 @@ impl App {
             p.rect_filled(r, 0.0, if on { HOVER } else { PANEL });
             p.hline(r.x_range(), r.bottom() - 0.5, Stroke::new(1.0, EDGE));
             let body = ui.interact(seen, r_id(ui, "track", l), Sense::click_and_drag());
-            let face = Rect::from_min_size(r.min, vec2(24.0, r.height() - 1.0));
+            let face = Rect::from_min_size(r.min, vec2(30.0, r.height() - 1.0)).shrink(2.0);
             let color = col(look.color);
             if !used {
-                let at = pos2(r.left() + 32.0, r.center().y);
+                let at = pos2(r.left() + 38.0, r.center().y);
                 p.text(at, Align2::LEFT_CENTER, "Empty track", FontId::proportional(12.0), LINE_BAR);
                 continue;
             }
             if curves {
                 icon(&p, face, icons::CURVE_LANE, 16.0, 16.0, color);
             } else {
-                p.rect_filled(face, 0.0, color);
+                p.rect_filled(face, 4.0, color);
                 let d = ICONS.iter().find(|i| i.0 == look.icon).map_or("", |i| i.1);
                 if !d.is_empty() {
                     icon(&p, face, d, 24.0, 17.0, ink(color));
@@ -575,12 +599,12 @@ impl App {
             }
             let wide = if curves { 8.0 } else { 72.0 };
             let q = p
-                .with_clip_rect(Rect::from_min_max(pos2(r.left() + 32.0, r.top()), pos2(r.right() - wide, r.bottom())));
+                .with_clip_rect(Rect::from_min_max(pos2(r.left() + 38.0, r.top()), pos2(r.right() - wide, r.bottom())));
             let mute = self.project.lane_mute(l);
             let (font, c) =
                 if curves { (FontId::proportional(12.0), DIM) } else { (bold(13.0), if mute { DIM } else { TEXT }) };
             let middle = r.top() + row.middle();
-            q.text(pos2(r.left() + 32.0, middle), Align2::LEFT_CENTER, &look.name, font, c);
+            q.text(pos2(r.left() + 38.0, middle), Align2::LEFT_CENTER, &look.name, font, c);
             if body.clicked() {
                 self.pick_track(l);
             }
@@ -708,7 +732,7 @@ impl App {
             Kind::Lane(_) if channels.is_empty() => 2,
             _ => 3,
         };
-        p.rect_filled(Rect::from_min_size(at.min, vec2(all as f32 * 21.0 - 1.0, 18.0)), 2.0, EDGE);
+        p.rect_filled(Rect::from_min_size(at.min, vec2(all as f32 * 21.0 - 1.0, 18.0)), 4.0, EDGE);
         for (i, (t, tip)) in [("M", "Mute"), ("S", "Solo: hear only this"), ("R", "Record notes into this track")]
             .into_iter()
             .enumerate()
@@ -728,9 +752,9 @@ impl App {
                 (true, 2) => RED,
                 (true, _) => ACCENT,
                 _ if resp.hovered() => HOVER,
-                _ => PANEL,
+                _ => RAISED,
             };
-            p.rect_filled(at, 0.0, fill);
+            p.rect_filled(at.shrink(1.0), 3.0, fill);
             p.text(at.center(), Align2::CENTER_CENTER, t, FontId::proportional(11.5), if on { INK } else { TEXT });
             resp.widget_info(|| WidgetInfo::selected(Role::Button, true, on, tip));
             if resp.clicked() {
@@ -788,6 +812,9 @@ impl App {
             let mut child = ui.new_child(UiBuilder::new().id_salt(("mix", n)).max_rect(r));
             child.set_clip_rect(area.intersect(ui.clip_rect()));
             let ui = &mut child;
+            if let Kind::Lane(l) = row.kind {
+                tint(ui, col(self.project.lane_look(l).color));
+            }
             // One fader moves everything the track plays through and keeps the balance between.
             let mut v = inserts.iter().map(|i| self.project.inserts[*i].volume).fold(0.0, f32::max);
             let old = v;
@@ -842,7 +869,7 @@ impl App {
                 } else if chosen {
                     TEXT
                 } else {
-                    Color32::from_rgb(206, 201, 193)
+                    Color32::from_rgb(226, 220, 214)
                 };
                 let left = count - i;
                 let mut text = p.layout_no_wrap(name, FontId::proportional(12.0), color);
@@ -853,7 +880,7 @@ impl App {
                 let b = Rect::from_min_size(pos2(x, mid - 9.0), vec2(text.size().x + 12.0, 18.0));
                 let resp = ui.interact(b.intersect(area), r_id(ui, "fx", n * 64 + i), Sense::click());
                 if resp.hovered() || chosen {
-                    p.rect_filled(b, 2.0, if chosen { RAISED } else { HOVER });
+                    p.rect_filled(b, 4.0, if chosen { CAP } else { HOVER });
                 }
                 p.galley(pos2(x + 6.0, mid - text.size().y / 2.0), text, color);
                 if resp.on_hover_text("Click to change its settings below").clicked() {

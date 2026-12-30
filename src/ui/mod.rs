@@ -1,14 +1,16 @@
 mod ai;
 mod bass;
 mod shared;
+mod strings_keys;
+mod super_sampler;
 mod super_synth;
 mod browser;
 mod curve;
 mod drums;
-mod easy;
 mod distortion;
 mod echoroom;
 mod eqfilter;
+mod loudness;
 mod heads;
 mod icons;
 mod large;
@@ -22,13 +24,16 @@ mod plugins;
 mod rack;
 mod sampler;
 mod shape;
+mod song;
 mod sound;
 mod stereo;
+mod voice;
 mod widgets;
 
 use crate::audio::{self, Audio};
 use crate::auto::{self, Owner, Target};
 use crate::dsp::Sample;
+use crate::dsp::super_sampler::Rec;
 use crate::engine::{self, Cmd, Shared, Song};
 use crate::files;
 use crate::mcp;
@@ -75,6 +80,8 @@ enum Job {
     MidiIn(PathBuf),
     MidiOut(PathBuf),
     Relink(usize, PathBuf),
+    /// Recordings for a Sampler, how to spread them, and whether those that are there go.
+    Recordings(usize, Vec<PathBuf>, Option<crate::recordings::Spread>, bool),
     /// A recording or picture for a set of overtones: channel, layer and which set.
     Frames(usize, usize, usize, PathBuf, bool),
     /// Sound files for a pad of a Drums channel.
@@ -102,6 +109,8 @@ pub struct App {
     /// What the engine last received.
     sent: Option<(Project, usize)>,
     samples: HashMap<String, Result<Arc<Sample>, String>>,
+    /// The same made ready for the large Sampler. None is a file that could not be read.
+    recs: HashMap<String, Option<Arc<Rec>>>,
     /// The pad of a Drums channel that is picked, whether it waits for its key, and which one the pointer is on.
     pad: usize,
     learn: bool,
@@ -157,7 +166,10 @@ pub struct App {
     browser: browser::State,
     sampler: sampler::State,
     curve: curve::State,
-    table: easy::State,
+    /// Which setting `By section` changes.
+    over: usize,
+    /// A copied part: its track and where in the song it was.
+    part: Option<(usize, std::ops::Range<u32>)>,
     plug: plugins::State,
     /// The effect plugin whose settings list is showing.
     fx_panel: Option<u64>,
@@ -165,8 +177,6 @@ pub struct App {
     recovered: Option<Project>,
     rack_paint: Option<bool>,
     preset_name: String,
-    /// The channel whose sounds Easy mode lists, and the family it shows.
-    browsing: (usize, String),
     /// The effect whose settings show in the mixer.
     slot: u32,
     held: HashMap<Key, (usize, u8)>,
@@ -199,6 +209,7 @@ impl App {
             path: None,
             sent: None,
             samples: HashMap::new(),
+            recs: HashMap::new(),
             pad: 0,
             learn: false,
             over_pad: None,
@@ -240,13 +251,13 @@ impl App {
             browser: browser::State::new(),
             sampler: Default::default(),
             curve: Default::default(),
-            table: Default::default(),
+            over: 0,
+            part: None,
             plug: Default::default(),
             fx_panel: None,
             recovered: plugins::recovery_file().and_then(|p| files::load(&p).ok()),
             rack_paint: None,
             preset_name: String::new(),
-            browsing: (0, String::new()),
             slot: 0,
             held: HashMap::new(),
             rec_held: HashMap::new(),
@@ -355,6 +366,35 @@ impl App {
         }
         last
     }
+    /// The recordings that all Samplers play, made ready to be read at any speed. Those not known yet are loaded side by side.
+    fn recordings(&mut self) -> Vec<Vec<Option<Arc<Rec>>>> {
+        let paths = |c: &Channel| match &c.instrument {
+            Instrument::SuperSampler(s) => s.recs.iter().map(|r| r.set.path.clone()).collect(),
+            _ => vec![],
+        };
+        let all: Vec<Vec<String>> = self.project.channels.iter().map(paths).collect();
+        let used: std::collections::HashSet<&String> = all.iter().flatten().filter(|p| !p.is_empty()).collect();
+        self.recs.retain(|p, _| used.contains(p));
+        let new: Vec<&String> = used.into_iter().filter(|p| !self.recs.contains_key(*p)).collect();
+        let many = std::thread::available_parallelism().map_or(2, |n| n.get());
+        let made: Vec<_> = std::thread::scope(|t| {
+            let samples = &self.samples;
+            let one = move |p: &String| {
+                // The file may have been read already, or have failed.
+                let s = samples.get(p).cloned().unwrap_or_else(|| files::load_audio(Path::new(p)).map(Arc::new));
+                (p.clone(), s.map(|s| Arc::new(Rec::new(s))))
+            };
+            let runs: Vec<_> = new.chunks(new.len().div_ceil(many).max(1)).map(|l| t.spawn(move || l.iter().map(|p| one(p)).collect::<Vec<_>>())).collect();
+            runs.into_iter().flat_map(|r| r.join().unwrap_or_default()).collect()
+        });
+        for (p, r) in made {
+            if let Err(e) = &r {
+                self.fail(e.clone());
+            }
+            self.recs.insert(p, r.ok());
+        }
+        all.iter().map(|v| v.iter().map(|p| self.recs.get(p).cloned().flatten()).collect()).collect()
+    }
     /// Gets the song ready to play. `whole` waits for anything that still has to be worked out.
     fn compile(&mut self, whole: bool) -> Song {
         let sampler = |c: &Channel| match &c.instrument {
@@ -388,7 +428,8 @@ impl App {
             self.project.channels.iter().map(|c| c.instrument.pad_files().map(String::from).collect()).collect();
         let layers = files.iter().map(|l| l.iter().map(|f| self.sound(f)).collect()).collect();
         self.stretched.retain(|k, _| used.contains(k));
-        Song::compile(&self.project, list, self.pattern).with_layers(layers).with_plugins(&self.nodes()).with_audio(audio)
+        let recs = self.recordings();
+        Song::compile(&self.project, list, self.pattern).with_layers(layers).with_recs(recs).with_plugins(&self.nodes()).with_audio(audio)
     }
 
     fn sync_engine(&mut self) {
@@ -583,6 +624,12 @@ impl App {
             }
             if c.tool == "match_tone" {
                 if let Err(e) = self.ai_match_tone(&c) {
+                    let _ = c.reply.send(Err(e));
+                }
+                continue;
+            }
+            if c.tool == "write_down_melody" {
+                if let Err(e) = self.ai_melody(&c) {
                     let _ = c.reply.send(Err(e));
                 }
                 continue;
@@ -795,9 +842,10 @@ impl App {
         self.undo.clear();
         self.redo.clear();
         self.samples.clear();
+        self.recs.clear();
         self.piano = Default::default();
         self.playlist = Default::default();
-        self.table = Default::default();
+        (self.over, self.part) = (0, None);
         (self.pattern, self.channel, self.insert) = (0, 0, 0);
         self.pick_track((0..LANES).find(|l| self.project.lane_used(*l)).unwrap_or(0));
         self.send(Cmd::Seek(0.0));
@@ -907,7 +955,18 @@ impl App {
             Err(e) => self.fail(e),
         }
     }
-    fn add_samples(&mut self, paths: Vec<PathBuf>) {
+    fn add_samples(&mut self, mut paths: Vec<PathBuf>) {
+        // Sets of recordings need the large Sampler.
+        let sets: Vec<PathBuf> = paths.extract_if(.., |p| crate::banks::is_font(p) || crate::banks::is_sfz(p)).collect();
+        for p in sets {
+            let name = p.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+            let before = self.project.channels.len();
+            self.new_track(&name, Instrument::SuperSampler(Box::default()));
+            if self.project.channels.len() > before {
+                self.editor = Editor::Sampler;
+                self.take_recordings(self.channel, vec![p], None, false);
+            }
+        }
         for p in paths {
             if self.project.channels.len() >= MAX_CHANNELS {
                 self.fail(format!("The limit is {MAX_CHANNELS} channels."));
@@ -951,6 +1010,7 @@ impl App {
                 Job::Toned(t, curve) => self.toned(*t, curve),
                 Job::Grabbed(g, made, reply) => self.grabbed(g, made, reply),
                 Job::Frames(ch, layer, over, p, picture) => self.take_frames(ch, layer, over, &p, picture),
+                Job::Recordings(ch, v, how, replace) => self.take_recordings(ch, v, how, replace),
                 Job::PadSamples(ch, pad, v) => self.pad_samples(ch, pad, v),
                 Job::Relink(ch, p) => match files::load_audio(&p) {
                     Ok(s) => {
@@ -1158,94 +1218,120 @@ impl App {
         });
     }
 
-    /// The switch between the two views.
-    fn view_switch(&mut self, ui: &mut Ui) {
-        ui.spacing_mut().item_spacing.x = 0.0;
-        // From right to left.
-        for (full, name, tip) in [
-            (true, "Advanced", "The timeline with every control on the screen"),
-            (false, "Easy", "Sections and instruments in a table. It can do everything too"),
-        ] {
-            let on = self.settings.full_view == full;
-            let t = RichText::new(name).color(if on { INK } else { TEXT });
-            let b = Button::new(t).fill(if on { ACCENT } else { RAISED }).min_size(vec2(64.0, 24.0));
-            if ui.add(b).on_hover_text(tip).clicked() {
-                self.settings.full_view = full;
+    /// The song's name, playing, tempo and the master level.
+    fn toolbar(&mut self, ui: &mut Ui) {
+        let full = ui.max_rect();
+        ui.horizontal_centered(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            ui.add_space(8.0);
+            let name =
+                self.path.as_ref().and_then(|p| p.file_stem()).map_or("New song".into(), |s| s.to_string_lossy());
+            let name: String = name.chars().take(24).collect();
+            ui.label(RichText::new(name).font(bold(13.5)));
+            ui.add_space(4.0);
+            ui.scope(|ui| {
+                ui.visuals_mut().widgets.inactive.weak_bg_fill = Color32::TRANSPARENT;
+                self.menus(ui);
+            });
+            let size = vec2(26.0, 24.0);
+            let (back, again) = (!self.undo.is_empty(), !self.redo.is_empty());
+            if ui.add_enabled_ui(back, |ui| icons::button(ui, icons::UNDO, false, size, "Undo (Ctrl+Z)")).inner.clicked() {
+                self.undo(true);
             }
-        }
-        ui.add_space(8.0);
-        ui.spacing_mut().item_spacing.x = 6.0;
+            if ui.add_enabled_ui(again, |ui| icons::button(ui, icons::REDO, false, size, "Redo (Ctrl+Y)")).inner.clicked() {
+                self.undo(false);
+            }
+            // In the middle of the window, or as near as there is room for.
+            let id = Id::unique("transport width");
+            let wide = ui.data(|d| d.get_temp::<f32>(id)).unwrap_or(560.0);
+            let left = ui.cursor().left();
+            ui.add_space((full.center().x - wide / 2.0 - left).max(4.0));
+            let from = ui.cursor().left();
+            ui.spacing_mut().item_spacing.x = 8.0;
+            self.transport(ui);
+            let wide = ui.cursor().left() - from;
+            ui.data_mut(|d| d.insert_temp(id, wide));
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| self.gauges(ui));
+        });
     }
 
-    fn toolbar(&mut self, ui: &mut Ui) {
-        ui.horizontal(|ui| {
-            ui.set_height(26.0);
-            self.menus(ui);
-            let b = icons::button(ui, icons::BACK, false, vec2(28.0, 24.0), "Back to the start");
-            if b.clicked() {
+    fn transport(&mut self, ui: &mut Ui) {
+        let key = |ui: &mut Ui, wide: f32, fill: Color32, name: &str| {
+            let (r, resp) = ui.allocate_exact_size(vec2(wide, 26.0), Sense::click());
+            let fill = if resp.hovered() && fill == RAISED { HOVER } else { fill };
+            ui.painter().rect_filled(r, 5.0, fill);
+            resp.widget_info(|| WidgetInfo::labeled(Role::Button, true, name));
+            (r.center(), resp)
+        };
+        set(ui, |ui| {
+            let (c, resp) = key(ui, 32.0, RAISED, "Back to the start");
+            icons::icon(ui.painter(), Rect::from_center_size(c, Vec2::splat(16.0)), icons::BACK, 16.0, 16.0, TEXT);
+            if resp.on_hover_text("Back to the start").clicked() {
                 self.send(Cmd::Seek(0.0));
             }
-            let (r, resp) = ui.allocate_exact_size(vec2(34.0, 24.0), Sense::click());
-            let p = ui.painter();
-            let fill = if self.playing {
-                ACCENT
-            } else if resp.hovered() {
-                HOVER
-            } else {
-                RAISED
-            };
-            p.rect(r, 2.0, fill, Stroke::new(1.0, EDGE), StrokeKind::Inside);
-            let c = r.center();
+            let (c, resp) = key(ui, 40.0, if self.playing { ACCENT } else { RAISED }, "Play");
             if self.playing {
-                p.rect_filled(Rect::from_center_size(c, vec2(9.0, 9.0)), 0.0, INK);
+                ui.painter().rect_filled(Rect::from_center_size(c, vec2(10.0, 10.0)), 1.0, INK);
             } else {
-                let tri = vec![c + vec2(-4.0, -5.5), c + vec2(6.0, 0.0), c + vec2(-4.0, 5.5)];
-                p.add(Shape::convex_polygon(tri, TEXT, Stroke::NONE));
+                let tri = vec![c + vec2(-4.0, -6.0), c + vec2(6.5, 0.0), c + vec2(-4.0, 6.0)];
+                ui.painter().add(Shape::convex_polygon(tri, TEXT, Stroke::NONE));
             }
             if resp.on_hover_text("Play or stop (Space)").clicked() {
                 self.set_playing(!self.playing);
             }
-            let (r, resp) = ui.allocate_exact_size(vec2(30.0, 24.0), Sense::click());
-            let fill = if self.recording {
-                RED
-            } else if resp.hovered() {
-                HOVER
-            } else {
-                RAISED
-            };
-            ui.painter().rect(r, 2.0, fill, Stroke::new(1.0, EDGE), StrokeKind::Inside);
-            ui.painter().circle_filled(r.center(), 5.0, if self.recording { INK } else { RED });
+            let (c, resp) = key(ui, 32.0, if self.recording { RED } else { RAISED }, "Record");
+            ui.painter().circle_filled(c, 5.0, if self.recording { INK } else { RED });
             if resp.on_hover_text("Record notes you play into the pattern shown below").clicked() {
                 self.arm(!self.recording);
             }
-            if self.recording && self.song_mode {
-                self.recording = false;
-                self.send(Cmd::Record(false));
+        });
+        if self.recording && self.song_mode {
+            self.recording = false;
+            self.send(Cmd::Record(false));
+        }
+        let mut song = self.song_mode;
+        set(ui, |ui| {
+            for (on, name, tip) in
+                [(false, "Pattern", "Loop only the pattern shown below"), (true, "Song", "Play the whole timeline")]
+            {
+                let lit = song == on;
+                let t = RichText::new(name).color(if lit { INK } else { TEXT });
+                let b = Button::new(t).fill(if lit { ACCENT } else { RAISED }).min_size(vec2(0.0, 26.0)).corner_radius(5.0);
+                if ui.add(b).on_hover_text(tip).clicked() {
+                    song = on;
+                }
             }
-            ui.add_space(4.0);
-            let mut song = self.song_mode;
-            let tip = "Loop only the pattern shown below";
-            if ui.selectable_label(!song, "Pattern").on_hover_text(tip).clicked() {
-                song = false;
-            }
-            if ui.selectable_label(song, "Song").on_hover_text("Play the whole timeline").clicked() {
-                song = true;
-            }
-            self.set_song_mode(song);
-            ui.separator();
+        });
+        self.set_song_mode(song);
 
-            let pos = self.shared.pos();
+        let well = |ui: &mut Ui, add: &mut dyn FnMut(&mut Ui)| {
+            Frame::new().fill(EDGE).corner_radius(6.0).inner_margin(Margin::symmetric(8, 2)).show(ui, |ui| {
+                ui.set_height(24.0);
+                ui.spacing_mut().item_spacing.x = 8.0;
+                add(ui);
+            });
+        };
+        let pos = self.shared.pos();
+        let tempo = auto::Tempo::new(&self.project);
+        well(ui, &mut |ui| {
             let bar = (pos / BAR as f64) as u32 + 1;
             let step = (pos % BAR as f64 / STEP as f64) as u32 + 1;
-            ui.label(RichText::new(format!("{bar:>3}:{step:02}")).monospace().size(17.0).color(TEXT))
-                .on_hover_text("Bar and step");
-            let tempo = auto::Tempo::new(&self.project);
+            let field = |ui: &mut Ui, wide: f32, text: String, size: f32, c: Color32, tip: &str| {
+                let (r, resp) = ui.allocate_exact_size(vec2(wide, 24.0), Sense::hover());
+                ui.painter().text(r.center(), Align2::CENTER_CENTER, text, FontId::proportional(size), c);
+                resp.on_hover_text(tip);
+            };
+            field(ui, 58.0, format!("{bar}:{step:02}"), 18.0, TEXT, "Bar and step");
             let secs = tempo.secs(pos);
             let time = format!("{}:{:04.1}", (secs / 60.0) as u32, secs % 60.0);
-            ui.label(RichText::new(time).monospace().size(13.0).color(DIM)).on_hover_text("Minutes and seconds");
-            ui.separator();
-            let moving = self.project.curves.iter().any(|c| c.target == Target::Tempo);
-            if moving && self.playing && self.song_mode {
+            field(ui, 48.0, time, 13.0, DIM, "Minutes and seconds");
+        });
+        let moving = self.project.curves.iter().any(|c| c.target == Target::Tempo);
+        let held = moving && self.playing && self.song_mode;
+        well(ui, &mut |ui| {
+            ui.visuals_mut().widgets.inactive.weak_bg_fill = Color32::TRANSPARENT;
+            ui.spacing_mut().item_spacing.x = 0.0;
+            if held {
                 ui.add(Button::new(format!("{:.1} BPM", tempo.bpm(pos)))).on_hover_text("A curve controls the tempo");
             } else {
                 let v = DragValue::new(&mut self.project.bpm);
@@ -1259,20 +1345,26 @@ impl App {
             if ui.add(v).on_hover_text("Plays every second step late, for a looser feel").changed() {
                 self.project.swing = swing / 100.0;
             }
-            ui.separator();
-
-            if toggle(ui, &mut self.metronome, "Click", ACCENT, "A tick on every beat to play along to").clicked() {
+        });
+        set(ui, |ui| {
+            let key = |ui: &mut Ui, on: bool, d: &'static str, color: Color32, name: &str, tip: &str| {
+                let (c, resp) = key(ui, 32.0, if on { color } else { RAISED }, name);
+                let ink = if on { INK } else { TEXT };
+                icons::icon(ui.painter(), Rect::from_center_size(c, Vec2::splat(16.0)), d, 16.0, 16.0, ink);
+                resp.on_hover_text(tip).clicked()
+            };
+            let tip = "A tick on every beat to play along to";
+            if key(ui, self.metronome, icons::TICK, ACCENT, "Metronome", tip) {
+                self.metronome = !self.metronome;
                 self.send(Cmd::Metronome(self.metronome));
             }
-            let mut mic = self.take.is_some();
-            if toggle(ui, &mut mic, "Mic", RED, "Record a microphone or instrument onto the timeline").clicked() {
-                if mic { self.begin_take() } else { self.set_playing(false) }
+            let tip = "Record a microphone or instrument onto the timeline";
+            if key(ui, self.take.is_some(), icons::MIC, RED, "Record a microphone", tip) {
+                if self.take.is_none() { self.begin_take() } else { self.set_playing(false) }
             }
-            let mut on = self.monitor.is_some();
             let tip = "Hear the microphone through the chosen track's effects. Use headphones, or it will howl.";
-            if toggle(ui, &mut on, "Listen", ACCENT, tip).clicked() {
-                self.monitor = None;
-                if on {
+            if key(ui, self.monitor.is_some(), icons::EAR, ACCENT, "Hear the microphone", tip) {
+                if self.monitor.take().is_none() {
                     self.start_monitor();
                     let to = self.project.inserts[self.insert].name.clone();
                     if self.monitor.is_some() {
@@ -1280,41 +1372,45 @@ impl App {
                     }
                 }
             }
-
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                self.view_switch(ui);
-                // In a small window these would cover the buttons.
-                if ui.available_width() > 90.0 {
-                    let (r, resp) = ui.allocate_exact_size(vec2(84.0, 14.0), Sense::hover());
-                    for s in 0..2 {
-                        let at = pos2(r.left(), r.top() + 2.0 + s as f32 * 6.0);
-                        level(ui.painter(), Rect::from_min_size(at, vec2(84.0, 4.0)), self.levels[0][s]);
-                    }
-                    resp.on_hover_text("How loud the song is, left and right");
-                }
-                let load = f32::from_bits(self.shared.load.load(Relaxed));
-                if ui.available_width() > 75.0 {
-                    ui.label(RichText::new(format!("CPU {:.0}%", load * 100.0)).color(DIM))
-                        .on_hover_text(format!("{} voices sounding", self.shared.voices.load(Relaxed)));
-                }
-                if ui.available_width() > 75.0
-                    && ui
-                        .selectable_label(self.browser.open, "Browse")
-                        .on_hover_text("Sounds, files and plugins (F6)")
-                        .clicked()
-                {
-                    self.browser.open = !self.browser.open;
-                }
-                if self.ai.is_some()
-                    && ui
-                        .button("AI on")
-                        .on_hover_text("An AI assistant can edit this song. Click for settings")
-                        .clicked()
-                {
-                    self.show_ai = true;
-                }
-            });
         });
+    }
+
+    /// From right to left: the level of the song, how busy the computer is, and what can be opened.
+    fn gauges(&mut self, ui: &mut Ui) {
+        ui.add_space(6.0);
+        // In a small window these would cover the buttons.
+        if ui.available_width() > 130.0 {
+            let (r, resp) = ui.allocate_exact_size(vec2(120.0, 26.0), Sense::hover());
+            let p = ui.painter();
+            for s in 0..2 {
+                let at = pos2(r.left(), r.top() + 2.0 + s as f32 * 5.0);
+                level(p, Rect::from_min_size(at, vec2(120.0, 4.0)), self.levels[0][s]);
+            }
+            for db in [48, 24, 12, 6, 0] {
+                let x = r.left() + (54.0 - db as f32) / 54.0 * r.width();
+                let a = if db == 0 { Align2::RIGHT_CENTER } else { Align2::CENTER_CENTER };
+                p.text(pos2(x, r.top() + 20.0), a, db, FontId::proportional(10.0), DIM);
+            }
+            resp.on_hover_text("How loud the song is, left and right, in dB below the loudest it can be");
+        }
+        let load = f32::from_bits(self.shared.load.load(Relaxed));
+        if ui.available_width() > 75.0 {
+            ui.label(RichText::new(format!("CPU {:.0}%", load * 100.0)).color(DIM))
+                .on_hover_text(format!("{} voices sounding", self.shared.voices.load(Relaxed)));
+        }
+        if ui.available_width() > 60.0
+            && ui
+                .selectable_label(self.browser.open, "Browse")
+                .on_hover_text("Sounds, files and plugins (F6)")
+                .clicked()
+        {
+            self.browser.open = !self.browser.open;
+        }
+        if self.ai.is_some()
+            && ui.button("AI on").on_hover_text("An AI assistant can edit this song. Click for settings").clicked()
+        {
+            self.show_ai = true;
+        }
     }
 
     fn windows(&mut self, ctx: &Context) {
@@ -1539,6 +1635,13 @@ impl eframe::App for App {
         let playlist = self.playlist.area;
         match (playlist, ctx.input(|i| i.pointer.latest_pos())) {
             (Some(r), Some(p)) if r.contains(p) => wavs.iter().for_each(|w| self.add_audio(w, None, 0)),
+            // Into the Sampler that is open.
+            _ if !wavs.is_empty()
+                && self.editor == Editor::Sampler
+                && matches!(self.project.channels.get(self.channel).map(|c| &c.instrument), Some(Instrument::SuperSampler(_))) =>
+            {
+                self.take_recordings(self.channel, wavs, None, false);
+            }
             _ if self.over_pad.is_some() => self.pad_samples(self.channel, self.over_pad.unwrap_or(0), wavs),
             _ => self.add_samples(wavs),
         }
@@ -1555,25 +1658,16 @@ impl eframe::App for App {
         // For the effects that draw the sound they work on.
         ctx.data_mut(|d| d.insert_temp(Id::unique("shared"), self.shared.clone()));
         ctx.data_mut(|d| d.insert_temp(Id::unique("bpm"), self.project.bpm));
+        let names: Arc<Vec<String>> = Arc::new(self.project.channels.iter().map(|c| c.name.clone()).collect());
+        ctx.data_mut(|d| d.insert_temp(Id::unique("channels"), names));
         self.shortcuts(&ctx);
-        if self.settings.full_view {
-            Panel::top("bar").show(ui, |ui| {
-                ui.add_space(3.0);
-                self.toolbar(ui);
-                ui.add_space(3.0);
-            });
-        } else {
-            Panel::top("easy bar").exact_size(48.0).frame(Frame::new().fill(PANEL)).show(ui, |ui| self.easy_top(ui));
-        }
-        Panel::bottom("status").show(ui, |ui| {
+        let base = || Frame::new().fill(BASE);
+        Panel::top("bar").exact_size(46.0).show_separator_line(false).frame(base()).show(ui, |ui| self.toolbar(ui));
+        Panel::bottom("status").show_separator_line(false).frame(base().inner_margin(Margin::symmetric(12, 3))).show(ui, |ui| {
             let c = if self.status.1 { RED } else { DIM };
             ui.label(RichText::new(&self.status.0).color(c));
         });
-        if self.settings.full_view {
-            self.advanced_view(ui);
-        } else {
-            self.easy_view(ui);
-        }
+        self.main_view(ui);
         // Ends a test note even when no panel with sounds is open.
         self.test_sound(ui, false);
         self.windows(&ctx);

@@ -12,6 +12,11 @@ pub const CUT: &str =
     "M4.5 9.5a2 2 0 1 0 0 4a2 2 0 0 0 0-4zM11.5 9.5a2 2 0 1 0 0 4a2 2 0 0 0 0-4zM5.7 10L11 2M10.3 10L5 2";
 pub const ERASE: &str = "M6 13l-3.5-3.5 6-6.500 5 5L9 13zM6 13h7.5M5.500 6.700l5 5";
 pub const BACK: &str = "M4 3v10M12.5 3.5v9L6 8z";
+pub const UNDO: &str = "M6 3L3 6l3 3M3 6h6.5a3.5 3.5 0 0 1 0 7H6";
+pub const REDO: &str = "M10 3l3 3-3 3M13 6H6.5a3.5 3.5 0 0 0 0 7H10";
+pub const TICK: &str = "M5.5 2.5h5l2.5 11H3zM8 10.5l4.5-7";
+pub const MIC: &str = "M8 2a2 2 0 0 0-2 2v4a2 2 0 0 0 4 0v-4a2 2 0 0 0-2-2zM3.5 8a4.5 4.500 0 0 0 9 0M8 12.500v2";
+pub const EAR: &str = "M2.500 9v-1a5.500 5.500 0 0 1 11 0v1M2.500 9h2v4h-2zM11.500 9h2v4h-2z";
 pub const PLUS: &str = "M8 3.5v9M3.5 8h9";
 pub const CURVE_LANE: &str = "M2.5 1v10.5H9M9 9.5h4v4H9z";
 
@@ -150,7 +155,7 @@ pub fn button(ui: &mut Ui, d: &'static str, on: bool, size: Vec2, tip: &str) -> 
     } else {
         Color32::TRANSPARENT
     };
-    ui.painter().rect_filled(r, 2.0, fill);
+    ui.painter().rect_filled(r, 4.0, fill);
     icon(ui.painter(), r, d, 16.0, 16.0, if on { INK } else { TEXT });
     let name = tip.split(['.', '\n']).next().unwrap_or(tip).to_string();
     resp.widget_info(|| WidgetInfo::selected(Role::Button, true, on, &name));

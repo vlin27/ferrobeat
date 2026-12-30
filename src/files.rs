@@ -42,7 +42,13 @@ pub fn is_audio(p: &Path) -> bool {
 }
 
 pub fn load_audio(path: &Path) -> Result<Sample, String> {
+    if let Some(p) = path.to_str().filter(|p| p.starts_with(crate::made::HEAD)) {
+        return crate::made::load(p);
+    }
     let name = path.file_name().unwrap_or_default().to_string_lossy();
+    if let Some((file, left, right)) = path.to_str().and_then(crate::banks::in_font) {
+        return crate::banks::font_sound(file, left, right).map_err(|e| format!("Could not read {name}: {e}"));
+    }
     let r = if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("wav")) { load_wav(path) } else { decode(path) };
     r.map_err(|e| format!("Could not read {name}: {e}"))
 }
@@ -118,10 +124,6 @@ pub struct Settings {
     pub output: String,
     pub input: String,
     pub buffer: Option<u32>,
-    /// Show every setting of a sound instead of a few.
-    pub advanced: bool,
-    /// The advanced view instead of the easy one.
-    pub full_view: bool,
     /// Low, medium or tall tracks: -1, 0 or 1.
     pub track_size: i32,
     /// How wide or high the person made the panels, by name.
