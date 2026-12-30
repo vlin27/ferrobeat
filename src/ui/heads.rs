@@ -218,7 +218,7 @@ impl App {
         let used: Vec<_> = notes.iter().filter(|n| !n.is_empty()).collect();
         let steps = !used.is_empty() && used.iter().all(|n| is_steps(n));
         let drum = used.is_empty()
-            && matches!(self.project.channels.get(self.channel), Some(c) if matches!(c.instrument, Instrument::Drum(_)));
+            && matches!(self.project.channels.get(self.channel), Some(c) if matches!(c.instrument, Instrument::Drum(_) | Instrument::Drums(_)));
         let sampler =
             used.is_empty() && self.project.channels.get(self.channel).is_some_and(|c| c.instrument.is_sampler());
         self.editor = if sampler {
@@ -273,6 +273,7 @@ impl App {
                     ("Synth", Instrument::SuperSynth(Box::default())),
                     ("Simple synth", Instrument::Synth(Synth::default())),
                     ("Bass", Instrument::Bass(Box::default())),
+                    ("Drums", Instrument::Drums(Box::default())),
                     ("FM synth", Instrument::Fm(Fm::default())),
                     ("Plucked string", Instrument::Pluck(Pluck::default())),
                     ("Struck or plucked", Instrument::Struck(Struck::default())),

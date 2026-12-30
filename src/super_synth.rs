@@ -1,7 +1,7 @@
 //! Synth: six tones that can bend each other, two sets of overtones, two filters, its own movement, note
 //! patterns, rhythm gate and effects, and up to three more such synths stacked on top.
 
-use crate::bass::{Character, LineSettings, PATTERNS, Riff, SILENT, Speed, fits};
+use crate::bass::{Character, LineSettings, PATTERNS, Riff, SILENT, Speed};
 use crate::motion::Links;
 use crate::overtones::Frame;
 use crate::sounds::{FxKind, Numbered, Range, Settings, Slot, changed, choices, settings, short, tame};
@@ -512,8 +512,7 @@ impl Core {
                 *f = d;
             }
         }
-        self.fx.retain(|s| fits(s.effect.kind()));
-        crate::sounds::tame_slots(&mut self.fx);
+        crate::bass::tame_chain(&mut self.fx);
     }
     /// Takes over the parts that are to stay.
     fn keep(&mut self, old: &Core, parts: &[Part]) {
@@ -610,6 +609,11 @@ impl SuperSynth {
             Some(("stack", i, k)) => Some((&mut self.stack.get_mut(i - 1)?.core, k)),
             _ => Some((&mut self.core, name)),
         }
+    }
+    /// Goes through the effects of every layer.
+    pub fn chains(&mut self, mut f: impl FnMut(&mut Vec<Slot>)) {
+        f(&mut self.core.fx);
+        self.stack.iter_mut().for_each(|l| f(&mut l.core.fx));
     }
     /// Sets what is not a plain number. Effects are the business of whoever knows them.
     pub fn put(&mut self, name: &str, v: &Value) -> Option<Result<(), String>> {
@@ -719,7 +723,15 @@ impl Settings for SuperSynth {
 // settings stay small and new settings can join later.
 impl Serialize for SuperSynth {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        self.changed().serialize(s)
+        let mut v = self.changed();
+        // Assistants read effects in short. A song keeps them whole, as the mixer does.
+        for (i, core) in std::iter::once(&self.core).chain(self.stack.iter().map(|l| &l.core)).enumerate() {
+            if !core.fx.is_empty() {
+                let name = if i == 0 { "effects".into() } else { format!("stack{}.effects", i + 1) };
+                v[name] = serde_json::to_value(&core.fx).map_err(serde::ser::Error::custom)?;
+            }
+        }
+        v.serialize(s)
     }
 }
 impl<'de> Deserialize<'de> for SuperSynth {
@@ -739,10 +751,20 @@ impl<'de> Deserialize<'de> for SuperSynth {
                     on: bool,
                     settings: Value,
                 }
-                let list = serde_json::from_value::<Vec<Written>>(v.clone()).map_err(serde::de::Error::custom)?;
+                // The short form is in the sounds that come with the app.
+                let short = |w: Written| {
+                    let mut effect = crate::sounds::Effect::old(w.kind, &w.settings)?;
+                    if w.kind.large() {
+                        effect.turn(w.settings.as_object()?).ok()?;
+                    }
+                    Some(Slot { id: w.slot, on: w.on, effect })
+                };
+                let list = match serde_json::from_value::<Vec<Slot>>(v.clone()) {
+                    Ok(l) => l,
+                    Err(_) => serde_json::from_value::<Vec<Written>>(v.clone()).map_err(serde::de::Error::custom)?.into_iter().filter_map(short).collect(),
+                };
                 if let Some((core, _)) = s.layer_mut(k) {
-                    let one = |w: Written| Some(Slot { id: w.slot, on: w.on, effect: crate::sounds::Effect::old(w.kind, &w.settings)? });
-                    core.fx = list.into_iter().filter_map(one).collect();
+                    core.fx = list;
                 }
             } else if !matches!(k.as_str(), "stack" | "roll") {
                 match (s.knob(k), v.as_f64()) {

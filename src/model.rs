@@ -2,6 +2,7 @@
 
 use crate::auto::Target;
 pub use crate::bass::Bass;
+pub use crate::drums::Drums;
 pub use crate::sounds::*;
 pub use crate::super_sampler::SuperSampler;
 pub use crate::super_synth::SuperSynth;
@@ -69,6 +70,7 @@ pub enum Instrument {
     Bass(Box<Bass>),
     SuperSynth(Box<SuperSynth>),
     SuperSampler(Box<SuperSampler>),
+    Drums(Box<Drums>),
     Fm(Fm),
     Pluck(Pluck),
     Drum(Drum),
@@ -83,9 +85,27 @@ impl Instrument {
     pub fn is_bass(&self) -> bool {
         matches!(self, Instrument::Bass(_))
     }
-    /// Whether it plays its notes itself, with effects of its own.
-    pub fn plays_itself(&self) -> bool {
-        matches!(self, Instrument::Bass(_) | Instrument::SuperSynth(_) | Instrument::SuperSampler(_))
+    pub fn is_drums(&self) -> bool {
+        matches!(self, Instrument::Drums(_))
+    }
+    /// Goes through the effects that an instrument has inside it, if any.
+    pub fn chains(&mut self, mut f: impl FnMut(&mut Vec<Slot>)) {
+        match self {
+            Instrument::Bass(b) => f(&mut b.fx),
+            Instrument::Drums(d) => f(&mut d.fx),
+            Instrument::SuperSynth(s) => s.chains(f),
+            Instrument::SuperSampler(s) => f(&mut s.fx),
+            _ => {}
+        }
+    }
+    /// Plays its notes itself, with effects and pages of its own.
+    pub fn is_large(&self) -> bool {
+        matches!(self, Instrument::Bass(_) | Instrument::SuperSynth(_) | Instrument::Drums(_) | Instrument::SuperSampler(_))
+    }
+    /// The sound file of every sample of every pad, `LAYERS` for each pad, empty where there is none.
+    pub fn pad_files(&self) -> impl Iterator<Item = &str> {
+        let pads = if let Instrument::Drums(d) = self { &d.pads[..] } else { &[] };
+        pads.iter().flat_map(|p| (0..crate::drums::LAYERS).map(|i| p.layers.get(i).map_or("", |l| &l.path)))
     }
     pub fn is_sampler(&self) -> bool {
         matches!(self, Instrument::Sampler(_))
@@ -564,7 +584,8 @@ impl Project {
     pub fn kick(&self) -> Option<usize> {
         let named = |c: &Channel| c.name.to_lowercase().contains("kick") || c.sound.to_lowercase().contains("kick");
         let made = |c: &Channel| matches!(&c.instrument, Instrument::Drum(d) if d.kind == DrumKind::Kick);
-        self.channels.iter().position(|c| made(c) || named(c))
+        let pad = |c: &Channel| matches!(&c.instrument, Instrument::Drums(d) if d.has_kick());
+        self.channels.iter().position(|c| made(c) || named(c) || pad(c))
     }
 
     pub fn add_pattern(&mut self) -> usize {
@@ -651,6 +672,7 @@ impl Project {
                 Instrument::Bass(s) => s.tame(),
                 Instrument::SuperSynth(s) => s.tame(),
                 Instrument::SuperSampler(s) => s.tame(),
+                Instrument::Drums(s) => s.tame(),
                 Instrument::Fm(s) => s.tame(),
                 Instrument::Pluck(s) => s.tame(),
                 Instrument::Drum(s) => s.tame(),

@@ -1,6 +1,7 @@
 use crate::auto::{Owner, Target};
 pub use crate::notes::{key_name, note_name};
 use crate::motion::Source;
+use crate::moves::From;
 use crate::sounds::Settings;
 use eframe::egui::{self, *};
 use std::sync::Arc;
@@ -90,11 +91,13 @@ pub struct Knob<'a> {
     auto: Option<(Owner, &'a str)>,
     /// Offers what can turn this knob by itself, and says whether something does.
     links: Option<bool>,
+    /// The links are those of an effect, which has other sources than an instrument.
+    effect: bool,
 }
 
 impl<'a> Knob<'a> {
     pub fn new(value: &'a mut f32, range: std::ops::RangeInclusive<f32>, default: f32, label: &'a str) -> Self {
-        Self { value, range, default, label, size: 30.0, log: false, fmt: |v| format!("{v:.2}"), auto: None, links: None }
+        Self { value, range, default, label, size: 30.0, log: false, fmt: |v| format!("{v:.2}"), auto: None, links: None, effect: false }
     }
     pub fn size(mut self, s: f32) -> Self {
         self.size = s;
@@ -103,6 +106,11 @@ impl<'a> Knob<'a> {
     /// Lets the knob be linked to an envelope, a wobble and so on.
     pub fn links(mut self, linked: bool) -> Self {
         self.links = Some(linked);
+        self
+    }
+    /// The same for a knob of a large effect.
+    pub fn ties(mut self, linked: bool) -> Self {
+        (self.links, self.effect) = (Some(linked), true);
         self
     }
     /// Lets the knob be automated.
@@ -258,13 +266,15 @@ impl Widget for Knob<'_> {
         }
         let mut tip = format!("{}: {text}\nDrag to change, Shift for fine, double-click to reset, click the name to type a value", self.label);
         if let Some((o, n)) = self.auto {
-            let linkable = self.links.is_some();
+            let (linkable, effect) = (self.links.is_some(), self.effect);
             r.context_menu(|ui| {
                 if ui.button("Type a value").clicked() {
                     start_typing(ui.ctx(), edit, (self.fmt)(*self.value));
                 }
                 if linkable {
-                    ui.menu_button("Let something turn it", |ui| link_menu(ui, n));
+                    ui.menu_button("Let something turn it", |ui| {
+                        if effect { tie_menu(ui, o, n) } else { link_menu(ui, n) }
+                    });
                 }
                 if ui.button("Automate").clicked() {
                     ui.ctx().data_mut(|d| d.insert_temp::<Request>(Id::NULL, Some((o.target(n), None))));
@@ -361,6 +371,25 @@ fn link_menu(ui: &mut Ui, to: &str) {
 }
 pub fn take_link(ctx: &Context) -> LinkRequest {
     ctx.data_mut(|d| d.remove_temp::<LinkRequest>(Id::unique("link"))).flatten()
+}
+
+type TieRequest = Option<(Owner, String, From)>;
+fn tie_menu(ui: &mut Ui, owner: Owner, to: &str) {
+    ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
+        for s in From::ALL.iter().filter(|s| **s != From::Always) {
+            if ui.button(s.label()).clicked() {
+                ui.ctx().data_mut(|d| d.insert_temp::<TieRequest>(Id::unique("tie"), Some((owner, to.into(), *s))));
+                ui.close();
+            }
+        }
+    });
+}
+/// The knob of this effect that something is to turn from now on.
+pub fn take_tie(ctx: &Context, owner: Owner) -> Option<(String, From)> {
+    let id = Id::unique("tie");
+    let mine = ctx.data(|d| d.get_temp::<TieRequest>(id)).flatten().filter(|t| t.0 == owner)?;
+    ctx.data_mut(|d| d.remove_temp::<TieRequest>(id));
+    Some((mine.1, mine.2))
 }
 
 type News = Arc<Vec<(Target, Option<f32>)>>;

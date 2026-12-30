@@ -1,7 +1,7 @@
 //! Sampler: recordings spread over the keys and over how hard you play, played whole, in slices, as a cloud
 //! of grains or under a hand like a record, with two filters, its own movement and effects.
 
-use crate::bass::{Character, fits};
+use crate::bass::Character;
 use crate::motion::Links;
 use crate::sounds::{FxKind, Numbered, Range, Settings, Slot, changed, choices, round, settings, short, tame};
 use crate::super_synth::{FilterSettings, Voicing, split, within};
@@ -848,8 +848,7 @@ impl Settings for SuperSampler {
             }
         }
         self.motion.tame(linkable);
-        self.fx.retain(|s| fits(s.effect.kind()));
-        crate::sounds::tame_slots(&mut self.fx);
+        crate::bass::tame_chain(&mut self.fx);
         self.keep.truncate(Part::ALL.len());
     }
     fn describe() -> Value {
@@ -880,7 +879,12 @@ impl Settings for SuperSampler {
 // In a song only what differs from a new sampler is written, by the same names.
 impl Serialize for SuperSampler {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        self.changed().serialize(s)
+        let mut v = self.changed();
+        // Assistants read effects in short. A song keeps them whole, as the mixer does.
+        if !self.fx.is_empty() {
+            v["effects"] = serde_json::to_value(&self.fx).map_err(serde::ser::Error::custom)?;
+        }
+        v.serialize(s)
     }
 }
 impl<'de> Deserialize<'de> for SuperSampler {
@@ -895,16 +899,7 @@ impl<'de> Deserialize<'de> for SuperSampler {
         for (k, v) in &m {
             // Anything a newer version wrote and this one does not know is left out.
             if k == "effects" {
-                #[derive(Deserialize)]
-                struct Written {
-                    slot: u32,
-                    kind: FxKind,
-                    on: bool,
-                    settings: Value,
-                }
-                let list = serde_json::from_value::<Vec<Written>>(v.clone()).map_err(serde::de::Error::custom)?;
-                let one = |w: Written| Some(Slot { id: w.slot, on: w.on, effect: crate::sounds::Effect::old(w.kind, &w.settings)? });
-                s.fx = list.into_iter().filter_map(one).collect();
+                s.fx = serde_json::from_value::<Vec<Slot>>(v.clone()).map_err(serde::de::Error::custom)?;
             } else if !first(k) && !k.ends_with(".cuts") {
                 match (s.knob(k), v.as_f64()) {
                     (Some((x, _)), Some(new)) => *x = new as f32,

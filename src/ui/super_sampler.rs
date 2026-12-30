@@ -458,7 +458,7 @@ impl App {
                         }
                     }
                 }
-                movement(ui, Place { ch, head: "" }, &mut s.motion, |_| {}, |ui, i, to| pick_knob(ui, i, to, &fx));
+                movement(ui, Place { ch, head: "" }, &mut s.motion, "Or right-click a knob to link it", |_| {}, |ui, i, to| pick_knob(ui, i, to, &fx));
             }
             Tab::Effects => {
                 mixer::chain(ui, &mut s.fx, &mut self.slot, fits);
@@ -1243,8 +1243,10 @@ fn map(ui: &mut Ui, s: &mut SuperSampler, look: &mut Look, play: &mut Option<u8>
         p.rect(b.shrink(0.5), 0.0, fill, Stroke::new(1.0, if on { ACCENT } else { LINE_BAR }), StrokeKind::Inside);
         let root = r.left() + (x.root + 0.5) * wide;
         p.vline(root, b.bottom() - 6.0..=b.bottom(), Stroke::new(2.0, if on { ACCENT } else { DIM }));
+        // Names of boxes that begin at the same corner stand below each other.
+        let above = s.recs[..i].iter().filter(|r| (r.set.low, r.set.hard) == (x.low, x.hard)).count() as f32;
         if b.width() > 40.0 {
-            p.with_clip_rect(b).text(b.left_top() + vec2(4.0, 3.0), Align2::LEFT_TOP, s.recs[i].title(), FontId::proportional(11.0), if on { TEXT } else { DIM });
+            p.with_clip_rect(b).text(b.left_top() + vec2(4.0, 3.0 + above * 13.0), Align2::LEFT_TOP, s.recs[i].title(), FontId::proportional(11.0), if on { TEXT } else { DIM });
         }
     };
     s.recs.iter().enumerate().filter(|x| x.0 != look.rec).for_each(|(i, x)| one(i, &x.set));
@@ -1255,7 +1257,10 @@ fn map(ui: &mut Ui, s: &mut SuperSampler, look: &mut Look, play: &mut Option<u8>
         let black = matches!(k % 12, 1 | 3 | 6 | 8 | 10);
         let b = Rect::from_min_size(pos2(r.left() + k as f32 * wide, r.bottom() + 1.0), vec2(wide, if black { 14.0 } else { 23.0 }));
         p.rect_filled(b.shrink2(vec2(0.4, 0.0)), 0.0, if black { EDGE } else { ACCENT.gamma_multiply(0.8) });
-        if k % 12 == 0 {
+    }
+    for k in (0..128u8).step_by(12) {
+        let b = Rect::from_min_size(pos2(r.left() + k as f32 * wide, r.bottom() + 1.0), vec2(wide, 23.0));
+        if wide > 6.0 {
             p.text(b.left_bottom() + vec2(1.0, -1.0), Align2::LEFT_BOTTOM, key_name(k), FontId::proportional(9.0), INK);
         }
     }

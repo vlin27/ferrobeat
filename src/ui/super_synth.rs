@@ -351,7 +351,7 @@ impl App {
                             }
                         }
                     }
-                    movement(ui, at, &mut c.motion, |_| {}, |ui, i, to| pick_knob(ui, i, to, &fx));
+                    movement(ui, at, &mut c.motion, "Or right-click a knob to link it", |_| {}, |ui, i, to| pick_knob(ui, i, to, &fx));
                 }
                 Tab::Notes => notes(ui, at, c),
                 Tab::Effects => {
