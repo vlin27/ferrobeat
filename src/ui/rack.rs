@@ -563,7 +563,7 @@ impl App {
     fn channel_row(&mut self, ui: &mut Ui) {
         let c = &mut self.project.channels[self.channel];
         let owner = Owner::Channel(self.channel);
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             let dim = |ui: &mut Ui, t: &str| ui.label(RichText::new(t).color(DIM));
             ui.add(Knob::new(&mut c.pitch, -24.0..=24.0, 0.0, "Pitch").auto(owner, "pitch").size(22.0).fmt(semis));
             dim(ui, "Pitch");

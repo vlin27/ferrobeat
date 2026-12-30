@@ -408,6 +408,7 @@ macro_rules! sections {
             }
             fn tame(&mut self) { $(self.$f.tame();)* }
             /// Every number, by its full name.
+            #[cfg(test)]
             pub fn names() -> Vec<String> {
                 let mut v = vec![];
                 $(v.extend($s::NAMES.iter().map(|k| full($name, k)));)*
