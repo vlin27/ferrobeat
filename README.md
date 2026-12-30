@@ -88,6 +88,10 @@ Press F1 in the app for the shortcuts.
 - Up to 32 effects on each track, in any order, the same one more than once if you like. Drag to reorder
 - Filter, three-band EQ and a seven-band one with a curve to drag, compressor, multiband compressor, transient shaper,
   limiter, soft clipper, drive, bit crusher, chorus, phaser, tremolo, delay, reverb, width and ducking (sidechain)
+- EQ and filters, one effect for all shaping of tone: eight exact bands, a tone curve drawn by hand with eight versions to
+  blend between, eight filters in a row or side by side with distortion, comb and vowel sounds, and movements, drawn
+  patterns, a follower, macro knobs and a pad that turn any of it. With a Character switch, 27 ready-made sounds, a view
+  of the sound as it plays, and two versions to compare
 - Tracks stay in time when a plugin delays its sound
 
 **Files**
@@ -161,6 +165,9 @@ note only reach the built-in instruments, not VST3 ones. A sampler plays one rec
 | `src/measured.rs` | What was measured on the real instruments: `struck.bin`, `held.bin` |
 | `src/notes.rs` | Chords, scales and tools that change notes |
 | `src/dsp.rs` | Voices and effects |
+| `src/eqfilter.rs`, `src/dsp/eqfilter.rs` | EQ and filters: its settings, and its sound |
+| `src/moves.rs`, `src/dsp/moves.rs` | What turns the knobs of a large effect by itself |
+| `src/effects.rs`, `src/effects.json` | Ready-made sounds and patterns for the large effects |
 | `src/dsp/acoustic.rs` | Struck, plucked, bowed, blown and sung sounds, and the organ |
 | `src/engine.rs` | Real-time engine: scheduling, mixing, offline render |
 | `src/auto.rs` | Automation curves and what they can control |

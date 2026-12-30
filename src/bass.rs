@@ -388,6 +388,9 @@ impl Settings for Bass {
         self.patterns.iter_mut().for_each(Riff::tame);
         self.fx.retain(|s| fits(s.effect.kind()));
         crate::sounds::tame_slots(&mut self.fx);
+        for s in &mut self.fx {
+            s.effect.be_quick();
+        }
     }
     fn describe() -> Value {
         let mut m = BassSound::describe().as_object().cloned().unwrap_or_default();

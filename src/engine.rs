@@ -142,7 +142,7 @@ impl Graph {
         // When the sound reaches each insert: as late as the latest thing that feeds it.
         let start = channels.iter().copied().max().unwrap_or(0).min(LONGEST);
         let own =
-            |i: usize| -> usize { p.inserts[i].fx.iter().filter(|s| s.on).map(|s| lateness(s.effect.kind())).sum() };
+            |i: usize| -> usize { p.inserts[i].fx.iter().filter(|s| s.on).map(|s| lateness(&s.effect)).sum() };
         let late: Vec<usize> = (0..INSERTS).map(|i| inserts.get(i).copied().unwrap_or(0) + own(i)).collect();
         let fx = |i: usize| late[i];
         let mut at = vec![start; INSERTS];
@@ -394,6 +394,35 @@ pub struct Shared {
     /// The sample rate of an input to play through the mixer, or zero, and the insert it goes to.
     pub mic_rate: AtomicU32,
     pub mic_insert: AtomicUsize,
+    pub scope: Scope,
+}
+/// The sound before and after one effect, for drawing it while it plays.
+pub struct Scope {
+    /// The insert and slot that is looked at, as `Scope::key` packs them, or zero.
+    pub at: AtomicU64,
+    /// Where the next frame goes.
+    pub i: AtomicUsize,
+    pub ring: Vec<[AtomicU32; 2]>,
+}
+impl Scope {
+    pub const LEN: usize = 8192;
+    pub fn key(insert: usize, slot: u32) -> u64 {
+        (insert as u64 + 1) << 32 | slot as u64
+    }
+    fn put(&self, before: &[f32], after: &[[f32; 2]]) {
+        let i = self.i.load(Relaxed);
+        for (n, (b, a)) in before.iter().zip(after).enumerate() {
+            let r = &self.ring[(i + n) % Self::LEN];
+            r[0].store(b.to_bits(), Relaxed);
+            r[1].store((a[0] + a[1]).to_bits(), Relaxed);
+        }
+        self.i.store((i + before.len()) % Self::LEN, Relaxed);
+    }
+    /// The latest sound, oldest first: before on the left, after on the right.
+    pub fn sound(&self) -> Vec<[f32; 2]> {
+        let i = self.i.load(Relaxed);
+        (0..Self::LEN).map(|n| [0, 1].map(|c| f32::from_bits(self.ring[(i + n) % Self::LEN][c].load(Relaxed)))).collect()
+    }
 }
 impl Default for Shared {
     fn default() -> Self {
@@ -407,6 +436,11 @@ impl Default for Shared {
             started: Default::default(),
             mic_rate: Default::default(),
             mic_insert: Default::default(),
+            scope: Scope {
+                at: Default::default(),
+                i: Default::default(),
+                ring: (0..Scope::LEN).map(|_| Default::default()).collect(),
+            },
         }
     }
 }
@@ -1071,7 +1105,15 @@ impl Engine {
                 if slot.on && slot.id == state.id && slot.effect.kind() == state.kind {
                     let from = if let Effect::Duck(d) = &slot.effect { d.duck_from } else { 0 };
                     let scene = Scene { rate, bpm, pos, ticks: tps, key: &self.keys[from][..n] };
+                    let seen = slot.effect.kind().large() && self.shared.scope.at.load(Relaxed) == Scope::key(i, slot.id);
+                    let mut before = [0.0f32; CHUNK];
+                    if seen {
+                        before.iter_mut().zip(bus.iter()).for_each(|(b, f)| *b = f[0] + f[1]);
+                    }
                     state.run(bus, &slot.effect, &scene);
+                    if seen {
+                        self.shared.scope.put(&before[..n], bus);
+                    }
                 }
             }
             for node in song.fx_nodes.get(i).into_iter().flatten() {

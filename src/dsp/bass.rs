@@ -74,13 +74,13 @@ impl Curve {
 }
 
 #[derive(Clone, Copy, Default)]
-struct Wave1 {
-    at: f64,
+pub(super) struct Wave1 {
+    pub(super) at: f64,
     /// The last two random values, for the shapes that need them.
     rnd: [f32; 2],
 }
 impl Wave1 {
-    fn step(&mut self, l: &Lfo, dt: f32, ticks: f64, since: f32, rng: &mut Rng) -> f32 {
+    pub(super) fn step(&mut self, l: &Lfo, dt: f32, ticks: f64, since: f32, rng: &mut Rng) -> f32 {
         let far = if l.sync { ticks / (l.steps as f64 * STEP as f64) } else { (l.rate * dt) as f64 };
         let t = (self.at + l.phase as f64).fract() as f32;
         let y = match l.shape {
@@ -104,9 +104,9 @@ impl Wave1 {
 
 /// Four one-pole filters in a row with feedback around them, as in acid machines.
 #[derive(Clone, Copy, Default)]
-struct Ladder([f32; 4]);
+pub(super) struct Ladder(pub(super) [f32; 4]);
 impl Ladder {
-    fn run(&mut self, x: f32, g: f32, k: f32, shape: fn(f32) -> f32) -> f32 {
+    pub(super) fn run(&mut self, x: f32, g: f32, k: f32, shape: fn(f32) -> f32) -> f32 {
         let a = g / (1.0 + g);
         // What comes out this instant is found first, so the feedback has no delay and the pitch is right.
         let b = 1.0 / (1.0 + g);
@@ -127,10 +127,10 @@ impl Ladder {
 
 // How each character bends a wave inside the filter. All of them leave quiet sound alone, so that the
 // cutoff stays where the knob says.
-fn soft(x: f32, top: f32) -> f32 {
+pub(super) fn soft(x: f32, top: f32) -> f32 {
     x / (1.0 + (x / top) * (x / top)).sqrt()
 }
-fn bend(c: Character) -> fn(f32) -> f32 {
+pub(super) fn bend(c: Character) -> fn(f32) -> f32 {
     match c {
         Character::Clean => |x| x.clamp(-8.0, 8.0),
         Character::Warm => |x| soft(x, 2.6),
@@ -158,7 +158,7 @@ fn shape(c: Character, x: f32) -> f32 {
         }
     }
 }
-fn distort(c: Character, x: f32, drive_db: f32) -> f32 {
+pub(super) fn distort(c: Character, x: f32, drive_db: f32) -> f32 {
     if drive_db <= 0.0 {
         return x;
     }

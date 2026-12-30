@@ -7,6 +7,8 @@ use std::sync::Arc;
 
 mod acoustic;
 pub mod bass;
+pub mod eqfilter;
+pub mod moves;
 
 pub fn db(x: f32) -> f32 {
     10f32.powf(x / 20.0)
@@ -1086,13 +1088,18 @@ pub struct FxState {
     split: [[Svf; 7]; 2],
     levels: [f32; 3],
     ahead: Option<Ahead>,
+    eq_filter: Option<Box<eqfilter::Player>>,
     /// Something may still be sounding inside.
     used: bool,
 }
 
 /// How many frames late the sound comes out of an effect.
-pub fn lateness(k: FxKind) -> usize {
-    if k == FxKind::Limiter { AHEAD } else { 0 }
+pub fn lateness(e: &Effect) -> usize {
+    match e {
+        Effect::Limiter(_) => AHEAD,
+        Effect::EqFilter(x) => x.lateness(),
+        _ => 0,
+    }
 }
 
 /// What effects need to know about the moment.
@@ -1147,6 +1154,7 @@ impl FxState {
             split: Default::default(),
             levels: [0.0; 3],
             ahead: (kind == FxKind::Limiter).then(Ahead::new),
+            eq_filter: (kind == FxKind::EqFilter).then(|| Box::new(eqfilter::Player::new(rate))),
             used: false,
         }
     }
@@ -1179,6 +1187,9 @@ impl FxState {
         if let Some(a) = &mut self.ahead {
             a.clear();
         }
+        if let Some(p) = &mut self.eq_filter {
+            p.clear();
+        }
     }
 
     pub fn run(&mut self, buf: &mut [[f32; 2]], effect: &Effect, s: &Scene) {
@@ -1188,6 +1199,7 @@ impl FxState {
             Effect::Drive(x) => self.drive(buf, x, s.rate),
             Effect::Eq(x) => self.eq(buf, x, s.rate),
             Effect::Bands(x) => self.bands(buf, x, s.rate),
+            Effect::EqFilter(x) => self.eq_filter.as_mut().is_some_and(|p| p.run(buf, x, s)),
             Effect::Comp(x) => self.comp(buf, x, s.rate),
             Effect::Shaper(x) => self.shaper(buf, x, s.rate),
             Effect::Chorus(x) => self.chorus(buf, x, s.rate),
