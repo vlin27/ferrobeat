@@ -29,6 +29,9 @@ impl Preset {
             (Instrument::Drums(old), Instrument::Drums(new)) if new.patterns.is_empty() => {
                 (new.patterns, new.line) = (old.patterns, old.line);
             }
+            (Instrument::StringsKeys(old), Instrument::StringsKeys(new)) if new.patterns.is_empty() => {
+                (new.patterns, new.line) = (old.patterns, old.line);
+            }
             (Instrument::SuperSynth(old), Instrument::SuperSynth(new)) => {
                 let mut kept = *old;
                 kept.replace(new);
@@ -87,6 +90,7 @@ pub fn all() -> &'static [Preset] {
         let mut v = crate::instruments::all();
         v.extend(crate::basses::sounds());
         v.extend(crate::super_synths::sounds());
+        v.extend(crate::strings_keys_presets::sounds());
         v.extend(crate::drumkits::sounds());
         v.extend(synthetic());
         v

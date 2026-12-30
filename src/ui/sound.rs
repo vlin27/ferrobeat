@@ -65,6 +65,8 @@ pub fn plain_knobs(i: &Instrument) -> &'static [Plain] {
             ("bend_all", "Metal", times),
             ("glide", "Slide", secs),
         ],
+        // Its screen begins with its main controls.
+        Instrument::StringsKeys(_) => &[],
         Instrument::Drums(_) => &[
             ("kicks", "Kicks", dbs),
             ("snares", "Snares", dbs),
@@ -200,6 +202,7 @@ impl App {
                     Instrument::Synth(_) => "Synth leads",
                     Instrument::Bass(_) => "Bass: held low",
                     Instrument::SuperSynth(_) => "Synth: leads",
+                    Instrument::StringsKeys(_) => "Played: guitars",
                     Instrument::Drums(_) => "Drum kits in one",
                     Instrument::Fm(_) => "Synth keys",
                     Instrument::Pluck(_) => "Synth plucks",
@@ -467,7 +470,8 @@ mod tests {
     #[test]
     fn every_easy_knob_turns_a_real_setting() {
         for p in presets::all() {
-            assert!(has_easy(&p.instrument), "{}", p.name);
+            // Strings, guitar and keys has one screen only, which begins with its main controls.
+            assert!(has_easy(&p.instrument) || matches!(p.instrument, Instrument::StringsKeys(_)), "{}", p.name);
             for (name, ..) in plain_knobs(&p.instrument) {
                 let found = match &mut p.instrument.clone() {
                     Instrument::Struck(s) => s.knob(name).is_some(),

@@ -273,6 +273,7 @@ impl App {
                     ("Synth", Instrument::SuperSynth(Box::default())),
                     ("Simple synth", Instrument::Synth(Synth::default())),
                     ("Bass", Instrument::Bass(Box::default())),
+                    ("Strings, guitar and keys", Instrument::StringsKeys(Box::default())),
                     ("Drums", Instrument::Drums(Box::default())),
                     ("FM synth", Instrument::Fm(Fm::default())),
                     ("Plucked string", Instrument::Pluck(Pluck::default())),

@@ -38,7 +38,7 @@ fn tool(name: &str, about: &str, props: Value, required: &[&str]) -> Value {
     })
 }
 
-const KINDS: [&str; 19] = ["synth", "super_synth", "bass", "drums", "fm", "pluck", "drum", "struck", "held", "organ", "sample", "effects", "EqFilter", "EchoRoom", "Distortion", "Movement", "Stereo", "Loudness", "Voice"];
+const KINDS: [&str; 20] = ["synth", "super_synth", "bass", "drums", "strings_keys", "fm", "pluck", "drum", "struck", "held", "organ", "sample", "effects", "EqFilter", "EchoRoom", "Distortion", "Movement", "Stereo", "Loudness", "Voice"];
 
 pub fn list() -> Value {
     let int = json!({"type": "integer", "minimum": 0});
@@ -61,8 +61,8 @@ pub fn list() -> Value {
         "fine": {"type": "number", "minimum": -100, "maximum": 100, "description": "Cents above or below the key"},
         "filter": {"type": "number", "minimum": -1, "maximum": 1, "description": "Below 0 is darker, above 0 thinner. For ghost notes, or a melody that opens up"},
         "release": {"type": "number", "minimum": 0.1, "maximum": 10, "description": "Multiplies the fade-out after this note. Default 1. Drums have none"},
-        "sweep": {"type": "number", "minimum": -16, "maximum": 16, "description": "Bass and Synth only: this note sweeps up over so many steps, or below 0 starts high and sweeps down. How far is its settings sweep_filter, in octaves, and sweep_pitch, in semitones"},
-        "bend": {"type": "number", "minimum": -12, "maximum": 12, "description": "Bass and Synth only: semitones it bends away from its key by the end of the note"}
+        "sweep": {"type": "number", "minimum": -16, "maximum": 16, "description": "Bass, Synth and StringsKeys only: this note sweeps up over so many steps, or below 0 starts high and sweeps down. How far is its settings sweep_filter, in octaves, and sweep_pitch, in semitones"},
+        "bend": {"type": "number", "minimum": -12, "maximum": 12, "description": "Bass, Synth and StringsKeys only: semitones it bends away from its key by the end of the note"}
     }, "required": ["step"], "additionalProperties": false});
     let clip = json!({"type": "object", "properties": {
         "pattern": int, "lane": lane,
@@ -197,7 +197,7 @@ pub fn list() -> Value {
             "add_channel",
             "Add an instrument: a preset, a plain one of some kind, or a sound file. Each goes to its own mixer insert unless 'insert' is given.",
             with(
-                json!({"kind": {"type": "string", "enum": ["super_synth", "synth", "bass", "drums", "fm", "pluck", "struck", "held", "organ", "kick", "snare", "clap", "hat", "sample"]},
+                json!({"kind": {"type": "string", "enum": ["super_synth", "synth", "bass", "drums", "strings_keys", "fm", "pluck", "struck", "held", "organ", "kick", "snare", "clap", "hat", "sample"]},
                 "path": {"type": "string", "description": "The sound file of a sample: WAV, FLAC, MP3 or OGG"},
                 "clip": {"type": "integer", "minimum": 0, "description": "Or the part of the file that this audio clip plays"}})
             ),
@@ -631,6 +631,12 @@ pub fn turn_synth(s: &mut SuperSynth, patch: &Value) -> Result<(), String> {
     s.chains(crate::bass::tame_chain);
     Ok(())
 }
+/// The same for Strings, guitar and keys, such as `amp.drive`.
+pub fn turn_strings(s: &mut StringsKeys, patch: &Value) -> Result<(), String> {
+    turn_large(s, patch, "strings_keys", &["character", "copy"], |s, _| Some(&mut s.fx), StringsKeys::put)?;
+    crate::bass::tame_chain(&mut s.fx);
+    Ok(())
+}
 /// Turns the settings of an instrument that has effects of its own and settings that are not numbers. Those in
 /// `first` come before the rest, because they change what the others then turn.
 fn turn_large<T: Settings>(
@@ -832,6 +838,7 @@ fn sound_of(i: &Instrument) -> (&'static str, Value) {
         Instrument::Synth(s) => ("synth", changed(s, &Synth::default())),
         Instrument::Bass(s) => ("bass", s.changed()),
         Instrument::SuperSynth(s) => ("super_synth", s.changed()),
+        Instrument::StringsKeys(s) => ("strings_keys", s.changed()),
         Instrument::Drums(s) => ("drums", s.changed()),
         Instrument::Fm(s) => ("fm", changed(s, &Fm::default())),
         Instrument::Pluck(s) => ("pluck", changed(s, &Pluck::default())),
@@ -1156,6 +1163,7 @@ pub fn run(p: &mut Project, name: &str, a: &Value, own: &[Preset]) -> Result<Opt
                 None | Some("synth") => Instrument::Synth(Synth::default()),
                 Some("bass") => Instrument::Bass(Box::default()),
                 Some("super_synth") => Instrument::SuperSynth(Box::default()),
+                Some("strings_keys") => Instrument::StringsKeys(Box::default()),
                 Some("drums") => Instrument::Drums(Box::default()),
                 Some("fm") => Instrument::Fm(Fm::default()),
                 Some("pluck") => Instrument::Pluck(Pluck::default()),
@@ -1830,6 +1838,7 @@ fn set_channel(p: &mut Project, i: usize, mut patch: Map<String, Value>, own: &[
             Instrument::Synth(x) => turn(x, &s)?,
             Instrument::Bass(x) => turn_bass(x, &s, channels)?,
             Instrument::SuperSynth(x) => turn_synth(x, &s)?,
+            Instrument::StringsKeys(x) => turn_strings(x, &s)?,
             Instrument::Drums(x) => turn_drums(x, &s)?,
             Instrument::Fm(x) => turn(x, &s)?,
             Instrument::Pluck(x) => turn(x, &s)?,
@@ -1956,6 +1965,12 @@ fn sounds(a: &Value, own: &[Preset]) -> Result<Value, String> {
             "synth" => Synth::describe(),
             "bass" => Bass::describe(),
             "super_synth" => SuperSynth::describe(),
+            "strings_keys" => {
+                let mut v = StringsKeys::describe();
+                v["struck"]["settings"] = with_bodies(v["struck"]["settings"].take(), Body::all().map(Body::name).collect());
+                v["held"]["settings"] = with_bodies(v["held"]["settings"].take(), Breath::all().map(Breath::name).collect());
+                v
+            }
             "drums" => Drums::describe(),
             "fm" => Fm::describe(),
             "pluck" => Pluck::describe(),
@@ -2008,6 +2023,9 @@ fn sounds(a: &Value, own: &[Preset]) -> Result<Value, String> {
     let synth_riffs: Map<_, _> = (crate::super_synths::riffs().iter())
         .map(|r| (r.name.clone(), json!(format!("{}. {}", r.about, r.what.text()))))
         .collect();
+    let strums: Map<_, _> = (crate::strings_keys_presets::riffs().iter())
+        .map(|r| (r.name.clone(), json!(format!("{}. {}", r.about, r.what.text()))))
+        .collect();
     let gates: Map<_, _> = (crate::super_synths::gates().iter())
         .map(|r| (r.name.clone(), json!(format!("{}. {}", r.about, crate::super_synth::gate_text(&r.what)))))
         .collect();
@@ -2016,7 +2034,7 @@ fn sounds(a: &Value, own: &[Preset]) -> Result<Value, String> {
         drums.entry(d.group.clone()).or_insert_with(|| json!({}))[&d.name] = json!(d.about);
     }
     let beats: Map<_, _> = crate::drumkits::beats().iter().map(|b| (b.name.clone(), json!(b.about))).collect();
-    Ok(json!({"presets": groups, "kits": kits, "drums": drums, "beats": beats, "bass_patterns": riffs, "synth_patterns": synth_riffs, "synth_gates": gates, "chords": chords, "scales": scales}))
+    Ok(json!({"presets": groups, "kits": kits, "drums": drums, "beats": beats, "bass_patterns": riffs, "synth_patterns": synth_riffs, "synth_gates": gates, "strings_keys_patterns": strums, "chords": chords, "scales": scales}))
 }
 
 #[cfg(test)]

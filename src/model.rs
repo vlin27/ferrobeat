@@ -4,6 +4,7 @@ use crate::auto::Target;
 pub use crate::bass::Bass;
 pub use crate::drums::Drums;
 pub use crate::sounds::*;
+pub use crate::strings_keys::StringsKeys;
 pub use crate::super_synth::SuperSynth;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::sync::Arc;
@@ -68,6 +69,7 @@ pub enum Instrument {
     Synth(Synth),
     Bass(Box<Bass>),
     SuperSynth(Box<SuperSynth>),
+    StringsKeys(Box<StringsKeys>),
     Drums(Box<Drums>),
     Fm(Fm),
     Pluck(Pluck),
@@ -91,13 +93,14 @@ impl Instrument {
         match self {
             Instrument::Bass(b) => f(&mut b.fx),
             Instrument::Drums(d) => f(&mut d.fx),
+            Instrument::StringsKeys(s) => f(&mut s.fx),
             Instrument::SuperSynth(s) => s.chains(f),
             _ => {}
         }
     }
     /// Plays its notes itself, with effects and pages of its own.
     pub fn is_large(&self) -> bool {
-        matches!(self, Instrument::Bass(_) | Instrument::SuperSynth(_) | Instrument::Drums(_))
+        matches!(self, Instrument::Bass(_) | Instrument::SuperSynth(_) | Instrument::Drums(_) | Instrument::StringsKeys(_))
     }
     /// The sound file of every sample of every pad, `LAYERS` for each pad, empty where there is none.
     pub fn pad_files(&self) -> impl Iterator<Item = &str> {
@@ -112,6 +115,7 @@ impl Instrument {
         let (r, tune) = match self {
             Instrument::Struck(s) => (s.body.range()?, s.tune),
             Instrument::Held(s) => (s.body.range(), s.tune),
+            Instrument::StringsKeys(s) => return s.range(),
             _ => return None,
         };
         let at = |k: u8| (k as f32 - tune).round().clamp(0.0, 127.0) as u8;
@@ -183,10 +187,10 @@ pub struct Feel {
     pub filter: f32,
     /// Multiplies the fade-out after the note.
     pub release: f32,
-    /// Bass and Synth only: how many steps it takes to sweep up, or below 0 down. 0 is no sweep.
+    /// Bass, Synth and StringsKeys only: how many steps it takes to sweep up, or below 0 down. 0 is no sweep.
     #[serde(skip_serializing_if = "is_still")]
     pub sweep: f32,
-    /// Bass and Synth only: how many semitones it bends away from its key by its end.
+    /// Bass, Synth and StringsKeys only: how many semitones it bends away from its key by its end.
     #[serde(skip_serializing_if = "is_still")]
     pub bend: f32,
 }
@@ -677,6 +681,7 @@ impl Project {
                 Instrument::Synth(s) => s.tame(),
                 Instrument::Bass(s) => s.tame(),
                 Instrument::SuperSynth(s) => s.tame(),
+                Instrument::StringsKeys(s) => s.tame(),
                 Instrument::Drums(s) => s.tame(),
                 Instrument::Fm(s) => s.tame(),
                 Instrument::Pluck(s) => s.tame(),

@@ -4,6 +4,7 @@
 
 use crate::auto::{self, Curve, Target, Tempo};
 use crate::dsp::bass::{Beat, Hit, Player};
+use crate::dsp::strings_keys::StringsPlayer;
 use crate::dsp::super_synth::SuperPlayer;
 use crate::dsp::drums::{self, Out};
 use crate::dsp::*;
@@ -60,6 +61,7 @@ pub struct Song {
 struct Own {
     player: Option<Box<Player>>,
     synth: Option<Box<SuperPlayer>>,
+    strings: Option<Box<StringsPlayer>>,
     kit: Option<Box<drums::Player>>,
     /// The inserts that single pads of a kit go to, each with a line that keeps it in time.
     outs: Vec<Out>,
@@ -262,8 +264,10 @@ impl Song {
     pub fn compile(project: &Project, samples: Vec<Option<Arc<Sample>>>, pattern: usize) -> Song {
         // The waves of held instruments are made here, because the audio thread has no time for it.
         for c in &project.channels {
-            if let Instrument::Held(s) = &c.instrument {
-                s.body.prepare();
+            match &c.instrument {
+                Instrument::Held(s) => s.body.prepare(),
+                Instrument::StringsKeys(s) => s.prepare(),
+                _ => {}
             }
         }
         let pattern = pattern.min(project.patterns.len() - 1);
@@ -353,6 +357,7 @@ impl Song {
                 ..Own::default()
             },
             Instrument::SuperSynth(s) => Own { synth: Some(Box::new(SuperPlayer::new(s, rate))), ..Own::default() },
+            Instrument::StringsKeys(s) => Own { strings: Some(Box::new(StringsPlayer::new(s, rate))), ..Own::default() },
             Instrument::Drums(d) => {
                 let mut to: Vec<usize> = d.pads.iter().flat_map(|p| [p.output, p.send_to]).flatten().collect();
                 to.sort_unstable();
@@ -788,6 +793,13 @@ impl Engine {
             }
             return;
         }
+        if let Instrument::StringsKeys(_) = &c.instrument {
+            if let Some(p) = self.own.get_mut(ev.channel).and_then(|o| o.strings.as_mut()) {
+                self.born += !ev.slide as u64;
+                p.play(Hit { key: ev.key, vel: ev.vel, gate: ev.len, slide: ev.slide, feel: ev.feel }, delay);
+            }
+            return;
+        }
         if let Instrument::Drums(d) = &c.instrument {
             if let Some(p) = self.own.get_mut(ev.channel).and_then(|o| o.kit.as_mut()) {
                 p.play(Hit { key: ev.key, vel: ev.vel, gate: ev.len, slide: ev.slide, feel: ev.feel }, delay, d, self.rate);
@@ -845,6 +857,10 @@ impl Engine {
         self.players().for_each(Player::let_go_all);
         self.synths().for_each(SuperPlayer::let_go_all);
         self.kits().for_each(drums::Player::let_go_all);
+        self.strings().for_each(StringsPlayer::let_go_all);
+    }
+    fn strings(&mut self) -> impl Iterator<Item = &mut StringsPlayer> {
+        self.own.iter_mut().filter_map(|o| o.strings.as_deref_mut())
     }
     fn synths(&mut self) -> impl Iterator<Item = &mut SuperPlayer> {
         self.own.iter_mut().filter_map(|o| o.synth.as_deref_mut())
@@ -882,6 +898,9 @@ impl Engine {
                         std::mem::swap(&mut n.dip, &mut o.dip);
                     }
                     if let (Some(n), Some(o)) = (&mut n.synth, &mut o.synth) {
+                        n.go_on(o);
+                    }
+                    if let (Some(n), Some(o)) = (&mut n.strings, &mut o.strings) {
                         n.go_on(o);
                     }
                     if n.kit.is_some() && o.kit.is_some() {
@@ -971,6 +990,9 @@ impl Engine {
                 if let Some(p) = self.own.get_mut(channel).and_then(|o| o.synth.as_mut()) {
                     p.let_go(key);
                 }
+                if let Some(p) = self.own.get_mut(channel).and_then(|o| o.strings.as_mut()) {
+                    p.let_go(key);
+                }
                 if let Some(p) = self.own.get_mut(channel).and_then(|o| o.kit.as_mut()) {
                     p.let_go(key);
                 }
@@ -981,6 +1003,7 @@ impl Engine {
                 self.voices.iter_mut().for_each(Voice::kill);
                 self.players().for_each(Player::silence);
                 self.synths().for_each(SuperPlayer::silence);
+                self.strings().for_each(StringsPlayer::silence);
                 self.kits().for_each(drums::Player::silence);
                 self.own.iter_mut().flat_map(|o| &mut o.fx).for_each(FxState::clear);
                 self.fx.iter_mut().flatten().for_each(FxState::clear);
@@ -1013,6 +1036,7 @@ impl Engine {
         let playing = self.own.iter().filter(|o| o.player.as_ref().is_some_and(|p| p.sounding)).count();
         let more: usize = self.own.iter().filter_map(|o| o.synth.as_ref()).map(|p| p.sounding()).sum();
         let hits: usize = self.own.iter().filter_map(|o| o.kit.as_ref()).map(|k| k.sounding()).sum();
+        let more = more + self.own.iter().filter_map(|o| o.strings.as_ref()).map(|p| p.sounding()).sum::<usize>();
         s.voices.store(self.voices.iter().filter(|v| v.active).count() + playing + more + hits, Relaxed);
         let load = t0.elapsed().as_secs_f32() * self.rate / out.len().max(1) as f32;
         let old = f32::from_bits(s.load.load(Relaxed));
@@ -1195,6 +1219,13 @@ impl Engine {
                 let pos = self.playing.then_some(self.at);
                 let scene = Scene { rate, bpm, pos, ticks: tps, key: &[] };
                 // Even in silence, so that what never starts over keeps running.
+                player.render(&mut tmp[..n], s, &Beat { rate, ticks: tps, pitch: c.pitch }, &scene);
+                any |= player.busy();
+            } else if let Instrument::StringsKeys(s) = &c.instrument {
+                let Some(player) = self.own.get_mut(ci).and_then(|o| o.strings.as_mut()) else { continue };
+                any = player.busy();
+                let pos = self.playing.then_some(self.at);
+                let scene = Scene { rate, bpm, pos, ticks: tps, key: &[] };
                 player.render(&mut tmp[..n], s, &Beat { rate, ticks: tps, pitch: c.pitch }, &scene);
                 any |= player.busy();
             } else if let Instrument::Drums(d) = &c.instrument {
@@ -2332,14 +2363,14 @@ mod tests {
             }
             e
         };
-        for (i, name) in ["Bass: held low", "Synth: leads", "Drum kits in one"].iter().enumerate() {
+        for (i, name) in ["Bass: held low", "Synth: leads", "Drum kits in one", "Played: guitars"].iter().enumerate() {
             let preset = crate::presets::all().iter().find(|q| q.group == *name).unwrap_or_else(|| panic!("{name}"));
             let mut c = Project::empty().channels[0].clone();
             (c.name, c.insert) = (name.to_string(), i + 1);
             preset.put_on(&mut c);
             c.instrument.chains(|fx| *fx = large.iter().enumerate().map(|(n, k)| Slot { id: n as u32 + 1, on: true, effect: wet(*k) }).collect());
             p.channels.push(c);
-            let key = [36, 60, 36][i];
+            let key = [36, 60, 36, 52][i];
             p.patterns[0].notes.push((0..4).map(|n| Note::new(n * 4 * STEP, 3 * STEP, key, 0.9)).collect());
             p.inserts[i + 1].fx = large.iter().enumerate().map(|(n, k)| Slot { id: n as u32 + 1, on: true, effect: Effect::new(*k) }).collect();
         }
@@ -2356,7 +2387,7 @@ for (a, b) in back.channels.iter().zip(&p.channels) {
         let y = play(&back);
         assert!(y.iter().flatten().all(|v| v.is_finite()) && top(&y) <= 1.01, "{}", top(&y));
         // Each is heard on its own, also through a room inside it, which has to be made ready before it plays.
-        for i in 0..3 {
+        for i in 0..4 {
             let mut q = back.clone();
             q.channels.iter_mut().enumerate().for_each(|(n, c)| c.mute = n != i);
             q.inserts[i + 1].fx.clear();

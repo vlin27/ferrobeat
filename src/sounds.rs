@@ -292,6 +292,7 @@ impl Drum {
 
 settings!(
     /// Real things that are hit or plucked: pianos, guitars, basses, mallets, bells, drums. Played from measurements.
+    #[derive(Copy)]
     Struck {
         body: Body = Body::new("grand").unwrap(), "What is hit or plucked. get_sounds lists them all";
         let_ring: bool = false, "Ring on after the note ends, as drums and bells do";
@@ -326,6 +327,7 @@ settings!(
 
 settings!(
     /// Real things that are bowed, blown or sung: strings, brass, woodwind, pipes, choirs. Played from measurements.
+    #[derive(Copy)]
     Held {
         body: Breath = Breath::new("violins").unwrap(), "What is bowed, blown or sung. get_sounds lists them all";
         ---
@@ -358,6 +360,7 @@ settings!(
 
 settings!(
     /// An organ with tone wheels and a turning speaker.
+    #[derive(Copy)]
     Organ {
         fast: bool = false, "The speaker turns fast instead of slow";
         third: bool = true, "The percussion plays the third harmonic instead of the second";

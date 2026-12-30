@@ -386,7 +386,7 @@ impl App {
             ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
             match &mut c.instrument {
                 Instrument::Plugin(p) => plugin = Some(p.id),
-                Instrument::Bass(_) | Instrument::SuperSynth(_) | Instrument::Drums(_) => {}
+                Instrument::Bass(_) | Instrument::SuperSynth(_) | Instrument::Drums(_) | Instrument::StringsKeys(_) => {}
                 Instrument::Synth(s) => {
                     section(ui, "Oscillators", |ui| {
                         ui.vertical(|ui| {
@@ -549,6 +549,7 @@ impl App {
         self.bass(ui);
         self.super_synth(ui);
         self.drums(ui);
+        self.strings_keys(ui);
     }
     pub fn test_hit(&mut self, ui: &Ui, key: u8, vel: f32) {
         // On and off together would cancel out, so let the note ring for a moment.

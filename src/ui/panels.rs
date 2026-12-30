@@ -151,6 +151,7 @@ impl App {
             Some(Instrument::Bass(_)) => (Editor::Sampler, "Bass", "Everything the bass can do: its sound, movement, patterns and effects"),
             Some(Instrument::Drums(_)) => (Editor::Sampler, "Drums", "Everything the drums can do: pads, sounds, samples, movement, beats and effects"),
             Some(Instrument::SuperSynth(_)) => (Editor::Sampler, "Synth", "Everything the synth can do: its tones, filters, movement, notes, layers and effects"),
+            Some(Instrument::StringsKeys(_)) => (Editor::Sampler, "Instrument", "Everything Strings, guitar and keys can do: its sound, playing, body, amplifier, movement, patterns and effects"),
             _ => (Editor::Sampler, "Sampler", "The recording a sampler plays, to trim, loop and slice"),
         };
         for (e, name, tip) in [

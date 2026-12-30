@@ -242,7 +242,7 @@ impl Widget for Knob<'_> {
         let w = (self.size / 11.0).max(2.0);
         p.circle_filled(c, rad - w, if r.hovered() || r.dragged() { HOVER } else { RAISED });
         p.add(Shape::line(arc(0.0, 1.0), Stroke::new(w, BG)));
-        let origin = if lo < 0.0 { to_t(0.0) } else { 0.0 };
+        let origin = if lo < 0.0 && hi > 0.0 { to_t(0.0) } else { 0.0 };
         p.add(Shape::line(arc(origin, t), Stroke::new(w, ACCENT)));
         let an = (0.75 + 1.5 * t) * std::f32::consts::PI;
         p.line_segment([c + Vec2::angled(an) * rad * 0.25, c + Vec2::angled(an) * (rad - w)], Stroke::new(1.5, TEXT));

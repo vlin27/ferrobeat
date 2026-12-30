@@ -64,6 +64,11 @@ Press F1 in the app for the shortcuts.
 - Drums: 32 pads, each made of a sliding tone, a second tone, a click, noise or metal, a worked-out drum skin, a real
   drum's measurements and your own sound files, in any mix. A filter, drive, repeats, cut groups and a mixer track for each
   pad, 16 step patterns, and the same Character switch and movement as Bass. 42 drums, 12 kits and 25 beats come with it
+- Strings, guitar and keys: any measured instrument, an organ, or a string worked out from scratch, played as a person
+  plays it. It lays chords over the strings of 14 tunings and strums or picks them in a rhythm, with twelve ways to play a
+  note, from palm-muted to harmonics, and the noises of the hands. Then a pickup, a wooden body, strings that ring along, a
+  wah, nine amplifiers with eight loudspeakers, a turning speaker, and the same Character switch and movement as Bass. 44
+  sounds and 12 rhythms come with it
 - Sampler: record or load a sound, trim it, loop it, and play it in tune from the keys. It can find the note by itself
 - Slice a recording at every hit, by beats or by hand, and give each slice its own loudness, panning, pitch and direction
 - Stretch a sample to the song's tempo, or move its pitch and leave its speed alone
@@ -206,6 +211,8 @@ note only reach the built-in instruments, not VST3 ones. A sampler plays one rec
 | `src/moves.rs`, `src/dsp/moves.rs` | What turns the knobs of a large effect by itself |
 | `src/effects.rs`, `src/effects.json` | Ready-made sounds and patterns for the large effects |
 | `src/dsp/acoustic.rs` | Struck, plucked, bowed, blown and sung sounds, and the organ |
+| `src/strings_keys.rs`, `src/dsp/strings_keys.rs`, `src/dsp/strings_keys/` | Strings, guitar and keys: its settings, and its sound |
+| `src/strings_keys_presets.rs`, `src/strings_keys_presets.json` | Its ready-made sounds and rhythms |
 | `src/engine.rs` | Real-time engine: scheduling, mixing, offline render |
 | `src/auto.rs` | Automation curves and what they can control |
 | `src/plugins.rs` | Finding, loading and running VST3 plugins |
