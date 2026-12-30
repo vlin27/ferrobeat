@@ -171,16 +171,6 @@ impl App {
             ui.checkbox(&mut self.all_steps, "All")
                 .on_hover_text("Show every instrument, also those that other tracks play");
         }
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            for (on, name, tip) in [
-                (&mut self.show_sound, "Sound", "Settings of the instrument"),
-                (&mut self.show_fx, "Effects", "Effects on the track, and where its sound goes"),
-            ] {
-                if ui.available_width() > 60.0 && ui.selectable_label(*on, name).on_hover_text(tip).clicked() {
-                    *on = !*on;
-                }
-            }
-        });
     }
 
     /// Which of the track's instruments the notes are for, when it has several.

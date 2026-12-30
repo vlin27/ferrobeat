@@ -538,7 +538,7 @@ impl App {
                         ui.label(RichText::new("Repeats every").color(DIM));
                         for n in [1, 2, 4, 8] {
                             let t = if n == 1 { "1 bar".into() } else { format!("{n} bars") };
-                            if ui.selectable_label(bars == n && pat.steps % 16 == 0, t).clicked() {
+                            if ui.selectable_label(bars == n && pat.steps.is_multiple_of(16), t).clicked() {
                                 pat.steps = n * 16;
                             }
                         }
@@ -619,7 +619,7 @@ impl App {
             }
             Page::Settings => {
                 pad.show(ui, |ui| {
-                    ScrollArea::vertical().id_salt("easy all").auto_shrink([false, false]).show(ui, |ui| {
+                    ScrollArea::both().id_salt("easy all").auto_shrink([false, false]).show(ui, |ui| {
                         ui.spacing_mut().item_spacing.y = 6.0;
                         if self.editor == Editor::Audio {
                             ui.horizontal_wrapped(|ui| self.audio_header(ui));

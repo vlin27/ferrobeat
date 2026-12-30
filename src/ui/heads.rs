@@ -358,12 +358,15 @@ impl App {
                 });
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ui
-                    .selectable_label(self.show_mixer, "Mixer")
-                    .on_hover_text("Volume, pan and effects beside each track (F9)")
-                    .clicked()
-                {
-                    self.show_mixer = !self.show_mixer;
+                // From right to left.
+                for (on, name, tip) in [
+                    (&mut self.show_sound, "Sound", "Show or hide the settings of the instrument"),
+                    (&mut self.show_fx, "Effects", "Show or hide the effects on the track, and where its sound goes"),
+                    (&mut self.show_mixer, "Mixer", "Show or hide volume, pan and effects beside each track (F9)"),
+                ] {
+                    if ui.selectable_label(*on, name).on_hover_text(tip).clicked() {
+                        *on = !*on;
+                    }
                 }
                 ui.add_space(6.0);
                 ui.spacing_mut().item_spacing.x = 0.0;

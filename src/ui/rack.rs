@@ -234,7 +234,8 @@ impl App {
             let c = &self.project.channels[self.channel];
             let both = sound::has_easy(&c.instrument);
             easy = both && !self.settings.advanced;
-            if both {
+            // The easy view has a page of its own for each.
+            if both && self.settings.full_view {
                 for (on, name, tip) in [
                     (false, "Main", "The few knobs that matter most"),
                     (true, "All settings", "Every setting of the same sound"),

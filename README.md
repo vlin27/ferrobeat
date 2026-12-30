@@ -2,7 +2,9 @@
 
 A pattern-based music studio for Linux and Windows, written in Rust.
 
-![A synthwave beat made through the AI tools, playing](docs/screenshot.png)
+![The easy view: a song as a table of sections and instruments](docs/easy.png)
+
+![The advanced view of the same song](docs/advanced.png)
 
 ## Run it
 
@@ -32,12 +34,22 @@ Press F1 in the app for the shortcuts.
 
 ## What works
 
+**Two views of the same song**
+
+- Easy: a table with the song's sections across and its instruments down. Click a square to hear, change or edit that
+  part. What you pick shows at the right with a few plain sliders. A change to the notes stays in that section, unless
+  you say otherwise
+- Advanced: a timeline where each track has its own volume, pan and effects beside it, and the notes, effects and sound
+  of the chosen track are below. Drag a track, a section or a panel by its edge to resize it
+- Switch at the top right at any time. Both can do everything, and nothing is lost on the way
+- Give tracks and sections your own name, icon and color, put them in any order, and hide or copy tracks
+
 **Sounds**
 
 - 224 real instruments: pianos, organs, mallets, guitars, basses, strings, brass, woodwinds, choirs, instruments from
   around the world, drums and percussion. All generated as you play, from measurements of real ones. No recordings inside
 - 64 synth sounds and drum machines, and 17 drum kits, from trap and drill to house, amapiano, rock and jazz. Save your own
-- Easy mode: pick a family and a sound, and turn a few plain knobs. Advanced mode shows every setting of the same sound
+- Pick a family and a sound, and turn a few plain knobs, or open every setting of the same sound
 - Synth with unison, sub, noise, pitch drop, filter and wobble; FM synth; plucked strings; 14 synthesised drums; sampler
 - Samples have a filter, and an envelope and wobble each for volume, pan, filter and pitch
 - 808s with slide notes, mono channels with glide, cut groups for hats
@@ -46,11 +58,12 @@ Press F1 in the app for the shortcuts.
 
 **Writing**
 
-- Channel rack with step buttons, patterns of up to 256 steps, swing per channel
-- Piano roll with chords, scales, slides, ghost notes, quantize, strum, arpeggio, humanize, chop and more
+- Step buttons for drums, patterns of up to 256 steps, swing per channel
+- Notes on a grid with chords, scales, slides, ghost notes, quantize, strum, arpeggio, humanize, chop and more
 - Velocity, pan, fine tuning, filter and release for each note, drawn below the notes
 - Live playing and recording from the computer keyboard or a MIDI keyboard
-- Playlist with 24 tracks: select, copy, repeat and cut clips, name and mute tracks
+- 24 tracks: select, copy, repeat and cut parts
+- Sections such as Verse and Chorus, which move, copy and stretch with all their music
 - Automation: right-click a knob, fader, plugin setting or the tempo, choose Automate, then draw its curve
 - Undo for everything
 
@@ -58,9 +71,9 @@ Press F1 in the app for the shortcuts.
 
 - Audio clips from WAV, FLAC, MP3 and OGG files. Fit tempo stretches one to the song without changing its pitch
 - Change a clip's pitch with or without its speed, play it backwards, and fade it in and out
-- Recording from a microphone or instrument onto the playlist, lined up with the song. Files go to `Music/Ferrobeat`
+- Recording from a microphone or instrument onto the timeline, lined up with the song. Files go to `Music/Ferrobeat`
 - Hear the microphone through the mixer and its effects
-- Sample browser: click to listen, drag to the playlist, double-click for a sampler channel
+- Sample browser: click to listen, drag to the timeline, double-click to play it with notes
 
 **Mixing**
 
@@ -97,7 +110,7 @@ saves over another file, and before it first saves over your file it keeps your 
 ## Use VST3 plugins
 
 Install plugins in the usual folder: `C:\Program Files\Common Files\VST3` on Windows, `~/.vst3` or `/usr/lib/vst3` on
-Linux. Then use Add channel, VST3 instrument, or "+ VST3 effect" in the mixer.
+Linux. Then use Add track, VST3 instrument, or "+ VST3 effect" among a track's effects.
 
 - Plugins must match your system: Windows plugins run on Windows, Linux plugins on Linux.
 - A plugin runs inside Ferrobeat, so one that crashes closes the app. Unsaved work is copied every minute and before
@@ -119,6 +132,8 @@ repository or in the app. Thanks to the people who made them:
 
 The koto, oud, duduk, tabla, taiko, choirs and distorted guitars, among others, are shaped by hand from related
 measurements, so they are further from the real thing.
+
+The type is [IBM Plex](https://github.com/IBM/plex), under the SIL Open Font License in `assets/fonts/OFL.txt`.
 
 ## Not there yet
 
@@ -147,10 +162,11 @@ note only reach the built-in instruments, not VST3 ones. VST3 effects always com
 | `src/stretch.rs` | Fitting recordings to the tempo, and slicing them |
 | `src/listen.rs` | Measuring a mix |
 | `src/sections.rs` | Song sections, and moving the music along with them |
+| `src/tracks.rs` | A track's name, icon, color and place |
 | `src/tools.rs` | The edits an AI assistant can make |
 | `src/styles.rs`, `src/styles.json` | How styles of music are made, and the first version of a song |
 | `src/mcp.rs` | The MCP server and its link to the open app |
-| `src/ui/` | The window. `sound.rs` holds Easy and Advanced |
+| `src/ui/` | The window. `easy.rs` is the easy view; `panels.rs`, `heads.rs` and `playlist.rs` the advanced one |
 | `measure/` | Python that measured the real instruments. Not needed to build |
 
 The one rule to keep: `Engine::process` runs on the audio thread and must never allocate, free, wait for a

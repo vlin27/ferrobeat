@@ -286,7 +286,7 @@ impl Project {
         let tempo = Tempo::new(self);
         for at in [w.start, w.end] {
             for i in 0..self.clips.len() {
-                let c = self.clips[i].clone();
+                let c = self.clips[i];
                 if c.lane == lane && c.start < at && at < c.start + c.len {
                     let (a, b) = (at - c.start, c.len);
                     let plen = self.patterns[c.pattern].len();

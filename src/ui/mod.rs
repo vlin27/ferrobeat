@@ -1493,6 +1493,8 @@ impl eframe::App for App {
         } else {
             self.easy_view(ui);
         }
+        // Ends a test note even when no panel with sounds is open.
+        self.test_sound(ui, false);
         self.windows(&ctx);
         self.knob_news(&ctx);
         self.track_undo(&ctx);
