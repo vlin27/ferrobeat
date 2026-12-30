@@ -25,7 +25,7 @@ def one(j):
     y = ours(n, k or 60, 1.0, len(x) / 48000 + (1 if not held else 0), len(x) / 48000)
     if held:                       # the steady part only: players never start a note the same way twice
         a = int(min(0.4 * 48000, len(x) * 0.25)); b = max(a + 4096, len(x) - 9600)
-        d = min(steady(x[a:b], z[a:b]) for z in (y, ours(n, k + 12, 1.0, len(x) / 48000, len(x) / 48000)))   # some files are named an octave low
+        d = min(steady(x[a:b], z[a:b]) for z in [y] + [ours(n, k + up, 1.0, len(x) / 48000, len(x) / 48000) for up in (12, 24)])   # some files are named octaves low
     else:
         x, y = [v / (K.loudness(v) + 1e-9) for v in (x, y)]
         d = K.distance(x, y)

@@ -75,7 +75,7 @@ impl Noise {
     }
     /// Adds noise that moves to the levels in `goal`. False when there is nothing to hear.
     fn run(&mut self, out: &mut [[f32; 2]], goal: &[f32; 12], width: f32, rng: &mut Rng) -> bool {
-        if goal.iter().chain(&self.gain).all(|g| *g < 1e-5) {
+        if goal.iter().chain(&self.gain).all(|g| *g < 3e-5) {
             self.gain = *goal;
             return false;
         }
@@ -135,6 +135,27 @@ impl Ring {
         })
     }
 
+    /// One more oscillator, if there is room.
+    fn add(&mut self, p: &Partial, ratio: f32, k: f32, phase: f32, lean: Option<f32>, width: f32) {
+        let n = self.n;
+        if n >= OSC {
+            return;
+        }
+        // Overtones sit a little to either side, low ones in the middle.
+        let lean = lean.unwrap_or([-0.8, 0.8, 0.35, -0.35][n % 4] * (n as f32 / 6.0).min(1.0)) * width;
+        self.ratio[n] = ratio;
+        (self.im[n], self.re[n]) = phase.sin_cos();
+        self.hit[0][n] = k * (1.0 - p.share);
+        self.hit[1][n] = k * p.share;
+        self.now[0][n] = self.hit[0][n];
+        self.now[1][n] = self.hit[1][n];
+        self.time[0][n] = p.fast;
+        self.time[1][n] = p.slow;
+        self.side[0][n] = 1.0 - lean;
+        self.side[1][n] = 1.0 + lean;
+        self.n = n + 1;
+    }
+
     /// Adds the sum of all oscillators, moving to the levels in `goal`.
     fn sum(&mut self, out: &mut [[f32; 2]], goal: &[f32; OSC]) -> bool {
         let mut acc = [[[0.0f32; LANES]; 2]; SLICE];
@@ -144,7 +165,7 @@ impl Ring {
             let r = group * LANES..(group + 1) * LANES;
             let get = |v: &[f32; OSC]| -> [f32; LANES] { v[r.clone()].try_into().unwrap() };
             let (mut gain, to) = (get(&self.gain), get(goal));
-            if gain.iter().chain(&to).all(|g| *g < 3e-6) {
+            if gain.iter().chain(&to).all(|g| *g < 2e-5) {
                 self.gain[r].copy_from_slice(&to);
                 continue;
             }
@@ -208,10 +229,9 @@ impl Voice {
         r.since = 0.0;
         r.seen = [f32::NAN; 6];
         let soft = ((1.0 - self.vel) / 0.7).clamp(0.0, 1.3) * s.velocity / 0.7;
-        let mut n = 0;
+        r.n = 0;
         let copies = if s.detune > 0.0 { 2 } else { 1 };
         let mean = s.position > 0.0;
-        let room = (OSC / LANES) * LANES;
         for up in 0..if s.octave > 0.0 { 2 } else { 1 } {
             for p in &hit.partials {
                 if up == 1 && p.ratio > 12.0 {
@@ -240,34 +260,16 @@ impl Voice {
                 }
                 let ratio = q.ratio * q.ratio.max(0.1).powf(s.stretch) * if up == 1 { 2.0 } else { 1.0 };
                 for c in 0..copies {
-                    if n == room {
-                        break;
-                    }
-                    let off = if copies == 2 { (c as f32 - 0.5) * s.detune / 1200.0 } else { 0.0 };
-                    let lean = if copies == 2 {
-                        (c as f32 * 2.0 - 1.0) * 0.6
-                    } else {
-                        // Overtones sit a little to either side, low ones in the middle.
-                        [-0.45, 0.45, 0.2, -0.2][n % 4] * (n as f32 / 6.0).min(1.0)
-                    } * s.width;
-                    let k = level / copies as f32 * if copies == 2 { 1.3 } else { 1.0 };
-                    r.ratio[n] = ratio * off.exp2();
                     let phase = q.phase + if up == 1 || c == 1 { self.rng.next() * 0.6 } else { 0.0 };
-                    (r.im[n], r.re[n]) = phase.sin_cos();
-                    r.hit[0][n] = k * (1.0 - q.share);
-                    r.hit[1][n] = k * q.share;
-                    r.now[0][n] = r.hit[0][n];
-                    r.now[1][n] = r.hit[1][n];
-                    r.time[0][n] = q.fast;
-                    r.time[1][n] = q.slow;
-                    r.side[0][n] = 1.0 - lean;
-                    r.side[1][n] = 1.0 + lean;
-                    n += 1;
+                    let k = level / copies as f32 * if copies == 2 { 1.3 } else { 1.0 };
+                    let off = if copies == 2 { (c as f32 - 0.5) * s.detune / 1200.0 } else { 0.0 };
+                    let lean = if copies == 2 { Some((c as f32 * 2.0 - 1.0) * 0.6) } else { None };
+                    r.add(&q, ratio * off.exp2(), k, phase, lean, s.width);
                 }
             }
         }
-        r.n = n;
         // The rest are silent.
+        let n = r.n;
         for v in r.hit.iter_mut().chain(&mut r.now) {
             v[n..].fill(0.0);
         }
@@ -308,13 +310,20 @@ impl Voice {
         let bend = if s.bend != 0.0 { s.bend * (-t / (s.bend_time * 0.4)).exp() } else { 0.0 };
         let vib = s.vibrato / 100.0 * (self.lfo * TAU).sin() * ((t - 0.1) / 0.3).clamp(0.0, 1.0);
         let pitch = key + s.tune + bend + vib;
-        let now = [pitch, s.tone, s.ring, s.damping, off as u8 as f32, s.release];
+        let again = if !self.again {
+            0.0
+        } else if pitched {
+            1.0 / 0.06
+        } else {
+            1.0 / 0.4
+        };
+        let now = [pitch, s.tone, s.ring, s.damping, off as u8 as f32 + again, s.release];
         if now != r.seen {
             let hz = if pitched { key_hz(pitch) } else { 2f32.powf((pitch - STEP_KEY as f32) / 12.0) };
             let turn = now[0] != r.seen[0];
             let rest = now[1..] != r.seen[1..];
             let full = rest || (pitch - r.seen[0]).abs() > 0.5;
-            let stop = if off { 1.0 / (s.release * 0.3) } else { 0.0 };
+            let stop = again + if off { 1.0 / (s.release * 0.3) } else { 0.0 };
             for i in 0..r.n {
                 let f = r.ratio[i] * hz;
                 if turn {
@@ -349,7 +358,7 @@ impl Voice {
         }
         let ringing = r.sum(y, &goal);
         let u = r.since + len as f32 * 0.5 * dt;
-        let gone = if off { (-dt * len as f32 / (s.release * 0.3)).exp() } else { 1.0 };
+        let gone = (-dt * len as f32 * (again + if off { 1.0 / (s.release * 0.3) } else { 0.0 })).exp();
         self.env *= gone;
         let hiss: [f32; 12] = std::array::from_fn(|b| {
             let h = &r.hiss[b];
@@ -435,10 +444,10 @@ impl Voice {
             r.noise = Noise::default();
             r.noise.tune(1.0, play.rate);
             r.shape = Default::default();
-            for i in 0..PLAYERS {
+            for (i, p) in r.players.iter_mut().enumerate() {
                 let mut x = || self.rng.next();
                 let t = if many { i as f32 / (count - 1) as f32 * 2.0 - 1.0 } else { 0.0 };
-                r.players[i] = Player {
+                *p = Player {
                     at: if many { x() * 0.5 + 0.5 } else { 0.0 },
                     below: x() * 0.5 + 0.5,
                     // The first sits in the middle, the others further and further out.

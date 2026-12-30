@@ -301,8 +301,10 @@ pub fn index(a: &Value, k: &str, len: usize) -> Result<usize, String> {
 }
 fn number(a: &Value, k: &str, lo: f64, hi: f64) -> Result<Option<f64>, String> {
     match arg::<f64>(a, k)? {
-        Some(v) if !(lo..=hi).contains(&v) => Err(format!("'{k}' must be from {lo} to {hi}")),
-        v => Ok(v),
+        // The limits come from 32-bit numbers, so 0.05 may sit a hair outside of them.
+        Some(v) if v >= lo - 1e-6 * lo.abs() && v <= hi + 1e-6 * hi.abs() => Ok(Some(v.clamp(lo, hi))),
+        Some(_) => Err(format!("'{k}' must be from {} to {}", lo as f32, hi as f32)),
+        None => Ok(None),
     }
 }
 fn no_strangers(a: &Value, known: &[&str]) -> Result<(), String> {
@@ -1198,5 +1200,28 @@ mod tests {
             assert!(v.as_object().unwrap().len() > 3, "{k}");
         }
         call(&mut Project::demo(), "get_sounds", json!({})).unwrap();
+    }
+
+    #[test]
+    fn measured_instruments_can_be_built_and_automated() {
+        for (kind, body) in [("struck", Some("steel")), ("held", Some("oboe")), ("organ", None)] {
+            let mut p = Project::empty();
+            let settings = body.map_or(json!({}), |b| json!({"body": b}));
+            call(&mut p, "add_channel", json!({"name": "x", "kind": kind, "settings": settings})).unwrap();
+            let ch = p.channels.len() - 1;
+            assert_eq!(sound_of(&p.channels[ch].instrument).1.get("body").and_then(Value::as_str), body);
+            let list = call(&mut p, "get_sounds", json!({"settings": kind})).unwrap();
+            let mut moved = 0;
+            for (name, about) in list.as_object().unwrap() {
+                let (Some(lo), Some(hi)) = (about.get("from"), about.get("to")) else { continue };
+                let points = json!([{"bar": 0, "value": lo}, {"bar": 2, "value": hi}]);
+                call(&mut p, "write_automation", json!({"channel": ch, "setting": name, "points": points}))
+                    .unwrap_or_else(|e| panic!("{kind} {name}: {e}"));
+                moved += 1;
+            }
+            assert!(moved > 12, "{kind}: {moved}");
+            let bad = json!({"channel": ch, "settings": {"body": "kazoo"}});
+            assert!(call(&mut p, "set_channel", bad).is_err());
+        }
     }
 }

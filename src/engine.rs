@@ -625,6 +625,10 @@ impl Engine {
                 }
             }
         }
+        if matches!(c.instrument, Instrument::Struck(_)) {
+            let old = |v: &&mut Voice| v.active && v.channel == ev.channel && v.key == ev.key && !v.begins_at(delay);
+            self.voices.iter_mut().filter(old).for_each(Voice::hit_again);
+        }
         let glide = c.glide * self.rate;
         self.born += 1;
         let slot = self

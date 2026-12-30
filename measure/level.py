@@ -41,7 +41,7 @@ if __name__ == "__main__":
         got = p.map(one, [n for n in names if n not in synth], 4)
     out = []
     for n, g, loud, peak in got:
-        k = float(old.get(n, 1)) * (min(0.6 / peak, 0.1 / loud) if g in DRUMS else min(0.055 / loud, 0.6 / peak))
+        k = float(old.get(n, 1)) * (min(0.6 / peak, 0.1 / loud) if g in DRUMS else min(0.08 / loud, 0.6 / peak))
         out.append(f"{n}\t{np.clip(k, 0.02, 30):.2f}")
         print(f"{n:24} {g:26} loud {loud:.4f} peak {peak:.3f}")
     open("../src/levels.txt", "w").write("\n".join(out) + "\n")

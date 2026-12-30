@@ -124,6 +124,8 @@ pub struct Voice {
     delay: usize,
     gate: f64, // ticks left until note-off
     released: bool,
+    /// The same string, bar or cymbal was hit again, so this hit gives way.
+    again: bool,
     /// Nothing has sounded yet.
     fresh: bool,
     time: f32,
@@ -215,6 +217,7 @@ impl Voice {
             delay: 0,
             gate: 0.0,
             released: false,
+            again: false,
             fresh: true,
             time: 0.0,
             env: 0.0,
@@ -267,6 +270,10 @@ impl Voice {
     }
     pub fn kill(&mut self) {
         self.kill.get_or_insert(1.0);
+    }
+    /// Something new hits what this voice is ringing on.
+    pub fn hit_again(&mut self) {
+        self.again = true;
     }
     /// Fades out from `delay` frames into the next chunk.
     pub fn cut_at(&mut self, delay: usize) {
