@@ -567,6 +567,15 @@ impl Project {
                 b.dip_from = b.dip_from.filter(|c| *c != i).map(|c| c - (c > i) as usize);
             }
         }
+        let moved = |fx: &mut Vec<Slot>| {
+            for s in fx {
+                if let Effect::Voice(v) = &mut s.effect {
+                    v.from = v.from.filter(|c| *c != i).map(|c| c - (c > i) as usize);
+                }
+            }
+        };
+        self.inserts.iter_mut().for_each(|x| moved(&mut x.fx));
+        self.channels.iter_mut().for_each(|c| c.instrument.chains(moved));
         self.curves.retain_mut(|c| match &mut c.target {
             Target::Channel { channel, .. } if *channel == i => false,
             Target::Channel { channel, .. } => {

@@ -98,6 +98,8 @@ pub trait Large: Settings + 'static {
     fn set_character(&mut self, c: Character);
     /// Sets what is not a number. `None` if there is no such setting.
     fn put(&mut self, name: &str, v: &Value) -> Option<Result<(), String>>;
+    /// What stays when a ready-made sound takes the place of `old`, such as which channel it follows.
+    fn keep(&mut self, _old: &Self) {}
     /// Names that change several things at once. They come first, so that the rest can change them again.
     const EARLY: &[&str] = &["character"];
 }
@@ -112,7 +114,9 @@ pub fn turn<T: Large>(x: &mut T, patch: &Map<String, Value>) -> Result<(), Strin
         if k == "preset" {
             let name = v.as_str().unwrap_or("");
             let found = find(kind, name).and_then(|r| T::of(&r.effect));
-            *x = found.ok_or_else(|| format!("There is no ready-made '{name}'. get_sounds lists them with settings '{kind:?}'."))?.clone();
+            let mut new = found.ok_or_else(|| format!("There is no ready-made '{name}'. get_sounds lists them with settings '{kind:?}'."))?.clone();
+            new.keep(x);
+            *x = new;
         } else if let Some((to, r)) = x.knob(k) {
             let n = v.as_f64().ok_or_else(|| format!("'{k}' must be a number"))?;
             if !(r.lo as f64 - 1e-6..=r.hi as f64 + 1e-6).contains(&n) {
@@ -151,6 +155,27 @@ mod tests {
         p.inserts[1] = Insert { volume: 0.7, ..p.inserts[1].clone() };
         p
     }
+    /// Something like a voice with a melody, and a muted channel with chords.
+    fn singer() -> Project {
+        let mut p = song();
+        p.channels.clear();
+        p.patterns.truncate(1);
+        p.patterns[0].notes.clear();
+        let sing = Synth { cutoff: 900.0, resonance: 0.45, attack: 0.03, sustain: 0.9, release: 0.1, ..Synth::default() };
+        p.add_channel("Voice", Instrument::Synth(sing.clone()));
+        p.add_channel("Chords", Instrument::Synth(sing));
+        p.channels[1].mute = true;
+        p.channels.iter_mut().for_each(|c| c.insert = 1);
+        let tune = [(0, 57, 4), (4, 60, 2), (6, 62, 2), (8, 64, 6), (16, 62, 3), (20, 60, 4), (24, 55, 6)];
+        p.patterns[0].notes[0] = tune.iter().map(|(at, k, l)| Note { feel: Feel { fine: [18.0, -22.0][*at as usize / 4 % 2], ..Feel::default() }, ..Note::new(at * STEP, l * STEP, *k, 0.8) }).collect();
+        let chord = |at: u32, k: [u8; 4]| k.map(|k| Note::new(at * STEP, 15 * STEP, k, 0.8));
+        p.patterns[0].notes[1] = [chord(0, [45, 52, 60, 64]), chord(16, [43, 50, 59, 62])].concat();
+        p.patterns[0].steps = 32;
+        p.clips = vec![Clip::new(0, 0, 0, 4 * BAR)];
+        p.audio.clear();
+        p.curves.clear();
+        p
+    }
     fn hear(p: &Project) -> Vec<[f32; 2]> {
         let part = Some((0.0, 4.0 * BAR as f64));
         engine::render_part(engine::Song::compile(p, vec![None; p.channels.len()], 0), true, 48000, part, true).taps.inserts[1].clone()
@@ -175,6 +200,8 @@ mod tests {
     fn ready_made_ones_are_equally_loud_and_all_different() {
         let mut wrong = vec![];
         for k in FxKind::ALL.iter().copied().filter(|k| k.large()) {
+            // One voice that sings, and chords to follow, for the effect that is made for that.
+            let song = if k == FxKind::Voice { singer } else { song };
             let plain = hear(&song());
             let goal = listen::loudness(&plain, 48000.0).unwrap();
             let all: Vec<_> = of(k).collect();
@@ -182,7 +209,11 @@ mod tests {
                 let runs: Vec<_> = all.chunks(all.len().div_ceil(4)).map(|l| t.spawn(move || {
                     l.iter().map(|r| {
                         let mut p = song();
-                        p.inserts[1].fx = vec![crate::sounds::Slot { id: 1, on: true, effect: r.effect.clone() }];
+                        let mut effect = r.effect.clone();
+                        if let Effect::Voice(v) = &mut effect {
+                            v.from = Some(1);
+                        }
+                        p.inserts[1].fx = vec![crate::sounds::Slot { id: 1, on: true, effect }];
                         hear(&p)
                     }).collect::<Vec<_>>()
                 })).collect();

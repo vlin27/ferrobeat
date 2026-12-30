@@ -36,6 +36,7 @@ mod sections;
 mod skills;
 mod sounds;
 mod stereo;
+mod voice;
 mod stretch;
 mod styles;
 mod super_synth;

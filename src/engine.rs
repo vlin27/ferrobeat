@@ -188,6 +188,24 @@ impl Graph {
     }
 }
 
+/// A note that is down, how many ticks it lasts from where it begins, and whether someone is playing it.
+struct Pressed {
+    at: crate::dsp::voice::Down,
+    left: f64,
+    live: bool,
+}
+struct Down(Vec<Pressed>);
+impl Down {
+    /// Tells an effect that follows a channel what that channel plays.
+    fn tell(&self, to: &mut FxState, e: &Effect) {
+        if let Effect::Voice(v) = e {
+            to.hear(self.0.iter().filter(|d| Some(d.at.channel) == v.from).map(|d| d.at));
+        }
+    }
+}
+/// The most notes that effects can follow at once.
+const PRESSED: usize = 256;
+
 /// Holds sound back by a number of frames.
 struct Line {
     buf: Vec<[f32; 2]>,
@@ -442,6 +460,8 @@ pub struct Scope {
     pub ring: Vec<[AtomicU32; 2]>,
     /// How far Loudness turns the sound down, in dB.
     pub meters: [AtomicU32; crate::dsp::loudness::METERS],
+    /// The note that is sung now and the one that comes out, for the effect Voice. Not a number if there is none.
+    pub notes: [AtomicU32; 2],
 }
 impl Scope {
     pub const LEN: usize = 8192;
@@ -483,6 +503,7 @@ impl Default for Shared {
                 i: Default::default(),
                 ring: (0..Scope::LEN).map(|_| Default::default()).collect(),
                 meters: Default::default(),
+                notes: [AtomicU32::new(f32::NAN.to_bits()), AtomicU32::new(f32::NAN.to_bits())],
             },
         }
     }
@@ -601,6 +622,8 @@ pub struct Engine {
     start: f64,
     ch_gain: Vec<[f32; 2]>,
     in_gain: [[f32; 2]; INSERTS],
+    /// The notes that are down, for effects that follow them.
+    down: Down,
     /// By insert, then by slot.
     fx: Vec<Vec<FxState>>,
     /// By channel.
@@ -714,6 +737,7 @@ impl Engine {
             start: 0.0,
             ch_gain,
             in_gain,
+            down: Down(Vec::with_capacity(PRESSED)),
             fx,
             own,
             ch_keys: vec![[[0.0; 2]; CHUNK]; MAX_CHANNELS],
@@ -743,6 +767,10 @@ impl Engine {
     fn note_on(&mut self, ev: Event, delay: usize) {
         if ev.channel >= self.song.project.channels.len() {
             return;
+        }
+        if !ev.slide && self.down.0.len() < PRESSED {
+            let at = crate::dsp::voice::Down { channel: ev.channel, key: ev.key, vel: ev.vel, on: delay, off: usize::MAX };
+            self.down.0.push(Pressed { at, left: ev.len, live: ev.len.is_infinite() });
         }
         let c = &self.song.project.channels[ev.channel];
         let frame = self.tick_frames;
@@ -812,6 +840,7 @@ impl Engine {
     }
 
     fn release_all(&mut self) {
+        self.down.0.clear();
         self.voices.iter_mut().for_each(Voice::release);
         self.players().for_each(Player::let_go_all);
         self.synths().for_each(SuperPlayer::let_go_all);
@@ -930,6 +959,7 @@ impl Engine {
                 self.record(true, channel, key, vel);
             }
             Cmd::NoteOff { channel, key } => {
+                self.down.0.retain(|d| !(d.live && d.at.channel == channel && d.at.key == key));
                 for v in &mut self.voices {
                     if v.active && v.live && v.channel == channel && v.key == key {
                         v.release();
@@ -947,6 +977,7 @@ impl Engine {
                 self.record(false, channel, key, 0.0);
             }
             Cmd::Panic => {
+                self.down.0.clear();
                 self.voices.iter_mut().for_each(Voice::kill);
                 self.players().for_each(Player::silence);
                 self.synths().for_each(SuperPlayer::silence);
@@ -1104,6 +1135,10 @@ impl Engine {
         } else {
             (self.mic.on, self.mic.hold) = (false, Mic::LEAST);
         }
+        for d in &mut self.down.0 {
+            let long = d.left / tps.max(1e-9);
+            d.at.off = if long < n as f64 { d.at.on + long.max(1.0) as usize } else { usize::MAX };
+        }
         // Most channels have few voices, so count first and stop looking once all are found.
         let mut sounding = [0usize; MAX_CHANNELS];
         for v in self.voices.iter().filter(|v| v.active) {
@@ -1141,6 +1176,7 @@ impl Engine {
                 let mut scene = Scene { rate, bpm, pos, ticks: tps, key: &[] };
                 for (slot, state) in b.fx.iter().zip(&mut own.fx) {
                     if any && slot.on && slot.id == state.id && slot.effect.kind() == state.kind {
+                        self.down.tell(state, &slot.effect);
                         state.run(&mut tmp[..n], &slot.effect, &scene);
                     }
                 }
@@ -1172,6 +1208,7 @@ impl Engine {
                 let scene = Scene { rate, bpm, pos: self.playing.then_some(self.at), ticks: tps, key: &[] };
                 for (slot, state) in d.fx.iter().zip(&mut own.fx) {
                     if any && slot.on && slot.id == state.id && slot.effect.kind() == state.kind {
+                        self.down.tell(state, &slot.effect);
                         state.run(&mut tmp[..n], &slot.effect, &scene);
                     }
                 }
@@ -1234,11 +1271,15 @@ impl Engine {
                     if seen && !sides {
                         before.iter_mut().zip(bus.iter()).for_each(|(b, f)| *b = f[0] + f[1]);
                     }
+                    self.down.tell(state, &slot.effect);
                     state.run(bus, &slot.effect, &scene);
                     if seen {
                         self.shared.scope.put(&before[..n], bus, sides);
                         if let Some(m) = state.meters() {
                             self.shared.scope.meters.iter().zip(m).for_each(|(s, m)| s.store(m.to_bits(), Relaxed));
+                        }
+                        for (to, n) in self.shared.scope.notes.iter().zip(state.notes()) {
+                            to.store(n.to_bits(), Relaxed);
                         }
                     }
                 }
@@ -1280,6 +1321,11 @@ impl Engine {
                 mix(&mut self.buses[e.to][..n], &out[..n], [1.0; 2], [1.0; 2]);
             }
         }
+        self.down.0.retain_mut(|d| {
+            d.left -= tps * n.saturating_sub(d.at.on) as f64;
+            d.at.on = 0;
+            d.left > 0.0 && d.at.off > n
+        });
         if self.taps.is_some() {
             self.tapped += n;
         }
@@ -1889,6 +1935,42 @@ mod tests {
         let ducked = level(&b[24500..26000]) / level(&b[10000..20000]);
         assert!(ducked < 0.4, "{ducked}");
         assert!((level(&b[80000..90000]) / level(&b[10000..20000]) - 1.0).abs() < 0.1);
+    }
+
+    #[test]
+    fn voice_follows_the_notes_of_a_muted_channel_and_speaks_with_a_muted_insert() {
+        let tone = || Instrument::Synth(Synth { attack: 0.005, sustain: 1.0, ..Synth::default() });
+        let mut p = Project::empty();
+        p.channels.clear();
+        p.patterns[0].notes.clear();
+        for (i, (key, start)) in [(48, 0), (52, PPQ), (43, 0)].into_iter().enumerate() {
+            p.add_channel(["Voice", "Notes", "Speaker"][i], tone());
+            p.channels[i].insert = i + 1;
+            p.patterns[0].notes[i] = vec![Note::new(start, PPQ * 4 - start, key, 1.0)];
+        }
+        (p.channels[1].mute, p.inserts[3].mute, p.inserts[1].volume, p.inserts[0].fx) = (true, true, 0.3, vec![]);
+        let mut hear = |v: serde_json::Value, at: usize| {
+            let mut e = Effect::new(FxKind::Voice);
+            e.turn(v.as_object().unwrap()).unwrap();
+            p.inserts[1].fx = vec![Slot { id: 1, on: true, effect: e }];
+            let b = render(song(&p), false, 48000);
+            let mut d = crate::dsp::voice::Dull::default();
+            let low: Vec<f32> = b[..at].iter().map(|v| d.run(v[0], 48000.0)).collect();
+            69.0 + 12.0 * (48000.0 / crate::dsp::voice::wave_length(&low[at - 1312..], 640, 48000.0).0 / 440.0).log2()
+        };
+        let beat = (60.0 / Project::empty().bpm * 48000.0) as usize;
+        let notes = serde_json::json!({"tune.on": true, "tune.by": "Notes", "tune.speed": 0, "notes.from": 1});
+        for (at, key) in [(beat - 1000, 48.0), (beat * 2, 52.0)] {
+            let got = hear(notes.clone(), at);
+            assert!((got - key).abs() < 0.05, "{got} instead of {key}");
+        }
+        let got = hear(serde_json::json!({"robot.on": true, "robot.carrier": "Track", "robot.track": 3}), beat * 2);
+        // Its second wave is an octave up and slightly out of tune.
+        assert!((got - 43.0).rem_euclid(12.0) < 0.1, "{got}");
+        // The number goes along when a channel in front of it is removed.
+        p.inserts[1].fx[0].effect.turn(notes.as_object().unwrap()).unwrap();
+        p.remove_channel(0);
+        assert!(matches!(&p.inserts[1].fx[0].effect, Effect::Voice(v) if v.from == Some(0)));
     }
 
     #[test]

@@ -105,6 +105,9 @@ Press F1 in the app for the shortcuts.
   volume patterns, half speed, stops, rewinds and scratches along drawn time patterns, stutters, and a pad to play by hand
 - Stereo and volume: place, width for bass, middle and treble apart, a spread that is still whole in mono, mixing,
   delaying and turning each side, a guard against sound that vanishes in mono, and a view of left and right
+- Voice, for singing, speech and anything that plays one note at a time: puts it in tune with a scale or with notes from
+  the piano roll, up to four voices of harmony, the size of the throat, a vocoder with 4 to 128 bands and a synth of its
+  own, and a view of what is sung. An assistant can write a sung melody down as notes
 - Echo and room, one effect for all echoes and rooms: eight echoes with exact times, each with its own filter, distortion,
   blur and way of moving between left and right; a room, hall, plate, spring or slow bloom that fades in the time you
   set; and a space made from any sound file or from five built-in shapes. It can step back while the sound plays, or hold
@@ -197,6 +200,7 @@ note only reach the built-in instruments, not VST3 ones. A sampler plays one rec
 | `src/movement.rs`, `src/movement.json`, `src/dsp/movement.rs` | Movement, and its drawn patterns |
 | `src/stereo.rs`, `src/dsp/stereo.rs` | Stereo and volume |
 | `src/loudness.rs`, `src/dsp/loudness.rs` | Loudness: its settings, and its sound |
+| `src/voice.rs`, `src/dsp/voice.rs`, `src/dsp/vocoder.rs` | Voice: its settings, tuning and harmony, and the vocoder |
 | `src/parts.rs` | Makes the settings of a large effect out of parts |
 | `src/echoroom.rs`, `src/dsp/echoroom.rs`, `src/dsp/space.rs` | Echo and room: its settings, its sound, and the space made from a sound file |
 | `src/moves.rs`, `src/dsp/moves.rs` | What turns the knobs of a large effect by itself |

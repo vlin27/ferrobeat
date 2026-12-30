@@ -537,10 +537,11 @@ pub type LoudnessFx = Box<crate::loudness::Loudness>;
 pub type DistortionFx = Box<crate::distortion::Distortion>;
 pub type MovementFx = Box<crate::movement::Movement>;
 pub type StereoFx = Box<crate::stereo::Stereo>;
+pub type VoiceFx = Box<crate::voice::Voice>;
 pub type EchoRoomFx = Box<crate::echoroom::EchoRoom>;
 impl FxKind {
     pub fn large(self) -> bool {
-        matches!(self, FxKind::Loudness | FxKind::EqFilter | FxKind::EchoRoom | FxKind::Distortion | FxKind::Movement | FxKind::Stereo)
+        matches!(self, FxKind::Loudness | FxKind::EqFilter | FxKind::EchoRoom | FxKind::Distortion | FxKind::Movement | FxKind::Stereo | FxKind::Voice)
     }
 }
 
@@ -556,12 +557,16 @@ impl Effect {
         if let Effect::Loudness(x) = self {
             x.be_quick();
         }
+        if let Effect::Voice(x) = self {
+            x.sound.whole.lowest = crate::voice::Lowest::High;
+        }
     }
     /// The other insert it listens to, if any.
     pub fn key(&self) -> Option<usize> {
         match self {
             Effect::Duck(d) => Some(d.duck_from),
             Effect::Loudness(x) => x.key(),
+            Effect::Voice(v) if v.sound.robot.on && v.sound.robot.carrier == crate::voice::Carrier::Track => Some(v.track),
             _ => None,
         }
     }
@@ -584,6 +589,7 @@ effects! {
     Movement(MovementFx) "Movement" "movement_on" "Makes a sound move: half speed, stops, rewinds and stutters, a volume that chops in rhythm, chorus, flanger, phaser and a pad with twelve effects";
     Stereo(StereoFx) "Stereo and volume" "stereo_on" "Where a sound is between left and right, how wide and how loud, with width for bass, middle and treble apart";
     Loudness(LoudnessFx) "Loudness" "loudness_on" "Evens out, tightens and raises a sound: a gate, punch, compressors for bass, middle and treble and for the whole, a soft clipper, a loudness to aim for and a limiter";
+    Voice(VoiceFx) "Voice" "voice_on" "For singing and speech, or anything that plays one note at a time: puts it in tune, adds up to four voices of harmony, changes the size of the throat, and lets a synth speak the words";
     Comp(CompFx) "Compressor" "comp_on" "Holds loud parts down, so everything is more even";
     Shaper(ShaperFx) "Transient shaper" "shaper_on" "Makes the start of each hit harder or softer, and its tail longer or shorter";
     Chorus(ChorusFx) "Chorus" "chorus_on" "Thickens with wavering copies";
