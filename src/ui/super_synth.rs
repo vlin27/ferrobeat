@@ -1,7 +1,7 @@
 //! The Synth instrument on the screen, one tab at a time and one layer at a time.
 
-use super::mixer;
-use super::shared::{round, section, *};
+use super::face::{self, Form, beside, cards, cards_in, cells, check, named, note, title, title_on};
+use super::shared::{round, *};
 use super::widgets::*;
 use super::*;
 use crate::bass::*;
@@ -13,6 +13,7 @@ use crate::super_synth::{linkable, *};
 #[derive(Clone, Copy, PartialEq, Default)]
 enum Tab {
     #[default]
+    Main,
     Tones,
     Overtones,
     Filters,
@@ -21,7 +22,7 @@ enum Tab {
     Layers,
     Effects,
 }
-/// What is on show: the tab, the layer, and the tone, overtones and frame picked there.
+/// What is on show: the tab, the layer, and the tone, overtones, frame and filter picked there.
 #[derive(Clone, Copy, Default)]
 struct Look {
     tab: Tab,
@@ -29,6 +30,7 @@ struct Look {
     tone: usize,
     over: usize,
     frame: usize,
+    filter: usize,
 }
 
 type Fmt = fn(f32) -> String;
@@ -206,10 +208,10 @@ fn knob(ui: &mut Ui, at: Place, c: &mut Core, name: &str) -> Response {
     }
     done
 }
-fn knobs(ui: &mut Ui, at: Place, c: &mut Core, head: &str, names: &[&str]) {
-    for n in names {
-        knob(ui, at, c, &format!("{head}{n}"));
-    }
+fn knobs(ui: &mut Ui, form: Form, at: Place, c: &mut Core, head: &str, names: &[&str]) {
+    ui.push_id(ui.next_auto_id(), |ui| cells(ui, form, names.len(), |ui, i| {
+        knob(ui, at, c, &format!("{head}{}", names[i]));
+    }));
 }
 
 /// The menu of everything a link can turn. An empty name becomes that of the first choice for a new link.
@@ -263,85 +265,67 @@ fn pick_knob(ui: &mut Ui, i: usize, to: &mut String, fx: &[(String, String)]) {
     });
 }
 
-/// One character for the whole sound.
-pub fn all_character(ui: &mut Ui, c: &mut Core) {
-    let now = c.character();
-    ComboBox::from_id_salt("character").width(92.0).selected_text(now.map_or("Mixed", Character::label)).show_ui(ui, |ui| {
-        for x in Character::ALL {
-            if ui.selectable_label(now == Some(*x), x.label()).clicked() {
-                c.set_character(*x);
-            }
-        }
-    }).response.on_hover_text("Character: the kind of maths behind the sound. The knobs stay where they are.\nClean is exact, Warm is round like a valve amplifier, Vintage sags and drifts like an old synth, Aggressive is hard and bright");
-}
-
 impl App {
     pub fn super_synth(&mut self, ui: &mut Ui) {
         let ch = self.channel;
         let inserts: Vec<String> = self.project.inserts.iter().map(|i| i.name.clone()).collect();
-        let Some(Instrument::SuperSynth(s)) = self.project.channels.get_mut(ch).map(|c| &mut c.instrument) else { return };
+        if !matches!(self.project.channels.get(ch).map(|c| &c.instrument), Some(Instrument::SuperSynth(_))) {
+            return;
+        }
+        let name = self.project.channels[ch].name.clone();
+        let (all, now) = self.ready_sounds();
+        let about = now.map_or("", |i| &*all[i].about);
+        let Instrument::SuperSynth(s) = &mut self.project.channels[ch].instrument else { return };
         let id = Id::unique(("synth look", ch));
         let mut look = ui.data(|d| d.get_temp::<Look>(id)).unwrap_or_default();
-        look.layer = look.layer.min(s.stack.len());
         let mut ask = None;
-        ui.horizontal_wrapped(|ui| {
-            for (t, name, tip) in [
-                (Tab::Tones, "Tones", "Six waves that sound together or bend each other"),
-                (Tab::Overtones, "Overtones", "Sounds built from single overtones, drawn, measured or read from a picture"),
-                (Tab::Filters, "Filters", "Two filters, and the volume of each note"),
-                (Tab::Movement, "Movement", "What turns knobs by itself: wobbles, envelopes, macro knobs and the pad"),
-                (Tab::Notes, "Notes", "Chords, slides, step patterns, the arpeggiator and the rhythm gate"),
-                (Tab::Layers, "Layers", "Up to four of these synths on top of each other"),
-                (Tab::Effects, "Effects", "Echo, reverb and more, inside this instrument"),
-            ] {
-                ui.selectable_value(&mut look.tab, t, name).on_hover_text(tip);
+        face::dress(ui, face::SYNTH);
+        let to = face::head(ui, face::SYNTH, Some(&name), id, s, &large::picks(&all), now, |_, _| {});
+        look.layer = look.layer.min(s.stack.len());
+        face::tabs(ui, &mut look.tab, &[
+            (Tab::Main, "Main", "How it sounds right now, and the knobs that matter most"),
+            (Tab::Tones, "Tones", "Six waves that sound together or bend each other"),
+            (Tab::Overtones, "Overtones", "Sounds built from single overtones, drawn, measured or read from a picture"),
+            (Tab::Filters, "Filters", "Two filters, and how they open with each note"),
+            (Tab::Notes, "Notes", "Chords, slides, step patterns, the arpeggiator and the rhythm gate"),
+            (Tab::Layers, "Layers", "Up to four of these synths on top of each other"),
+            (Tab::Movement, "Movement", "What turns knobs by itself: wobbles, envelopes, macro knobs and the pad"),
+            (Tab::Effects, "Effects", "Echo, reverb and more, inside this instrument"),
+        ], |ui| {
+            let c = core_of(s, look.layer);
+            if let Some(x) = face::characters(ui, c.character(), "Character") {
+                c.set_character(x);
             }
         });
-        ui.horizontal_wrapped(|ui| {
-            if !s.stack.is_empty() {
-                ui.label(RichText::new("Layer").color(DIM));
-                for i in 0..=s.stack.len() {
-                    ui.selectable_value(&mut look.layer, i, (i + 1).to_string());
-                }
-                ui.add_space(6.0);
-            }
-            ui.label(RichText::new("Character").color(DIM));
-            let core = if look.layer == 0 { &mut s.core } else { &mut s.stack[look.layer - 1].core };
-            all_character(ui, core);
-            ui.add_space(6.0);
-            if ui.button("Surprise me").on_hover_text("A new sound by chance. What is ticked under Keep stays").clicked() {
-                let n = crate::model::new_id() as u32 | 1;
-                s.roll(n);
-                look.layer = 0;
-            }
-            ui.menu_button("Keep", |ui| {
-                ui.label(RichText::new("Stays when the sound changes").size(11.0).color(DIM));
-                for p in Part::ALL {
-                    let mut on = s.keep.contains(p);
-                    if ui.checkbox(&mut on, p.label()).changed() {
-                        if on { s.keep.push(*p) } else { s.keep.retain(|x| x != p) }
-                    }
-                }
+        if !s.stack.is_empty() && look.tab != Tab::Layers {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("Layer on show").color(DIM));
+                let mut n = look.layer;
+                super::moves::numbers(ui, &mut n, s.stack.len() + 1, |i| i == 0 || s.stack[i - 1].set.on);
+                look.layer = n;
             });
-        });
+        }
         let head = if look.layer == 0 { String::new() } else { format!("stack{}.", look.layer + 1) };
         let at = Place { ch, head: &head };
         if let Some((to, from)) = take_link(ui.ctx()) {
-            let c = if look.layer == 0 { &mut s.core } else { &mut s.stack[look.layer - 1].core };
+            let c = core_of(s, look.layer);
             let to = to.strip_prefix(&head).unwrap_or(&to).to_string();
             if c.motion.links.len() < MAX_LINKS && linkable(&to) {
                 c.motion.links.push(Link { from, by: Source::Always, to, amount: 0.2 });
             }
         }
-        ui.push_id(("synth", look.tab as u8, look.layer), |ui| {
+        face::page(ui, ("synth", look.tab as u8, look.layer), false, |ui| {
             if look.tab == Tab::Layers {
                 return layers(ui, ch, s, &mut look.layer);
             }
-            let c = if look.layer == 0 { &mut s.core } else { &mut s.stack[look.layer - 1].core };
+            if look.tab == Tab::Main {
+                return main(ui, at, s, &mut look, about);
+            }
+            let c = core_of(s, look.layer);
             match look.tab {
                 Tab::Tones => tones(ui, at, c, &mut look.tone),
                 Tab::Overtones => ask = overtones(ui, at, c, &mut look),
-                Tab::Filters => filters(ui, at, c),
+                Tab::Filters => filters(ui, at, c, &mut look.filter),
                 Tab::Movement => {
                     let mut fx: Vec<(String, String)> = vec![];
                     for (i, s) in c.fx.iter().enumerate() {
@@ -351,29 +335,27 @@ impl App {
                             }
                         }
                     }
-                    movement(ui, at, &mut c.motion, "Or right-click a knob to link it", None, |ui, i, to| pick_knob(ui, i, to, &fx));
+                    movement(ui, at, &mut c.motion, "Or right-click any knob and choose what turns it", None, |ui, i, to| pick_knob(ui, i, to, &fx));
                 }
                 Tab::Notes => notes(ui, at, c),
-                Tab::Effects => {
-                    mixer::chain(ui, &mut c.fx, &mut self.slot, fits);
-                    ui.separator();
-                    ui.horizontal_wrapped(|ui| match c.fx.iter_mut().find(|s| s.id == self.slot) {
-                        Some(s) => {
-                            if !s.on {
-                                ui.set_opacity(0.5);
-                            }
-                            let owner = if look.layer == 0 { Owner::Inner(ch, s.id) } else { Owner::Stacked(ch, look.layer + 1, s.id) };
-                            ui.push_id(s.id, |ui| mixer::effect(ui, owner, &mut s.effect, &inserts));
-                        }
-                        None => {
-                            ui.label(RichText::new("These effects belong to this synth. Links on the Movement tab can turn their knobs.").color(DIM));
-                        }
+                _ => {
+                    let layer = look.layer;
+                    let owner = |s| if layer == 0 { Owner::Inner(ch, s) } else { Owner::Stacked(ch, layer + 1, s) };
+                    cards(ui, &[1.0], |ui, _| {
+                        title(ui, "Before the effects: distortion of each note, and the volume");
+                        let both = std::cell::RefCell::new(&mut *c);
+                        beside(ui, 150.0, |ui| {
+                            named(ui, "Character of the distortion", |ui| character(ui, "drive character", &mut both.borrow_mut().knobs.sound.drive_character));
+                        }, |ui| knobs(ui, Form::Field, at, &mut both.borrow_mut(), "", &["drive", "level"]));
                     });
+                    effects(ui, &mut c.fx, &mut self.slot, fits, "These effects belong to this synth. Links on the Movement tab can turn their knobs.", owner, &inserts, |_| {});
                 }
-                Tab::Layers => {}
             }
         });
         ui.data_mut(|d| d.insert_temp(id, look));
+        if let Some(i) = to {
+            self.use_sound(all[i]);
+        }
         if let Some(picture) = ask {
             let (layer, over) = (look.layer, look.over);
             self.dialog(ui.ctx(), move |d| {
@@ -402,93 +384,247 @@ impl App {
     }
 }
 
-fn tones(ui: &mut Ui, at: Place, c: &mut Core, tone: &mut usize) {
+fn core_of(s: &mut SuperSynth, layer: usize) -> &mut Core {
+    if layer == 0 { &mut s.core } else { &mut s.stack[layer - 1].core }
+}
+
+/// The six tones as columns, filled as high as they are loud.
+fn columns(ui: &mut Ui, all: Rect, c: &mut Core, tone: &mut usize, show: bool) {
     let need = c.knobs.needed();
-    let each = ((ui.available_width() + 4.0) / 124.0).clamp(1.0, TONES as f32) as usize;
-    let mut one = |ui: &mut Ui, i: usize| {
+    let ink = face::color(ui);
+    let wide = (all.width() - 6.0 * (TONES - 1) as f32) / TONES as f32;
+    for i in 0..TONES {
+        let r = Rect::from_min_size(all.min + vec2(i as f32 * (wide + 6.0), 0.0), vec2(wide, all.height()));
+        let id = ui.scope_id().with(("tone", i));
+        let a = ui.interact(r, id, Sense::click_and_drag());
+        let o = &mut c.knobs.osc[i];
+        if a.clicked() || a.drag_started() {
+            *tone = i;
+        }
+        if a.dragged() && o.on {
+            o.level = (o.level - a.drag_delta().y * 72.0 / r.height()).clamp(SILENT, 6.0);
+        }
+        if a.double_clicked() {
+            o.level = 0.0;
+        }
         let o = c.knobs.osc[i];
-        let what = if !o.on { "off" } else if o.level > SILENT { o.wave.label() } else if need[i] { "bends" } else { "silent" };
-        let fill = if *tone == i { RAISED } else { BG };
-        Frame::new().fill(fill).inner_margin(4.0).show(ui, |ui| {
-            ui.vertical(|ui| {
-                ui.horizontal(|ui| {
-                    ui.checkbox(&mut c.knobs.osc[i].on, "").on_hover_text("Whether this tone runs");
-                    if ui.selectable_label(*tone == i, format!("Tone {}", i + 1)).clicked() {
-                        *tone = i;
-                    }
-                });
-                let r = ui.scope(|ui| {
-                    if !o.on {
-                        ui.set_opacity(0.4);
-                    }
-                    drawing(ui, 60.0, |t| crate::dsp::super_synth::look(c, i, (t * 2.0).fract()));
-                });
-                if r.response.interact(Sense::click()).clicked() {
-                    *tone = i;
-                }
-                ui.label(RichText::new(what).size(11.0).color(DIM));
-            });
-        });
-    };
-    for row in (0..TONES).step_by(each) {
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 4.0;
-            (row..(row + each).min(TONES)).for_each(|i| one(ui, i));
-        });
+        let high = if o.on { ((o.level + 60.0) / 66.0).clamp(0.0, 1.0) } else { 0.0 };
+        let (now, full) = (show && *tone == i, high > 0.02);
+        let p = ui.painter_at(r);
+        p.rect_filled(r, ROUND, if a.hovered() { BAR_FILL } else { PANEL });
+        let top = r.bottom() - r.height() * high;
+        p.rect_filled(Rect::from_min_max(pos2(r.left(), top), r.max), 0.0, if now { ACCENT } else { ink });
+        let area = r.shrink2(vec2(8.0, 0.0));
+        let (mid, tall) = (r.center().y, (r.height() * 0.16).min(52.0));
+        let n = (area.width() * 1.5) as usize;
+        let line: Vec<Pos2> = (0..=n).map(|k| {
+            let t = k as f32 / n as f32;
+            pos2(area.left() + t * area.width(), mid - crate::dsp::super_synth::look(c, i, (t * 2.0).fract()).clamp(-1.2, 1.2) * tall)
+        }).collect();
+        // The part of the line in the filled area is dark, the rest has the color.
+        let pen = |c: Color32| Stroke::new(2.0, c);
+        let above = Rect::from_min_max(r.min, pos2(r.right(), top));
+        p.with_clip_rect(above.intersect(p.clip_rect())).add(epaint::Shape::line(line.clone(), pen(if !o.on { LINE_BAR } else if now { ACCENT } else { ink })));
+        p.with_clip_rect(Rect::from_min_max(above.left_bottom(), r.max).intersect(p.clip_rect())).add(epaint::Shape::line(line, pen(INK)));
+        let words = |y: f32| if full && r.bottom() - y - 4.0 > top { INK } else if now { ACCENT } else { DIM };
+        let what = if !o.on { "off".into() } else if o.level > SILENT { dbs(o.level) } else if need[i] { "bends others".into() } else { "silent".into() };
+        p.text(r.left_bottom() + vec2(10.0, -24.0), Align2::LEFT_BOTTOM, format!("{} {}", i + 1, o.wave.label()), bold(13.0), words(24.0));
+        p.text(r.left_bottom() + vec2(10.0, -8.0), Align2::LEFT_BOTTOM, what, FontId::proportional(13.0), words(8.0));
+        if now && !full {
+            p.rect_stroke(r, ROUND, Stroke::new(2.0, ACCENT), StrokeKind::Inside);
+        }
+        face::trim(&p, r);
+        let b = Rect::from_min_size(pos2(r.right() - 42.0, r.top() + 8.0), vec2(34.0, 20.0));
+        face::switch(ui, b, id.with("on"), &mut c.knobs.osc[i].on, "Whether this tone runs");
+        a.on_hover_text("Drag up or down for its volume. A click picks it for the Tones tab");
     }
-    let i = *tone;
-    let head = format!("osc{}.", i + 1);
-    ui.add_enabled_ui(c.knobs.osc[i].on, |ui| {
-        flow(ui, |ui| {
-            section(ui, &format!("Tone {}: wave", i + 1), |ui| {
-                ui.vertical(|ui| {
-                    choose(ui, "wave", &mut c.knobs.osc[i].wave, ToneWave::ALL, ToneWave::label);
-                    ui.checkbox(&mut c.knobs.osc[i].free, "Free").on_hover_text("Start anywhere in the wave, as analog synths do");
-                    ui.checkbox(&mut c.knobs.osc[i].still, "Holds still").on_hover_text("Stays on its note while sweeps and bends of the note move the other tones");
-                    ui.checkbox(&mut c.knobs.osc[i].invert, "Upside down").on_hover_text("Takes sound away from other tones instead of adding");
-                });
-                knobs(ui, at, c, &head, &["level", "pan"]);
-                if c.knobs.osc[i].wave == ToneWave::Square {
-                    knobs(ui, at, c, &head, &["pulse"]);
+}
+
+/// The overtones of a note before and after the filters, with the filters as a line, and its wave below if there is room.
+fn result(ui: &mut Ui, r: Rect, c: &mut Core, filter: usize, strip: bool) {
+    let fill = face::color(ui);
+    let (top, low) = if strip { r.split_top_bottom_at_y(r.bottom() - 88.0) } else { (r, Rect::NOTHING) };
+    let (a, p) = face::plate(ui, top, "result", fill);
+    if a.dragged() {
+        let d = a.drag_delta();
+        let f = &mut c.knobs.filter[filter];
+        f.on = true;
+        f.resonance = (f.resonance - d.y / top.height()).clamp(0.0, 1.0);
+        let name = format!("filter{}.cutoff", filter + 1);
+        if let Some((v, r)) = c.knobs.knob(&name) {
+            *v = (*v * 400f32.powf(d.x / top.width())).clamp(r.lo, r.hi);
+        }
+    }
+    let mut key = c.clone();
+    (key.fx, key.patterns, key.chord) = (vec![], vec![], vec![]);
+    let seen = face::kept(ui, a.id.with("seen"), &key, || crate::dsp::super_synth::sketch(c));
+    let y = |v: f32| top.bottom() - ((v + 60.0) / 75.0).clamp(0.0, 0.97) * top.height();
+    let x = |i: f32| top.left() + top.width() * i / crate::dsp::super_synth::SEEN as f32;
+    for (all, ink) in [(&seen.before, INK.gamma_multiply(0.22)), (&seen.after, INK)] {
+        let line: Vec<Pos2> = all.iter().enumerate().map(|(i, v)| pos2(x(i as f32 + 0.5), y(*v))).collect();
+        face::fill_to(&p, &line, |_| top.bottom(), ink);
+    }
+    let k = &c.knobs;
+    let on: Vec<_> = k.filter.iter().filter(|f| f.on).collect();
+    let line = (0..=240).map(|i| {
+        let t = i as f32 / 240.0;
+        let hz = crate::dsp::super_synth::seen_hz(t);
+        let each: Vec<f32> = on.iter().map(|f| crate::dsp::super_synth::passes(f, k.sound.brightness, seen.at, hz)).collect();
+        let g = match each[..] {
+            [] => 1.0,
+            [a] => a,
+            [a, b, ..] => (a + b) / 2.0 * (1.0 - k.sound.serial) + a * b * k.sound.serial,
+        };
+        pos2(top.left() + t * top.width(), y(-14.0 + 20.0 * g.max(1e-5).log10()))
+    });
+    p.add(epaint::Shape::line(line.collect(), Stroke::new(3.5, TEXT)));
+    note(&p, top.min + vec2(14.0, 8.0), Align2::LEFT_TOP, "Overtones before, pale, and after the filters, dark");
+    face::trim(&p, top);
+    a.on_hover_text(format!("One real note, without the effects. Low on the left, high on the right. Drag for the cutoff and the resonance of filter {}", filter + 1));
+    if strip {
+        let low = low.with_min_y(low.top() + 6.0);
+        let p = ui.painter_at(low);
+        p.rect_filled(low, ROUND, EDGE);
+        let most = seen.wave.iter().fold(0.02f32, |m, v| m.max(v.abs()));
+        let n = seen.wave.len().max(2) - 1;
+        let line = seen.wave.iter().enumerate().map(|(i, v)| pos2(low.left() + low.width() * i as f32 / n as f32, low.center().y - v / most * (low.height() / 2.0 - 8.0)));
+        p.add(epaint::Shape::line(line.collect(), Stroke::new(2.0, fill)));
+        ui.interact(low, a_id(ui, "wave"), Sense::hover()).on_hover_text("The wave that comes out, four turns of a low A");
+    }
+}
+fn a_id(ui: &Ui, name: &str) -> Id {
+    ui.scope_id().with(name)
+}
+
+fn main(ui: &mut Ui, at: Place, s: &mut SuperSynth, look: &mut Look, about: &str) {
+    let high = face::tall(ui, 250.0);
+    let wide = ui.available_width();
+    let r = face::places(ui, high, &[wide * 0.55, 0.0]);
+    face::picture_ends(ui, r[0].bottom());
+    let c = core_of(s, look.layer);
+    columns(ui, r[0], c, &mut look.tone, false);
+    result(ui, r[1], c, 0, true);
+    ui.horizontal(|ui| {
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            ui.menu_button("Keep", |ui| {
+                ui.label(RichText::new("Stays when the sound changes").size(12.0).color(DIM));
+                for p in Part::ALL {
+                    let mut on = s.keep.contains(p);
+                    if check(ui, &mut on, p.label()).changed() {
+                        if on { s.keep.push(*p) } else { s.keep.retain(|x| x != p) }
+                    }
                 }
-                knobs(ui, at, c, &head, &["phase", "to", "dry", "velocity"]);
             });
-            section(ui, "Pitch", |ui| {
-                ui.checkbox(&mut c.knobs.osc[i].fixed, "Fixed").on_hover_text("Every key gives the same pitch");
-                if c.knobs.osc[i].fixed {
-                    knobs(ui, at, c, &head, &["hz"]);
-                } else {
-                    knobs(ui, at, c, &head, &["octave", "semi", "fine", "ratio", "shift"]);
-                }
-            });
-            section(ui, "Copies, for a wide sound", |ui| knobs(ui, at, c, &head, &["copies", "spread", "sides", "width"]));
-            section(ui, "Its own fade, on top of the whole", |ui| knobs(ui, at, c, &head, &["delay", "attack", "decay", "sustain"]));
-            section(ui, "Bends the wave", |ui| knobs(ui, at, c, &head, &["lean", "sync", "fold", "drive", "crush", "hold", "soften"]));
-            section(ui, "Bent by other tones (FM)", |ui| {
-                knobs(ui, at, c, &head, &["fm1", "fm2", "fm3", "fm4", "fm5", "fm6"]);
-            });
-            section(ui, "Ring modulation: multiplied with", |ui| {
-                choose(ui, "ring", &mut c.knobs.osc[i].ring_with, Tone::ALL, Tone::label);
-                knobs(ui, at, c, &head, &["ring"]);
-            });
+            if ui.button("Surprise me").on_hover_text("A new sound by chance. What is ticked under Keep stays").clicked() {
+                let n = crate::model::new_id() as u32 | 1;
+                s.roll(n);
+                look.layer = 0;
+            }
+            ui.with_layout(Layout::left_to_right(Align::Center), |ui| ui.add(Label::new(RichText::new(about).color(DIM)).truncate()));
         });
     });
-    ui.add_space(4.0);
-    flow(ui, |ui| {
-        section(ui, "All tones", |ui| {
-            character(ui, "tone character", &mut c.knobs.sound.tone_character);
-            knobs(ui, at, c, "", &["detune", "bend_all", "drift"]);
+    look.layer = look.layer.min(s.stack.len());
+    let c = core_of(s, look.layer);
+    let fade = Form::Fader(84.0);
+    cards(ui, &[5.0, 4.0, 4.0, 2.2], |ui, i| match i {
+        0 => {
+            title(ui, "Filter");
+            knobs(ui, fade, at, c, "", &["brightness", "filter1.cutoff", "filter1.resonance", "filter1.env", "filter1.decay"]);
+        }
+        1 => {
+            title(ui, "Volume of a note");
+            knobs(ui, fade, at, c, "", &["attack", "decay", "sustain", "release"]);
+        }
+        2 => {
+            title(ui, "Thick and wide");
+            knobs(ui, fade, at, c, "", &["detune", "glide", "vibrato", "drift"]);
+        }
+        _ => {
+            title(ui, "Out");
+            knobs(ui, fade, at, c, "", &["drive", "level"]);
+        }
+    });
+    cards(ui, &[1.0], |ui, _| {
+        title(ui, "Macros: one that turns several");
+        cells(ui, Form::Field, crate::motion::MACROS, |ui, i| macro_of(ui, at, &mut c.motion, i, false));
+    });
+}
+
+fn tones(ui: &mut Ui, at: Place, c: &mut Core, tone: &mut usize) {
+    let high = face::tall(ui, 150.0);
+    let r = face::places(ui, high, &[0.0]);
+    face::picture_ends(ui, r[0].bottom());
+    columns(ui, r[0], c, tone, true);
+    let i = *tone;
+    let head = format!("osc{}.", i + 1);
+    let square = c.knobs.osc[i].wave == ToneWave::Square;
+    let fixed = c.knobs.osc[i].fixed;
+    cards(ui, &[1.0], |ui, _| {
+        title_on(ui, &mut c.knobs.osc[i].on, &format!("Tone {}", i + 1));
+        let both = std::cell::RefCell::new(&mut *c);
+        beside(ui, 132.0, |ui| {
+            named(ui, "Wave", |ui| choose(ui, "wave", &mut both.borrow_mut().knobs.osc[i].wave, ToneWave::ALL, ToneWave::label));
+        }, |ui| {
+            let mut list = vec!["level", "pan"];
+            if fixed { list.push("hz") } else { list.extend(["octave", "semi", "fine", "ratio", "shift"]) }
+            if square {
+                list.push("pulse");
+            }
+            list.push("phase");
+            knobs(ui, Form::Field, at, &mut both.borrow_mut(), &head, &list);
         });
-        section(ui, "Which tone bends which", |ui| grid(ui, c, tone));
+        let o = &mut c.knobs.osc[i];
+        face::line(ui, |ui| {
+            check(ui, &mut o.free, "Starts anywhere").on_hover_text("Start anywhere in the wave, as analog synths do");
+            check(ui, &mut o.still, "Holds still").on_hover_text("Stays on its note while sweeps and bends of the note move the other tones");
+            check(ui, &mut o.invert, "Upside down").on_hover_text("Takes sound away from other tones instead of adding");
+            check(ui, &mut o.fixed, "Same pitch on every key");
+        });
+    });
+    cards(ui, &[1.1, 1.7, 1.2], |ui, n| match n {
+        0 => {
+            title(ui, "Copies, for a wide sound");
+            knobs(ui, Form::Field, at, c, &head, &["copies", "spread", "sides", "width"]);
+        }
+        1 => {
+            title(ui, "Bends the wave");
+            knobs(ui, Form::Field, at, c, &head, &["lean", "sync", "fold", "drive", "crush", "hold", "soften"]);
+        }
+        _ => {
+            title(ui, "Its own fade, on top of the whole");
+            knobs(ui, Form::Field, at, c, &head, &["delay", "attack", "decay", "sustain", "velocity"]);
+        }
+    });
+    cards(ui, &[1.35, 0.75, 0.75, 1.15], |ui, n| match n {
+        0 => {
+            title(ui, "Which tone bends which (FM)");
+            grid(ui, c, tone);
+        }
+        1 => {
+            title(ui, "Ring modulation");
+            named(ui, "Multiplied with", |ui| choose(ui, "ring", &mut c.knobs.osc[i].ring_with, Tone::ALL, Tone::label));
+            knobs(ui, Form::Field, at, c, &head, &["ring"]);
+        }
+        2 => {
+            title(ui, "Where it goes");
+            knobs(ui, Form::Field, at, c, &head, &["to", "dry"]);
+        }
+        _ => {
+            title(ui, "All tones");
+            named(ui, "Character", |ui| character(ui, "tone character", &mut c.knobs.sound.tone_character));
+            knobs(ui, Form::Field, at, c, "", &["detune", "bend_all", "drift"]);
+        }
     });
 }
 
 /// The whole table of who bends whom, to drag numbers in.
 fn grid(ui: &mut Ui, c: &mut Core, tone: &mut usize) {
+    ui.spacing_mut().interact_size.y = 20.0;
+    ui.spacing_mut().button_padding.y = 1.0;
     Grid::new("fm").num_columns(TONES + 1).spacing(vec2(4.0, 2.0)).show(ui, |ui| {
-        ui.label(RichText::new("bent by").size(11.0).color(DIM));
+        ui.label(RichText::new("Bent by").size(12.0).color(DIM));
         for j in 1..=TONES {
-            ui.label(RichText::new(j.to_string()).size(11.0).color(DIM));
+            ui.label(RichText::new(format!("Tone {j}")).size(12.0).color(DIM));
         }
         ui.end_row();
         for i in 0..TONES {
@@ -512,99 +648,112 @@ fn grid(ui: &mut Ui, c: &mut Core, tone: &mut usize) {
 fn overtones(ui: &mut Ui, at: Place, c: &mut Core, look: &mut Look) -> Option<bool> {
     let mut ask = None;
     let used = |c: &Core, n: usize| c.knobs.osc.iter().any(|o| o.on && o.wave == [ToneWave::Over1, ToneWave::Over2][n]);
-    ui.horizontal_wrapped(|ui| {
-        for i in 0..OVERS {
-            ui.selectable_value(&mut look.over, i, format!("Overtones {}", i + 1));
-        }
-        if !used(c, look.over) {
-            ui.label(RichText::new("No tone plays these yet.").color(DIM));
-            let wave = [ToneWave::Over1, ToneWave::Over2][look.over];
-            let free = c.knobs.osc.iter().position(|o| !o.on).unwrap_or(0);
-            if ui.button(format!("Play them with tone {}", free + 1)).clicked() {
-                (c.knobs.osc[free].on, c.knobs.osc[free].wave) = (true, wave);
-            }
-            if ui.button("Only them").on_hover_text("Tone 1 plays them, and the others stop").clicked() {
-                c.knobs.osc.iter_mut().for_each(|o| o.on = false);
-                (c.knobs.osc[0].on, c.knobs.osc[0].wave) = (true, wave);
-            }
-        }
-    });
     let i = look.over;
-    let head = format!("over{}.", i + 1);
-    let frames = &mut c.frames[i];
-    look.frame = look.frame.min(frames.len() - 1);
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing.x = 3.0;
-        ui.label(RichText::new("Frames").color(DIM)).on_hover_text("The sound moves through these, one after another");
-        for n in 0..frames.len() {
-            ui.selectable_value(&mut look.frame, n, (n + 1).to_string());
-        }
-        if ui.add_enabled(frames.len() < MAX_FRAMES, Button::new("+")).on_hover_text("Another frame after this one").clicked() {
-            let f = frames[look.frame].clone();
-            look.frame += 1;
-            frames.insert(look.frame, f);
-        }
-        if ui.add_enabled(frames.len() > 1, Button::new("-")).on_hover_text("Take this frame out").clicked() {
-            frames.remove(look.frame);
-            look.frame = look.frame.min(frames.len() - 1);
-        }
-        ui.menu_button("Ready-made", |ui| {
-            ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
-                for (n, about) in NAMED {
-                    if ui.button(n.replace('_', " ")).on_hover_text(*about).clicked() {
-                        frames[look.frame] = Tones::named(n);
-                        ui.close();
-                    }
+    look.frame = look.frame.min(c.frames[i].len() - 1);
+    bars(ui, &mut c.frames[i][look.frame]);
+    cards(ui, &[1.0], |ui, _| {
+        ui.horizontal_wrapped(|ui| {
+            title(ui, "Set of overtones");
+            let both = [used(c, 0), used(c, 1)];
+            super::moves::numbers(ui, &mut look.over, OVERS, |n| both[n]);
+            if !used(c, look.over) {
+                ui.label(RichText::new("No tone plays these yet.").color(DIM));
+                let wave = [ToneWave::Over1, ToneWave::Over2][look.over];
+                let free = c.knobs.osc.iter().position(|o| !o.on).unwrap_or(0);
+                if ui.button(format!("Play them with tone {}", free + 1)).clicked() {
+                    (c.knobs.osc[free].on, c.knobs.osc[free].wave) = (true, wave);
                 }
+                if ui.button("Only them").on_hover_text("Tone 1 plays them, and the others stop").clicked() {
+                    c.knobs.osc.iter_mut().for_each(|o| o.on = false);
+                    (c.knobs.osc[0].on, c.knobs.osc[0].wave) = (true, wave);
+                }
+            }
+        });
+        let frames = &mut c.frames[i];
+        ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new("Frame").color(DIM)).on_hover_text("The sound moves through these, one after another");
+            super::moves::numbers(ui, &mut look.frame, frames.len(), |_| true);
+            if ui.add_enabled(frames.len() < MAX_FRAMES, Button::new("+")).on_hover_text("Another frame after this one").clicked() {
+                let f = frames[look.frame].clone();
+                look.frame += 1;
+                frames.insert(look.frame, f);
+            }
+            if ui.add_enabled(frames.len() > 1, Button::new("-")).on_hover_text("Take this frame out").clicked() {
+                frames.remove(look.frame);
+                look.frame = look.frame.min(frames.len() - 1);
+            }
+            ui.menu_button("Ready-made", |ui| {
+                ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
+                    for (n, about) in NAMED {
+                        if ui.button(n.replace('_', " ")).on_hover_text(*about).clicked() {
+                            frames[look.frame] = Tones::named(n);
+                            ui.close();
+                        }
+                    }
+                });
             });
+            if ui.button("From a recording...").on_hover_text("Measures the overtones of one recorded note, all the way through").clicked() {
+                ask = Some(false);
+            }
+            if ui.button("From a picture...").on_hover_text("A PNG picture as sound: left to right is time, bottom to top the overtones, bright is loud").clicked() {
+                ask = Some(true);
+            }
         });
-        if ui.button("From a recording...").on_hover_text("Measures the overtones of one recorded note, all the way through").clicked() {
-            ask = Some(false);
-        }
-        if ui.button("From a picture...").on_hover_text("A PNG picture as sound: left to right is time, bottom to top the overtones, bright is loud").clicked() {
-            ask = Some(true);
-        }
     });
-    bars(ui, &mut frames[look.frame]);
-    flow(ui, |ui| {
-        section(ui, "Moves through its frames", |ui| {
-            choose(ui, "run", &mut c.knobs.over[i].run, Run::ALL, Run::label);
-            knobs(ui, at, c, &head, &["place", "time"]);
-        });
-        section(ui, "Which overtones", |ui| knobs(ui, at, c, &head, &["count", "tilt", "odd_even", "comb", "comb_every", "blur"]));
-        section(ui, "Where they are", |ui| knobs(ui, at, c, &head, &["stretch", "scatter", "seed"]));
-        section(ui, "Character of a voice", |ui| knobs(ui, at, c, &head, &["formant", "voice"]));
-        section(ui, "Over time", |ui| {
-            knobs(ui, at, c, &head, &["ring_out", "rise", "lag"]);
-            ui.checkbox(&mut c.knobs.over[i].scattered, "Soft start").on_hover_text("The overtones start anywhere in their waves instead of together");
-        });
-        section(ui, "Left, right and swirl", |ui| knobs(ui, at, c, &head, &["sides", "swirl", "swirl_rate", "swirl_size"]));
+    let head = format!("over{}.", i + 1);
+    cards(ui, &[1.0, 1.5], |ui, n| if n == 0 {
+        title(ui, "Moves through its frames");
+        let both = std::cell::RefCell::new(&mut *c);
+        beside(ui, 132.0, |ui| {
+            named(ui, "How", |ui| choose(ui, "run", &mut both.borrow_mut().knobs.over[i].run, Run::ALL, Run::label));
+        }, |ui| knobs(ui, Form::Field, at, &mut both.borrow_mut(), &head, &["place", "time"]));
+    } else {
+        title(ui, "Which overtones");
+        knobs(ui, Form::Field, at, c, &head, &["count", "tilt", "odd_even", "comb", "comb_every", "blur"]);
+    });
+    cards(ui, &[1.0, 1.0, 1.0], |ui, n| match n {
+        0 => {
+            title(ui, "Where they are, and the character of a voice");
+            knobs(ui, Form::Field, at, c, &head, &["stretch", "scatter", "seed", "formant", "voice"]);
+        }
+        1 => {
+            title(ui, "Over time");
+            knobs(ui, Form::Field, at, c, &head, &["ring_out", "rise", "lag"]);
+            check(ui, &mut c.knobs.over[i].scattered, "Soft start").on_hover_text("The overtones start anywhere in their waves instead of together");
+        }
+        _ => {
+            title(ui, "Left, right and swirl");
+            knobs(ui, Form::Field, at, c, &head, &["sides", "swirl", "swirl_rate", "swirl_size"]);
+        }
     });
     ask
 }
 
 /// How loud each overtone is, in dB, to draw with the mouse.
 fn bars(ui: &mut Ui, f: &mut Tones) {
-    const SHOWN: usize = 48;
-    let (r, c) = ui.allocate_exact_size(vec2(ui.available_width().min(720.0), 90.0), Sense::click_and_drag());
-    let p = ui.painter();
-    p.rect_filled(r, 0.0, EDGE);
+    const SHOWN: usize = 64;
+    let (wide, high, fill) = (ui.available_width(), face::tall(ui, 170.0), face::color(ui));
+    let (r, c, p) = face::stage(ui, wide, high, fill);
+    face::picture_ends(ui, r.bottom());
     let wide = r.width() / SHOWN as f32;
+    let room = r.height() - 34.0;
     let top = f.amps.iter().fold(1e-6f32, |m, a| m.max(*a));
     for k in 0..SHOWN {
         let a = f.amps.get(k).copied().unwrap_or(0.0) / top;
-        let high = ((20.0 * a.max(1e-6).log10() + 60.0) / 60.0).clamp(0.0, 1.0) * (r.height() - 6.0);
+        let high = ((20.0 * a.max(1e-6).log10() + 60.0) / 60.0).clamp(0.0, 1.0) * room;
         let x = r.left() + k as f32 * wide;
-        p.rect_filled(Rect::from_min_max(pos2(x + 1.0, r.bottom() - high), pos2(x + wide - 1.0, r.bottom())), 0.0, ACCENT);
         if (k + 1) % 8 == 0 {
-            p.vline(x + wide, r.y_range(), Stroke::new(1.0, LINE_BEAT));
+            p.vline(x + wide, r.y_range(), Stroke::new(1.0, INK.gamma_multiply(0.18)));
         }
+        p.rect_filled(Rect::from_min_max(pos2(x + 2.0, r.bottom() - high), pos2(x + wide - 2.0, r.bottom())), 0.0, INK);
     }
+    note(&p, r.min + vec2(14.0, 8.0), Align2::LEFT_TOP, "The first 64 overtones of this frame. Drag to draw");
+    face::trim(&p, r);
     if let Some(q) = c.interact_pointer_pos().filter(|_| c.dragged() || c.clicked()) {
         let spot = |q: Pos2| (((q.x - r.left()) / wide) as usize).min(SHOWN - 1);
         let before = q - c.drag_delta();
         let (a, b) = (spot(before).min(spot(q)), spot(before).max(spot(q)));
-        let t = ((r.bottom() - q.y) / (r.height() - 6.0)).clamp(0.0, 1.0);
+        let t = ((r.bottom() - q.y) / room).clamp(0.0, 1.0);
         let v = if t < 0.03 { 0.0 } else { 10f32.powf((t * 60.0 - 60.0) / 20.0) };
         let mut amps: Vec<f32> = f.amps.iter().map(|x| x / top).collect();
         amps.resize(amps.len().max(b + 1), 0.0);
@@ -616,42 +765,55 @@ fn bars(ui: &mut Ui, f: &mut Tones) {
     c.on_hover_text("How loud each overtone is: the note itself on the left, then twice its pitch, three times and so on. Drag to draw");
 }
 
-fn filters(ui: &mut Ui, at: Place, c: &mut Core) {
-    flow(ui, |ui| {
-        for i in 0..FILTERS {
-            let head = format!("filter{}.", i + 1);
-            section(ui, &format!("Filter {}", i + 1), |ui| {
-                ui.vertical(|ui| {
-                    ui.push_id(i, |ui| {
-                        ui.checkbox(&mut c.knobs.filter[i].on, "On");
-                        choose(ui, "kind", &mut c.knobs.filter[i].kind, FilterKind::ALL, FilterKind::label);
-                    });
-                });
-                let on = c.knobs.filter[i].on;
-                ui.add_enabled_ui(on, |ui| {
-                    knobs(ui, at, c, &head, &["cutoff", "resonance", "drive"]);
-                    match c.knobs.filter[i].kind {
-                        FilterKind::Notches => knobs(ui, at, c, &head, &["gap"]),
-                        FilterKind::Vowel => knobs(ui, at, c, &head, &["vowel"]),
-                        _ => {}
-                    }
-                    knobs(ui, at, c, &head, &["key", "velocity", "mix", "level", "pan"]);
-                });
+fn filters(ui: &mut Ui, at: Place, c: &mut Core, now: &mut usize) {
+    let high = face::tall(ui, 170.0);
+    let r = face::places(ui, high, &[0.0]);
+    face::picture_ends(ui, r[0].bottom());
+    result(ui, r[0], c, *now, false);
+    let on: Vec<bool> = c.knobs.filter.iter().map(|f| f.on).collect();
+    cards(ui, &[1.0, 1.0], |ui, i| {
+        let head = format!("filter{}.", i + 1);
+        ui.horizontal(|ui| {
+            title_on(ui, &mut c.knobs.filter[i].on, &format!("Filter {}", i + 1));
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if *now == i {
+                    ui.label(RichText::new("The picture turns this one").size(12.0).color(DIM));
+                } else if ui.small_button("Turn it in the picture").clicked() {
+                    *now = i;
+                }
             });
-            section(ui, &format!("Filter {}: opens and closes with each note", i + 1), |ui| {
-                ui.add_enabled_ui(c.knobs.filter[i].on, |ui| knobs(ui, at, c, &head, &["env", "attack", "decay", "sustain", "release"]));
-            });
+        });
+        if !on[i] {
+            ui.set_opacity(0.45);
         }
-        section(ui, "Both filters", |ui| {
-            character(ui, "filter character", &mut c.knobs.sound.filter_character);
-            knobs(ui, at, c, "", &["serial", "brightness"]);
+        ui.push_id(i, |ui| {
+            let kind = c.knobs.filter[i].kind;
+            let both = std::cell::RefCell::new(&mut *c);
+            beside(ui, 150.0, |ui| {
+                named(ui, "Kind", |ui| choose(ui, "kind", &mut both.borrow_mut().knobs.filter[i].kind, FilterKind::ALL, FilterKind::label));
+            }, |ui| {
+                let mut list = vec!["cutoff", "resonance", "drive"];
+                match kind {
+                    FilterKind::Notches => list.push("gap"),
+                    FilterKind::Vowel => list.push("vowel"),
+                    _ => {}
+                }
+                knobs(ui, Form::Field, at, &mut both.borrow_mut(), &head, &list);
+            });
+            knobs(ui, Form::Field, at, c, &head, &["key", "velocity", "mix", "level", "pan"]);
+            ui.label(RichText::new("Opens and closes with each note").size(12.0).color(DIM));
+            knobs(ui, Form::Fader(80.0), at, c, &head, &["env", "attack", "decay", "sustain", "release"]);
         });
-        section(ui, "Distortion after them", |ui| {
-            character(ui, "drive character", &mut c.knobs.sound.drive_character);
-            knobs(ui, at, c, "", &["drive"]);
-        });
-        section(ui, "Volume of each note", |ui| knobs(ui, at, c, "", &["attack", "decay", "sustain", "release", "velocity", "punch", "level"]));
-        section(ui, "Pitch of each note", |ui| knobs(ui, at, c, "", &["tune", "pitch_start", "pitch_time", "vibrato", "vibrato_rate", "vibrato_delay"]));
+    });
+    cards(ui, &[1.0, 1.0], |ui, i| if i == 0 {
+        title(ui, "Both filters");
+        let both = std::cell::RefCell::new(&mut *c);
+        beside(ui, 132.0, |ui| {
+            named(ui, "Character", |ui| character(ui, "filter character", &mut both.borrow_mut().knobs.sound.filter_character));
+        }, |ui| knobs(ui, Form::Field, at, &mut both.borrow_mut(), "", &["serial", "brightness"]));
+    } else {
+        title(ui, "Sweeps of the notes and of the pattern's steps");
+        knobs(ui, Form::Field, at, c, "", &["sweep_filter", "sweep_pitch", "sweep_round"]);
     });
 }
 
@@ -671,134 +833,158 @@ const CHORDS: [(&str, &[i8]); 12] = [
 ];
 
 fn notes(ui: &mut Ui, at: Place, c: &mut Core) {
-    flow(ui, |ui| {
-        section(ui, "How keys play", |ui| {
-            ui.vertical(|ui| {
-                choose(ui, "voicing", &mut c.knobs.sound.voicing, Voicing::ALL, Voicing::label);
-                ui.checkbox(&mut c.knobs.sound.glide_always, "Always slide").on_hover_text("Also between notes that do not overlap");
+    cards(ui, &[1.35, 1.0, 1.35], |ui, i| match i {
+        0 => {
+            title(ui, "How keys play");
+            face::line(ui, |ui| {
+                named(ui, "Notes together", |ui| choose(ui, "voicing", &mut c.knobs.sound.voicing, Voicing::ALL, Voicing::label));
+                check(ui, &mut c.knobs.sound.glide_always, "Always slide").on_hover_text("Also between notes that do not overlap");
             });
-            knobs(ui, at, c, "", &["voices", "glide", "glide_by_distance", "length", "alternate", "accent", "sweep_filter", "sweep_round", "sweep_pitch"]);
-        });
-        section(ui, "One key plays a chord", |ui| {
-            ui.vertical(|ui| {
-                let now = CHORDS.iter().find(|x| x.1 == c.chord).map_or("Own", |x| x.0);
-                ComboBox::from_id_salt("chord").width(78.0).selected_text(now).show_ui(ui, |ui| {
+            knobs(ui, Form::Field, at, c, "", &["voices", "glide", "glide_by_distance", "length", "velocity", "accent", "punch", "alternate"]);
+        }
+        1 => {
+            title(ui, "One key plays a chord");
+            let now = CHORDS.iter().find(|x| x.1 == c.chord).map_or("Own", |x| x.0);
+            ui.horizontal_wrapped(|ui| {
+                ComboBox::from_id_salt("chord").width(100.0).selected_text(now).show_ui(ui, |ui| {
                     for (n, notes) in CHORDS {
                         if ui.selectable_label(now == n, n).clicked() {
                             c.chord = notes.to_vec();
                         }
                     }
                 });
-                ui.horizontal(|ui| {
-                    for x in &mut c.chord {
-                        ui.add(DragValue::new(x).range(-36..=36).speed(0.1));
-                    }
-                    if ui.add_enabled(c.chord.len() < MAX_CHORD, Button::new("+")).clicked() {
-                        c.chord.push(c.chord.last().map_or(0, |x| (x + 12).min(36)));
-                    }
-                    if !c.chord.is_empty() && ui.button("-").clicked() {
-                        c.chord.pop();
-                    }
-                });
+                if ui.add_enabled(c.chord.len() < MAX_CHORD, Button::new("+")).on_hover_text("One more note").clicked() {
+                    c.chord.push(c.chord.last().map_or(0, |x| (x + 12).min(36)));
+                }
+                if !c.chord.is_empty() && ui.button("-").on_hover_text("One note less").clicked() {
+                    c.chord.pop();
+                }
             });
-            knobs(ui, at, c, "", &["strum"]);
-        });
-        section(ui, "Rhythm gate: chops the sound", |ui| {
-            ui.vertical(|ui| {
-                ui.checkbox(&mut c.gate.on, "On").on_hover_text("Opens and closes the volume in a rhythm, also called a trance gate");
-                choose(ui, "gate speed", &mut c.gate.speed, Speed::ALL, Speed::label);
-                ui.checkbox(&mut c.gate.free, "Keeps running").on_hover_text("Do not start over with the first note");
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
+                for x in &mut c.chord {
+                    ui.add(DragValue::new(x).range(-36..=36).speed(0.1)).on_hover_text("Semitones from the key");
+                }
             });
-            knobs(ui, at, c, "gate.", &["depth", "length", "smooth", "swing", "side", "wait", "fade"]);
+            knobs(ui, Form::Field, at, c, "", &["strum"]);
+        }
+        _ => {
+            title(ui, "Pitch of each note");
+            knobs(ui, Form::Field, at, c, "", &["tune", "pitch_start", "pitch_time", "vibrato", "vibrato_rate", "vibrato_delay"]);
+        }
+    });
+    cards(ui, &[1.0], |ui, _| {
+        title_on(ui, &mut c.gate.on, "Rhythm gate: chops held notes in a rhythm").on_hover_text("Opens and closes the volume in a rhythm, also called a trance gate");
+        face::line(ui, |ui| {
+            named(ui, "Each step lasts", |ui| choose(ui, "gate speed", &mut c.gate.speed, Speed::ALL, Speed::label));
+            check(ui, &mut c.gate.free, "Keeps running").on_hover_text("Do not start over with the first note");
+            gate_head(ui, &mut c.gate_steps);
         });
-        section(ui, "Rhythm of the gate", |ui| gate(ui, &mut c.gate_steps));
+        gate(ui, &mut c.gate_steps);
+        knobs(ui, Form::Field, at, c, "gate.", &["depth", "length", "smooth", "swing", "side", "wait", "fade"]);
     });
     let ready = || crate::super_synths::riffs().iter().map(|r| (r.name.as_str(), r.about.as_str(), &r.what)).collect();
     pattern(ui, at, &mut c.line, &mut c.patterns, ready);
 }
 
-/// How open each step of the gate is.
-fn gate(ui: &mut Ui, steps: &mut Vec<f32>) {
-    ui.vertical(|ui| {
-        ui.horizontal(|ui| {
-            let mut n = steps.len();
-            ui.label(RichText::new("Steps").color(DIM));
-            if ui.add(DragValue::new(&mut n).range(1..=MAX_GATE).speed(0.1)).changed() {
-                steps.resize(n.clamp(1, MAX_GATE), 1.0);
+fn gate_head(ui: &mut Ui, steps: &mut Vec<f32>) {
+    let mut n = steps.len();
+    named(ui, "Steps", |ui| if ui.add(DragValue::new(&mut n).range(1..=MAX_GATE).speed(0.1)).changed() {
+        steps.resize(n.clamp(1, MAX_GATE), 1.0);
+    });
+    ui.menu_button("Ready-made", |ui| {
+        for g in crate::super_synths::gates() {
+            if ui.button(&g.name).on_hover_text(&g.about).clicked() {
+                *steps = g.what.clone();
+                ui.close();
             }
-            ui.menu_button("Ready-made", |ui| {
-                for g in crate::super_synths::gates() {
-                    if ui.button(&g.name).on_hover_text(&g.about).clicked() {
-                        *steps = g.what.clone();
-                        ui.close();
-                    }
-                }
-            });
-        });
-        for row in 0..steps.len().div_ceil(16) {
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 2.0;
-                for s in steps.iter_mut().skip(row * 16).take(16) {
-                    let (r, c) = ui.allocate_exact_size(vec2(16.0, 36.0), Sense::click_and_drag());
-                    if c.clicked() {
-                        *s = if *s > 0.0 { 0.0 } else { 1.0 };
-                    } else if let Some(q) = c.interact_pointer_pos().filter(|_| c.dragged()) {
-                        *s = (((r.bottom() - q.y) / r.height()) * 20.0).round().clamp(0.0, 20.0) / 20.0;
-                    }
-                    ui.painter().rect_filled(r, 0.0, EDGE);
-                    let high = r.height() * *s;
-                    ui.painter().rect_filled(Rect::from_min_max(pos2(r.left(), r.bottom() - high), r.max), 0.0, ACCENT);
-                    c.on_hover_text(format!("{} open. Click to open or close, drag for in between", pct(*s)));
-                }
-            });
         }
     });
+}
+/// How open each step of the gate is.
+fn gate(ui: &mut Ui, steps: &mut [f32]) {
+    let ink = face::color(ui);
+    let per = 16.max(steps.len().div_ceil(2)).min(32);
+    for (r, (i, s)) in face::slots(ui, steps.len(), per, 40.0, 4.0).into_iter().zip(steps.iter_mut().enumerate()) {
+        let c = ui.interact(r, ui.scope_id().with(("gate", i)), Sense::click_and_drag());
+        if c.clicked() {
+            *s = if *s > 0.0 { 0.0 } else { 1.0 };
+        } else if let Some(q) = c.interact_pointer_pos().filter(|_| c.dragged()) {
+            *s = (((r.bottom() - q.y) / r.height()) * 20.0).round().clamp(0.0, 20.0) / 20.0;
+        }
+        let p = ui.painter_at(r);
+        p.rect_filled(r, 0.0, if i % 4 == 0 { RAISED } else { EDGE });
+        p.rect_filled(r.with_min_y(r.bottom() - r.height() * *s), 0.0, ink);
+        corners(&p, r, PANEL);
+        c.on_hover_text(format!("{} open. Click to open or close, drag for in between", pct(*s)));
+    }
+}
+
+/// Which keys play which layer.
+fn keys(ui: &mut Ui, s: &SuperSynth) {
+    let (wide, high, fill) = (ui.available_width(), face::tall(ui, 150.0), face::color(ui));
+    let (r, c, p) = face::stage(ui, wide, high, fill);
+    face::picture_ends(ui, r.bottom());
+    let area = Rect::from_min_max(r.min + vec2(0.0, 34.0), r.max);
+    let one = r.width() / 128.0;
+    for k in (0..128).filter(|k| [1, 3, 6, 8, 10].contains(&(k % 12))) {
+        p.rect_filled(Rect::from_x_y_ranges(r.left() + k as f32 * one..=r.left() + (k + 1) as f32 * one, area.y_range()), 0.0, INK.gamma_multiply(0.1));
+    }
+    let tall = (area.height() / (EXTRA + 1) as f32).min(54.0);
+    let bar = |n: usize, low: f32, high: f32, on: bool, words: String| {
+        let y = area.top() + n as f32 * tall;
+        let b = Rect::from_min_max(pos2(r.left() + low * one + 2.0, y + 3.0), pos2(r.left() + (high + 1.0) * one - 2.0, y + tall - 3.0));
+        p.rect_filled(b, 5.0, if on { INK } else { INK.gamma_multiply(0.35) });
+        p.with_clip_rect(b).text(b.left_center() + vec2(10.0, 0.0), Align2::LEFT_CENTER, words, bold(13.0), fill);
+    };
+    bar(0, 0.0, 127.0, true, "Layer 1: every key".into());
+    for (i, l) in s.stack.iter().enumerate() {
+        let (a, b) = (l.set.low.round(), l.set.high.round());
+        bar(i + 1, a.min(b), b.max(a), l.set.on, format!("Layer {}: {} to {}", i + 2, key(a), key(b)));
+    }
+    note(&p, r.min + vec2(14.0, 8.0), Align2::LEFT_TOP, "Which keys play which layer, low on the left");
+    c.on_hover_text("Each bar is a layer. The darker stripes are the black keys");
 }
 
 fn layers(ui: &mut Ui, ch: usize, s: &mut SuperSynth, layer: &mut usize) {
     let mut gone = None;
-    flow(ui, |ui| {
-        section(ui, "Layer 1", |ui| {
-            ui.label(RichText::new("Always on. Its level is on the Filters tab.").color(DIM));
-        });
-        for (i, l) in s.stack.iter_mut().enumerate() {
-            let head = format!("stack{}.", i + 2);
-            section(ui, &format!("Layer {}", i + 2), |ui| {
-                ui.vertical(|ui| {
-                    ui.checkbox(&mut l.set.on, "On");
-                    if ui.button("Open").on_hover_text("Show its tones").clicked() {
-                        *layer = i + 1;
-                    }
-                    if ui.button("Remove").clicked() {
-                        gone = Some(i);
-                    }
-                });
-                for (k, label, f) in [
-                    ("volume", "Level", level_db as Fmt),
-                    ("pan", "Pan", pan),
-                    ("shift", "Semitones", semis),
-                    ("low", "Lowest key", key),
-                    ("high", "Highest key", key),
-                    ("soft", "Softest", pct),
-                    ("hard", "Hardest", pct),
-                ] {
-                    let first = LayerSettings::default().knob(k).map_or(0.0, |x| *x.0);
-                    let name = format!("{head}{k}_");
-                    if let Some((v, r)) = l.set.knob(k) {
-                        let done = ui.add(Knob::new(&mut *v, r.lo..=r.hi, first, label).auto(Owner::Channel(ch), &name).fmt(f));
-                        if matches!(k, "low" | "high") {
-                            round(done, v);
-                        }
-                    }
-                }
-            });
+    keys(ui, s);
+    let n = s.stack.len();
+    cards_in(ui, &vec![1.0; n + 1], 120.0, |_| PANEL, |ui, i| {
+        title(ui, &format!("Layer {}", i + 1));
+        if i == 0 {
+            ui.add(Label::new(RichText::new("Always on. Its volume is on the Main tab.").color(DIM)).wrap());
+            return;
         }
+        let (i, l) = (i - 1, &mut s.stack[i - 1]);
+        let head = format!("stack{}.", i + 2);
+        ui.horizontal_wrapped(|ui| {
+            check(ui, &mut l.set.on, "On");
+            if ui.button("Open").on_hover_text("Shows it on the other tabs").clicked() {
+                *layer = i + 1;
+            }
+            if ui.button("Remove").clicked() {
+                gone = Some(i);
+            }
+        });
+        let mut row = |ui: &mut Ui, form: Form, list: &[(&str, &str, Fmt)]| cells(ui, form, list.len(), |ui, n| {
+            let (k, label, f) = list[n];
+            let first = LayerSettings::default().knob(k).map_or(0.0, |x| *x.0);
+            let name = format!("{head}{k}_");
+            let Some((v, r)) = l.set.knob(k) else { return };
+            let done = ui.add(Knob::new(&mut *v, r.lo..=r.hi, first, label).auto(Owner::Channel(ch), &name).fmt(f));
+            if matches!(k, "low" | "high") {
+                round(done, v);
+            }
+        });
+        row(ui, Form::Fader(130.0), &[("volume", "Level", level_db), ("pan", "Pan", pan), ("shift", "Semitones", semis)]);
+        row(ui, Form::Field, &[("low", "Lowest key", key), ("high", "Highest key", key), ("soft", "Softest", pct), ("hard", "Hardest", pct)]);
     });
     if let Some(i) = gone {
         s.stack.remove(i);
         *layer = 0;
     }
-    ui.horizontal(|ui| {
+    cards(ui, &[1.0], |ui, _| _ = ui.horizontal(|ui| {
         let room = s.stack.len() < EXTRA;
         if ui.add_enabled(room, Button::new("+ Layer")).on_hover_text("A plain synth on top").clicked() {
             s.stack.push(Layer::default());
@@ -821,7 +1007,7 @@ fn layers(ui: &mut Ui, ch: usize, s: &mut SuperSynth, layer: &mut usize) {
                 });
             });
         });
-    });
+    }));
 }
 
 #[cfg(test)]

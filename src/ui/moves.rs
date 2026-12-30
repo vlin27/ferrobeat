@@ -324,7 +324,3 @@ fn links(ui: &mut Ui, m: &mut Moves, knobs: &[Named], first: &str) {
         });
     });
 }
-// SHIM
-pub fn group(ui: &mut Ui, t: &str, add: impl FnOnce(&mut Ui)) { let mut a=Some(add); ui.push_id(t,|ui| cards(ui,&[1.0],|ui,_|{title(ui,t); ui.horizontal_wrapped(|ui| if let Some(f)=a.take(){f(ui)});})); }
-pub fn block(ui: &mut Ui, w: f32, add: impl FnOnce(&mut Ui)) { ui.allocate_ui(vec2(w,60.0),|ui| ui.vertical(add)); }
-pub fn ready_sketch(ui: &mut Ui, d: &mut Drawn, more: impl FnOnce(&mut Ui)) { ready_patterns(ui,|x| *d=x.clone()); more(ui); }

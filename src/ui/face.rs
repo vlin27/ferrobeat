@@ -405,6 +405,7 @@ pub fn page(ui: &mut Ui, key: impl std::hash::Hash + Copy + std::fmt::Debug, ins
     let before = ui.data(|d| d.get_temp::<Below>(below_id()));
     let below = ui.data(|d| d.get_temp::<f32>(id)).unwrap_or_else(|| {
         ui.ctx().request_discard("size of a page");
+        ui.data_mut(|d| d.insert_temp(id, 200.0f32));
         200.0
     });
     let view = if inside { 0.0 } else { ui.available_height() };

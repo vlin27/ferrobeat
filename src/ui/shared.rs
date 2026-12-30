@@ -559,7 +559,3 @@ mod tests {
         }
     }
 }
-// SHIM
-pub fn roomy(_: &Ui) -> bool { true }
-pub fn flow(ui: &mut Ui, add: impl FnOnce(&mut Ui)) { add(ui) }
-pub fn section(ui: &mut Ui, t: &str, add: impl FnOnce(&mut Ui)) { super::moves::group(ui, t, add) }

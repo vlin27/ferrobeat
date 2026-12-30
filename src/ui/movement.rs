@@ -1,7 +1,6 @@
 //! Movement on the screen, one tab at a time.
 
 use super::face::{self, Form, cards, cells, check, color, named, note, segments};
-use super::icons::icon;
 use super::large::{character, header, look_id, signed_pct, take_link, turn};
 use super::moves::{Named, macros, movement, sketch_on};
 use super::shared::wave;
@@ -195,7 +194,11 @@ fn parts(ui: &mut Ui, x: &mut Movement, tab: &mut Tab) {
             Tab::Flanger => line(&|t| 0.5 + 0.45 * (t * t * 22.0).cos()),
             Tab::Phaser => line(&|t| 0.92 - 0.85 * ((-((t - 0.3) * 11.0).powi(2)).exp() + (-((t - 0.66) * 11.0).powi(2)).exp())),
             Tab::Shift => (0..5).for_each(|i| _ = p.vline(a.left() + a.width() * (0.08 + 0.2 * i as f32), a.bottom() - a.height() * (1.0 - 0.18 * i as f32)..=a.bottom(), pen)),
-            _ => icon(&p, a, "M0 12H96M48 0v24M41 12a7 7 0 1 0 14 0a7 7 0 1 0-14 0", 96.0, a.width().min(110.0), ink),
+            _ => {
+                p.hline(a.x_range(), a.center().y, Stroke::new(1.5, ink.gamma_multiply(0.6)));
+                p.vline(a.center().x, a.y_range(), Stroke::new(1.5, ink.gamma_multiply(0.6)));
+                p.circle_filled(a.center(), 6.0, ink);
+            }
         }
         c.widget_info(|| WidgetInfo::selected(Role::Button, true, now, name));
     }
@@ -429,7 +432,7 @@ fn flanger(ui: &mut Ui, owner: Owner, x: &mut Movement) {
             let near = 1.0 / (1.0 - ring * a.cos()).hypot(ring * a.sin()).max(0.12);
             // Hollows that lie closer than the picture can show melt together.
             let seen = 1.0 / (1.0 + (hz * gap * 0.012).powi(2));
-            (f.dry + f.wet * near * a.cos() * seen).hypot(f.wet * near * a.sin() * seen)
+            0.62 * (f.dry + f.wet * near * a.cos() * seen).hypot(f.wet * near * a.sin() * seen)
         });
     });
     cards(ui, &[1.0], |ui, _| {
