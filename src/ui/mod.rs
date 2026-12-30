@@ -1,3 +1,4 @@
+mod ai;
 mod browser;
 mod curve;
 mod mixer;
@@ -60,6 +61,8 @@ enum Job {
     Exported(Result<PathBuf, String>),
     Stretched(u64, String, Arc<Sample>),
     Scanned(Vec<crate::plugins::Found>, Vec<String>),
+    /// A round of a balance, with what was heard in each stretch.
+    Heard(Box<ai::Balance>, Vec<ai::Heard>),
 }
 
 pub struct App {
@@ -100,6 +103,12 @@ pub struct App {
     show_ai: bool,
     /// AI control. Always starts switched off.
     ai: Option<mcp::Server>,
+    /// The mix is being measured, and other AI calls wait for it.
+    balancing: bool,
+    /// The AI has started another song over the one in the open file.
+    new_song: bool,
+    /// The file on disk was last written for an AI.
+    ai_saved: bool,
     song_mode: bool,
     playing: bool,
     recording: bool,
@@ -171,6 +180,9 @@ impl App {
             show_help: false,
             show_ai: false,
             ai: None,
+            balancing: false,
+            new_song: false,
+            ai_saved: false,
             song_mode: true,
             playing: false,
             recording: false,
@@ -475,10 +487,18 @@ impl App {
         if self.confirm.is_some() || ctx.input(|i| i.pointer.any_down()) {
             return;
         }
-        while let Some(c) = self.ai.as_ref().and_then(|a| a.calls.try_recv().ok()) {
+        while !self.balancing
+            && let Some(c) = self.ai.as_ref().and_then(|a| a.calls.try_recv().ok())
+        {
             self.commit(); // the person's own work so far stays a separate undo step
             if c.tool == "export" || c.tool == "listen" {
                 if let Err(e) = if c.tool == "export" { self.ai_export(&c) } else { self.ai_listen(&c) } {
+                    let _ = c.reply.send(Err(e));
+                }
+                continue;
+            }
+            if c.tool == "balance" {
+                if let Err(e) = self.ai_balance(&c.args, None, c.reply.clone()) {
                     let _ = c.reply.send(Err(e));
                 }
                 continue;
@@ -490,6 +510,17 @@ impl App {
                 self.clamp();
                 let what = r.as_ref().ok().and_then(|v| v["done"].as_str()).unwrap_or(&c.tool).to_string();
                 self.say(format!("AI: {what}. Ctrl+Z undoes it."));
+            }
+            // A new song still needs its levels set, which takes some listening.
+            if let (Ok(v), "start_song") = (&r, c.tool.as_str()) {
+                let args = serde_json::json!({"style": v["style"]});
+                let energy = c.args["energy"].as_f64().unwrap_or(0.5);
+                let goal =
+                    crate::styles::find(v["style"].as_str().unwrap_or("")).map_or(-11.0, crate::styles::loudness);
+                let goal = goal + (energy - 0.5) * 2.0;
+                if self.ai_balance(&args, Some((goal, v.clone())), c.reply.clone()).is_ok() {
+                    continue;
+                }
             }
             let _ = c.reply.send(r);
         }
@@ -511,6 +542,10 @@ impl App {
                     self.set_playing(false);
                     return Ok(json!({"playing": false}));
                 }
+                if tools::need::<String>(a, "action")? == "silence" {
+                    self.send(Cmd::Panic);
+                    return Ok(json!({"done": "Cut off every note and echo that was still sounding"}));
+                }
                 let pattern = a.get("pattern").is_some();
                 if pattern {
                     self.pattern = tools::index(a, "pattern", self.project.patterns.len())?;
@@ -528,9 +563,18 @@ impl App {
             }
             "get_plugins" | "add_plugin" | "set_plugin" => self.ai_plugins(tool, a),
             _ => {
+                if let Some(r) = self.ai_app(tool, a) {
+                    return r;
+                }
+                if tool == "copy_channel" {
+                    self.pull_states(); // so the copy of a plugin sounds like the first
+                }
                 let own = self.settings.presets.clone();
                 let mut r = tools::edit(&mut self.project, tool, a, &own)
                     .unwrap_or_else(|| Err(format!("Unknown tool: {tool}")));
+                let over = |t: Option<&str>| t == Some("clear_song") || t == Some("start_song");
+                let inside = a["calls"].as_array().is_some_and(|c| c.iter().any(|c| over(c["tool"].as_str())));
+                self.new_song |= r.is_ok() && self.path.is_some() && (over(Some(tool)) || inside);
                 if let (Ok(v), "get_song") = (&mut r, tool) {
                     v["playing"] = json!(self.playing);
                     v["pattern_on_screen"] = json!(self.pattern);
@@ -659,6 +703,7 @@ impl App {
         self.base = self.project.clone();
         self.saved = self.project.clone();
         self.path = path;
+        (self.new_song, self.ai_saved) = (false, false);
         self.undo.clear();
         self.redo.clear();
         self.samples.clear();
@@ -687,15 +732,20 @@ impl App {
             Err(e) => self.fail(e),
         }
     }
-    fn save_to(&mut self, path: PathBuf, ctx: &Context) {
+    fn write_song(&mut self, path: &Path) -> Result<(), String> {
         self.pull_states();
-        match files::save(&self.project, &path) {
+        files::save(&self.project, path)?;
+        self.plug.touched = false;
+        self.forget_backup();
+        self.saved = self.project.clone();
+        self.say(format!("Saved {}.", path.display()));
+        self.path = Some(path.into());
+        (self.new_song, self.ai_saved) = (false, false);
+        Ok(())
+    }
+    fn save_to(&mut self, path: PathBuf, ctx: &Context) {
+        match self.write_song(&path) {
             Ok(()) => {
-                self.plug.touched = false;
-                self.forget_backup();
-                self.saved = self.project.clone();
-                self.say(format!("Saved {}.", path.display()));
-                self.path = Some(path);
                 if let Some(l) = self.after_save.take() {
                     self.leave_now(l, ctx);
                 }
@@ -808,6 +858,7 @@ impl App {
                     }
                 }
                 Job::Folder(p) => self.add_folder(p),
+                Job::Heard(b, all) => self.heard(b, all),
                 Job::Relink(ch, p) => match files::load_audio(&p) {
                     Ok(s) => {
                         let path = p.to_string_lossy().into_owned();
@@ -1274,7 +1325,7 @@ impl App {
                     }
                 }
             }
-            ui.label("It turns off again when you close the app. Every edit it makes can be undone with Ctrl+Z, and it cannot save over or open your project files.");
+            ui.label("It turns off again when you close the app. Every edit it makes can be undone with Ctrl+Z. It can save the song and open others, but never while you have unsaved changes, and before it first saves over a file it keeps a copy of yours next to it. It cannot record you.");
             ui.separator();
             let exe = std::env::current_exe().unwrap_or_default().to_string_lossy().into_owned();
             let mut row = |title: &str, text: String| {
