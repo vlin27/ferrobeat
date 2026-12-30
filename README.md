@@ -86,7 +86,7 @@ Then ask for anything, exact or loose:
 - "Make me a drum and bass song" starts with a few questions about mood, energy, main sound and length, so the track
   fits you. The less you say, the more typical it gets. Say "just make it" to skip the questions.
 
-It knows how 24 styles are usually made: tempo, chords, drums, sounds, arrangement and levels. A new song comes out
+It knows how 25 styles are usually made: tempo, chords, drums, sounds, arrangement and levels. A new song comes out
 different every time. The assistant can then change every part of it, and its `listen` and `balance` tools measure the
 result and set the levels.
 

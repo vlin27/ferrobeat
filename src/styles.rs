@@ -1344,7 +1344,8 @@ mod tests {
     fn loose_words_find_the_right_style() {
         for (text, name) in [
             ("a dnb song", "Drum and bass"),
-            ("dark liquid dnb", "Liquid drum and bass"),
+            ("dark liquid dnb", "Dark liquid"),
+            ("warm liquid dnb", "Liquid drum and bass"),
             ("something like UK drill please", "Drill"),
             ("Lo-Fi beat to study to", "Lo-fi"),
             ("90s hip-hop", "Boom bap"),
