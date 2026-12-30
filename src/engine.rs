@@ -2408,6 +2408,9 @@ mod tests {
             (c.name, c.insert) = (name.to_string(), i + 1);
             preset.put_on(&mut c);
             c.instrument.chains(|fx| *fx = large.iter().enumerate().map(|(n, k)| Slot { id: n as u32 + 1, on: true, effect: wet(*k) }).collect());
+            let mut chain = 0;
+            c.instrument.chains(|fx| chain = chain.max(fx.len()));
+            assert_eq!(chain, large.len(), "{name}");
             p.channels.push(c);
             let key = [36, 60, 36, 52, 60][i];
             p.patterns[0].notes.push((0..4).map(|n| Note::new(n * 4 * STEP, 3 * STEP, key, 0.9)).collect());

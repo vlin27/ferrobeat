@@ -11,7 +11,8 @@ pub struct State {
 }
 
 /// Draws a curve inside `r`, which spans the whole clip.
-pub fn draw(p: &Painter, r: Rect, c: &Curve, color: Color32) {
+/// With `full` it also gets a fill and shows its points.
+pub fn draw(p: &Painter, r: Rect, c: &Curve, color: Color32, full: bool) {
     let x = |t: u32| r.left() + t as f32 / c.len as f32 * r.width();
     let y = |v: f32| r.bottom() - v * r.height();
     let mut line = vec![pos2(r.left(), y(c.at(0.0)))];
@@ -25,7 +26,25 @@ pub fn draw(p: &Painter, r: Rect, c: &Curve, color: Color32) {
         (before, hold) = (q.value, q.hold);
     }
     line.push(pos2(r.right(), y(c.at(c.len as f64))));
+    if full {
+        let mut m = Mesh::default();
+        for q in &line {
+            let i = m.vertices.len() as u32;
+            m.colored_vertex(*q, color.gamma_multiply(0.18));
+            m.colored_vertex(pos2(q.x, r.bottom() + 5.0), color.gamma_multiply(0.18));
+            if i > 0 {
+                m.add_triangle(i - 2, i - 1, i);
+                m.add_triangle(i - 1, i, i + 1);
+            }
+        }
+        p.add(m);
+    }
     p.add(Shape::line(line, Stroke::new(1.5, color)));
+    if full {
+        for q in c.points.iter().filter(|q| q.tick <= c.len) {
+            p.circle(pos2(x(q.tick), y(q.value)), 3.0, BG, Stroke::new(1.0, color));
+        }
+    }
 }
 
 impl App {
@@ -176,7 +195,7 @@ impl App {
         }
 
         let c = &self.project.curves[self.curve.shown];
-        draw(&p, area, c, ACCENT);
+        draw(&p, area, c, ACCENT, false);
         let hot = self.curve.drag.or_else(|| pos.and_then(|q| near(&c.points, q)));
         let mut tip = None;
         for (i, a) in c.points.iter().enumerate().filter(|a| a.1.tick <= len) {

@@ -548,16 +548,16 @@ impl App {
             let bp = g.with_clip_rect(b.intersect(grid));
             // A low track has no room for names on its clips.
             let strip = if h_of(c.lane) >= 34.0 { 15.0 } else { 0.0 };
-            g.rect_filled(b, 0.0, BG.lerp_to_gamma(color, 0.3));
-            g.rect_filled(Rect::from_min_size(b.min, vec2(b.width(), strip)), 0.0, color);
+            let b = Rect::from_min_max(b.min + vec2(0.0, 1.0), b.max - vec2(1.0, 1.0));
+            g.rect_filled(b, 4.0, color);
             if strip > 0.0 {
-                bp.text(b.min + vec2(4.0, 7.5), Align2::LEFT_CENTER, &pat.name, FontId::proportional(11.5), ink(color));
+                bp.text(b.min + vec2(4.0, 7.5), Align2::LEFT_CENTER, &pat.name, bold(11.5), ink(color));
             }
             // Miniature of the notes, repeated the way the clip plays.
             let body = Rect::from_min_max(pos2(b.left(), b.top() + strip + 3.0), b.max - vec2(0.0, 3.0));
-            notes_picture(&bp, body, body.intersect(grid), pat, (c.offset, c.len), zx, color);
+            notes_picture(&bp, body, body.intersect(grid), pat, (c.offset, c.len), zx, ink(color));
             if c.pattern == self.pattern && self.playlist.track == c.lane {
-                g.rect_stroke(b, 0.0, Stroke::new(1.0, TEXT), StrokeKind::Inside);
+                g.rect_stroke(b, 4.0, Stroke::new(1.5, TEXT), StrokeKind::Inside);
             }
         }
         for (i, c) in self.project.audio.iter().enumerate() {
@@ -570,11 +570,11 @@ impl App {
             }
             let faint = if self.project.lane_mute(c.lane) { 0.35 } else { 1.0 };
             let color = BG.lerp_to_gamma(looks[c.lane], faint);
-            g.rect_filled(b, 0.0, BG.lerp_to_gamma(color, 0.3));
-            g.rect_filled(Rect::from_min_size(b.min, vec2(b.width(), 15.0)), 0.0, color);
+            let b = Rect::from_min_max(b.min + vec2(0.0, 1.0), b.max - vec2(1.0, 1.0));
+            g.rect_filled(b, 4.0, color);
             let seen = b.intersect(grid);
             let bp = g.with_clip_rect(seen);
-            bp.text(b.min + vec2(4.0, 7.5), Align2::LEFT_CENTER, &c.name, FontId::proportional(11.5), ink(color));
+            bp.text(b.min + vec2(4.0, 7.5), Align2::LEFT_CENTER, &c.name, bold(11.5), ink(color));
             let mid = b.top() + 15.0 + (b.height() - 15.0) / 2.0;
             match self.samples.get(&c.path) {
                 Some(Ok(s)) => {
@@ -586,11 +586,11 @@ impl App {
                         let z = if x > out { ((b.right() - x) / (b.right() - out)).max(0.0) } else { 1.0 };
                         (a * half).sin() * (z * half).sin()
                     };
-                    wave_picture(&bp, body, seen, s, c, zx, &tempo, faded, color);
+                    wave_picture(&bp, body, seen, s, c, zx, &tempo, faded, ink(color));
                 }
                 Some(Err(_)) => {
                     let t = "File missing";
-                    bp.text(pos2(b.left() + 4.0, mid), Align2::LEFT_CENTER, t, FontId::proportional(11.0), RED);
+                    bp.text(pos2(b.left() + 4.0, mid), Align2::LEFT_CENTER, t, bold(11.0), ink(color));
                 }
                 None => {}
             }
@@ -602,7 +602,7 @@ impl App {
                 }
             }
             if self.playlist.chosen == Some(i) {
-                g.rect_stroke(b, 0.0, Stroke::new(1.0, TEXT), StrokeKind::Inside);
+                g.rect_stroke(b, 4.0, Stroke::new(1.5, TEXT), StrokeKind::Inside);
             }
         }
         for (i, c) in self.project.curves.iter().enumerate() {
@@ -617,7 +617,7 @@ impl App {
             let alone = self.project.lane_curves(c.lane);
             let color = if alone { looks[c.lane] } else { CURVE };
             let bp = g.with_clip_rect(b.intersect(grid));
-            curve::draw(&bp, b.shrink2(vec2(0.0, 5.0)), c, color);
+            curve::draw(&bp, b.shrink2(vec2(0.0, 5.0)), c, color, alone);
             if i == self.curve.shown && self.editor == Editor::Curve {
                 g.rect_stroke(b, 0.0, Stroke::new(1.0, TEXT), StrokeKind::Inside);
             }
@@ -628,7 +628,7 @@ impl App {
             let high = h_of(*lane);
             g.rect_stroke(
                 Rect::from_x_y_ranges(x, y..=y + high - 1.0),
-                0.0,
+                4.0,
                 Stroke::new(2.0, Color32::WHITE),
                 StrokeKind::Inside,
             );
@@ -667,7 +667,7 @@ impl App {
         self.playlist.drag = drag;
 
         let corner = Rect::from_min_max(full.min, grid.left_top());
-        p.rect_filled(corner, 0.0, PANEL);
+        p.rect_filled(corner, 0.0, BAR_FILL);
         let bars = format!("{} bars", song / BAR);
         p.text(corner.left_bottom() + vec2(10.0, -10.0), Align2::LEFT_CENTER, bars, FontId::proportional(11.5), DIM);
         self.section_band(
@@ -684,7 +684,7 @@ impl App {
         if mix > 0.0 {
             let area = Rect::from_min_max(grid.right_top(), full.max);
             let top = Rect::from_min_max(pos2(area.left(), full.top()), area.right_top());
-            p.rect_filled(top, 0.0, PANEL);
+            p.rect_filled(top, 0.0, BAR_FILL);
             for (x, t, a) in [
                 (10.0, "Volume", Align2::LEFT_CENTER),
                 (154.0, "dB", Align2::RIGHT_CENTER),

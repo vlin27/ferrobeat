@@ -279,7 +279,7 @@ const SETS: &[Set] = &[
     ] },
 ];
 /// The knobs that matter most for what sounds now. They come first, and are in their own groups too.
-fn mains(c: &Core) -> &'static [Dial] {
+pub fn mains(c: &Core) -> &'static [Dial] {
     match c.knobs.sound.engine {
         // What matters most depends on what makes the sound. An amplified one lives by its amplifier.
         _ if c.shared.amp.on => &[

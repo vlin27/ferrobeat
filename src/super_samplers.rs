@@ -8,8 +8,6 @@ use serde::Deserialize;
 use serde_json::Value;
 use std::sync::LazyLock;
 
-/// The group of those that keep the recording.
-pub const WAYS: &str = "Sampler: ways to play yours";
 
 #[derive(Deserialize)]
 struct File {

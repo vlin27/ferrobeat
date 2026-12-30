@@ -2,9 +2,8 @@
 
 A pattern-based music studio for Linux and Windows, written in Rust.
 
-![The easy view: a song as a table of sections and instruments](docs/easy.png)
 
-![The advanced view of the same song](docs/advanced.png)
+![A song in Ferrobeat](docs/ferrobeat.png)
 
 ## Run it
 
@@ -34,14 +33,12 @@ Press F1 in the app for the shortcuts.
 
 ## What works
 
-**Two views of the same song**
+**The whole song on one screen**
 
-- Easy: a table with the song's sections across and its instruments down. Click a square to hear, change or edit that
-  part. What you pick shows at the right with a few plain sliders. A change to the notes stays in that section, unless
-  you say otherwise
-- Advanced: a timeline where each track has its own volume, pan and effects beside it, and the notes, effects and sound
-  of the chosen track are below. Drag a track, a section or a panel by its edge to resize it
-- Switch at the top right at any time. Both can do everything, and nothing is lost on the way
+- A timeline where each track has its own volume, pan and effects beside it, and the notes, effects and sound of the
+  chosen track are below. Drag a track, a section or a panel by its edge to resize it
+- Right-click a section to copy, clear or fill what the chosen track plays in it, or to give it notes of its own there
+- By section sets the volume, pan, brightness or reverb of a track with one slider for each section
 - Give tracks and sections your own name, icon and color, put them in any order, and hide or copy tracks
 
 **Sounds**
@@ -49,7 +46,7 @@ Press F1 in the app for the shortcuts.
 - 224 real instruments: pianos, organs, mallets, guitars, basses, strings, brass, woodwinds, choirs, instruments from
   around the world, drums and percussion. All generated as you play, from measurements of real ones. No recordings inside
 - 64 synth sounds and drum machines, and 17 drum kits, from trap and drill to house, amapiano, rock and jazz. Save your own
-- Pick a family and a sound, and turn a few plain knobs, or open every setting of the same sound
+- Pick a family and a sound. The few knobs that matter most come first, and every other setting below them
 - Synth with unison, sub, noise, pitch drop, filter and wobble; FM synth; plucked strings; 14 synthesised drums; sampler
 - Samples have a filter, and an envelope and wobble each for volume, pan, filter and pitch
 - 808s with slide notes, mono channels with glide, cut groups for hats
@@ -187,7 +184,7 @@ repository or in the app. Thanks to the people who made them:
 The koto, oud, duduk, tabla, taiko, choirs and distorted guitars, among others, are shaped by hand from related
 measurements, so they are further from the real thing.
 
-The type is [IBM Plex](https://github.com/IBM/plex), under the SIL Open Font License in `assets/fonts/OFL.txt`.
+The type is [Hanken Grotesk](https://github.com/marcologous/hanken-grotesk), under the SIL Open Font License in `assets/fonts/OFL.txt`.
 
 ## Not there yet
 
@@ -240,7 +237,7 @@ note only reach the built-in instruments, not VST3 ones. VST3 effects always com
 | `src/skills.rs`, `src/skills/` | The skills an AI assistant reads, and the knobs a song type or a word turns |
 | `src/genres.json` | Song types and words, as data. A new one needs no code; the tests check every knob |
 | `src/mcp.rs` | The MCP server and its link to the open app |
-| `src/ui/` | The window. `easy.rs` is the easy view; `panels.rs`, `heads.rs` and `playlist.rs` the advanced one; `sampler.rs` the sampler |
+| `src/ui/` | The window. `panels.rs`, `heads.rs` and `playlist.rs` are the main screen; `song.rs` what works by section; `sampler.rs` the sampler |
 | `measure/` | Python that measured the real instruments. Not needed to build |
 
 The one rule to keep: `Engine::process` runs on the audio thread and must never allocate, free, wait for a
