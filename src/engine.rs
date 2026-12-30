@@ -4,6 +4,7 @@
 
 use crate::auto::{self, Curve, Target, Tempo};
 use crate::dsp::bass::{Beat, Hit, Player};
+use crate::dsp::super_synth::SuperPlayer;
 use crate::dsp::*;
 use crate::model::*;
 use crate::plugins::{Moment, Node, Nodes};
@@ -55,6 +56,7 @@ pub struct Song {
 #[derive(Default)]
 struct Own {
     player: Option<Box<Player>>,
+    synth: Option<Box<SuperPlayer>>,
     fx: Vec<FxState>,
     /// Pushes the channel down when another one hits.
     dip: Option<Box<FxState>>,
@@ -311,7 +313,9 @@ impl Song {
                 player: Some(Box::new(Player::new())),
                 fx: b.fx.iter().map(|s| FxState::new(s.id, s.effect.kind(), rate)).collect(),
                 dip: Some(Box::new(FxState::new(0, FxKind::Duck, rate))),
+                synth: None,
             },
+            Instrument::SuperSynth(s) => Own { synth: Some(Box::new(SuperPlayer::new(s, rate))), ..Own::default() },
             _ => Own::default(),
         };
         self.own = self.project.channels.iter().map(own).collect();
@@ -676,6 +680,13 @@ impl Engine {
             }
             return;
         }
+        if let Instrument::SuperSynth(s) = &c.instrument {
+            if let Some(p) = self.own.get_mut(ev.channel).and_then(|o| o.synth.as_mut()) {
+                self.born += !ev.slide as u64;
+                p.play(Hit { key: ev.key, vel: ev.vel, gate: ev.len, slide: ev.slide, feel: ev.feel }, delay, s);
+            }
+            return;
+        }
         if ev.slide {
             for v in self.voices.iter_mut().filter(|v| v.channel == ev.channel && v.held()) {
                 v.slide_to(ev.key as f32 + ev.feel.fine / 100.0, (ev.len / frame) as f32);
@@ -724,6 +735,10 @@ impl Engine {
     fn release_all(&mut self) {
         self.voices.iter_mut().for_each(Voice::release);
         self.players().for_each(Player::let_go_all);
+        self.synths().for_each(SuperPlayer::let_go_all);
+    }
+    fn synths(&mut self) -> impl Iterator<Item = &mut SuperPlayer> {
+        self.own.iter_mut().filter_map(|o| o.synth.as_deref_mut())
     }
     fn players(&mut self) -> impl Iterator<Item = &mut Player> {
         self.own.iter_mut().filter_map(|o| o.player.as_deref_mut())
@@ -752,6 +767,9 @@ impl Engine {
                     if n.player.is_some() && o.player.is_some() {
                         std::mem::swap(&mut n.player, &mut o.player);
                         std::mem::swap(&mut n.dip, &mut o.dip);
+                    }
+                    if let (Some(n), Some(o)) = (&mut n.synth, &mut o.synth) {
+                        n.go_on(o);
                     }
                     for n in &mut n.fx {
                         if let Some(o) = o.fx.iter_mut().find(|o| o.id == n.id && o.kind == n.kind) {
@@ -828,11 +846,15 @@ impl Engine {
                 if let Some(p) = self.own.get_mut(channel).and_then(|o| o.player.as_mut()) {
                     p.let_go(key);
                 }
+                if let Some(p) = self.own.get_mut(channel).and_then(|o| o.synth.as_mut()) {
+                    p.let_go(key);
+                }
                 self.record(false, channel, key, 0.0);
             }
             Cmd::Panic => {
                 self.voices.iter_mut().for_each(Voice::kill);
                 self.players().for_each(Player::silence);
+                self.synths().for_each(SuperPlayer::silence);
                 self.own.iter_mut().flat_map(|o| &mut o.fx).for_each(FxState::clear);
                 self.fx.iter_mut().flatten().for_each(FxState::clear);
                 self.reset_plugins = true;
@@ -862,7 +884,8 @@ impl Engine {
         s.pos.store(self.pos.to_bits(), Relaxed);
         s.playing.store(self.playing, Relaxed);
         let playing = self.own.iter().filter(|o| o.player.as_ref().is_some_and(|p| p.sounding)).count();
-        s.voices.store(self.voices.iter().filter(|v| v.active).count() + playing, Relaxed);
+        let more: usize = self.own.iter().filter_map(|o| o.synth.as_ref()).map(|p| p.sounding()).sum();
+        s.voices.store(self.voices.iter().filter(|v| v.active).count() + playing + more, Relaxed);
         let load = t0.elapsed().as_secs_f32() * self.rate / out.len().max(1) as f32;
         let old = f32::from_bits(s.load.load(Relaxed));
         s.load.store((old + (load - old) * 0.05).to_bits(), Relaxed);
@@ -1033,6 +1056,14 @@ impl Engine {
                     scene.key = &key[..n];
                     dip.duck(&mut tmp[..n], &DuckFx { duck: b.sound.dip, duck_release: b.sound.dip_release, duck_from: 0 }, &scene);
                 }
+            } else if let Instrument::SuperSynth(s) = &c.instrument {
+                let Some(player) = self.own.get_mut(ci).and_then(|o| o.synth.as_mut()) else { continue };
+                any = player.busy();
+                let pos = self.playing.then_some(self.at);
+                let scene = Scene { rate, bpm, pos, ticks: tps, key: &[] };
+                // Even in silence, so that what never starts over keeps running.
+                player.render(&mut tmp[..n], s, &Beat { rate, ticks: tps, pitch: c.pitch }, &scene);
+                any |= player.busy();
             } else {
                 let sample = song.samples.get(ci).and_then(|s| s.as_ref());
                 let play = Play { ins: &c.instrument, sample, rate, ticks: tps, pitch: c.pitch };

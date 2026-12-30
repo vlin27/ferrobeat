@@ -1,5 +1,7 @@
 mod ai;
 mod bass;
+mod shared;
+mod super_synth;
 mod browser;
 mod curve;
 mod easy;
@@ -65,6 +67,8 @@ enum Job {
     MidiIn(PathBuf),
     MidiOut(PathBuf),
     Relink(usize, PathBuf),
+    /// A recording or picture for a set of overtones: channel, layer and which set.
+    Frames(usize, usize, usize, PathBuf, bool),
     Export(PathBuf, bool, bool),
     Exported(Result<PathBuf, String>),
     Stretched(u64, String, Arc<Sample>),
@@ -919,6 +923,7 @@ impl App {
                 Job::Folder(p) => self.add_folder(p),
                 Job::Heard(b, all) => self.heard(b, all),
                 Job::Grabbed(g, made, reply) => self.grabbed(g, made, reply),
+                Job::Frames(ch, layer, over, p, picture) => self.take_frames(ch, layer, over, &p, picture),
                 Job::Relink(ch, p) => match files::load_audio(&p) {
                     Ok(s) => {
                         let path = p.to_string_lossy().into_owned();

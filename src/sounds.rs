@@ -22,6 +22,12 @@ pub trait Settings: Default + Clone + Serialize {
     fn describe() -> Value;
 }
 
+/// The numbers of a list of settings by their place in it, for links that turn them many times a second.
+pub trait Numbered {
+    const NAMES: &'static [&'static str];
+    fn nth(&mut self, i: usize) -> Option<(&mut f32, Range)>;
+}
+
 pub fn tame(v: &mut f32, lo: f32, hi: f32) {
     *v = if v.is_finite() { v.clamp(lo, hi) } else { lo };
 }
@@ -46,6 +52,20 @@ macro_rules! settings {
                 Self { $($of: $od,)* $($f: $d,)* }
             }
         }
+        impl crate::sounds::Numbered for $t {
+            const NAMES: &'static [&'static str] = &[$(stringify!($f)),*];
+            #[allow(unused_assignments, unused_mut, unused_variables)]
+            fn nth(&mut self, i: usize) -> Option<(&mut f32, Range)> {
+                let mut n = 0;
+                $(
+                    if n == i {
+                        return Some((&mut self.$f, Range { lo: $lo, hi: $hi, log: settings!(@log $($log)?) }));
+                    }
+                    n += 1;
+                )*
+                None
+            }
+        }
         impl Settings for $t {
             fn knob(&mut self, name: &str) -> Option<(&mut f32, Range)> {
                 match name {
@@ -61,7 +81,7 @@ macro_rules! settings {
                 let mut m = serde_json::Map::new();
                 $(m.insert(stringify!($of).into(), json!({"default": d.$of, "about": $odoc}));)*
                 $(m.insert(stringify!($f).into(), json!({
-                    "default": round(d.$f), "from": round($lo), "to": round($hi), "about": $doc
+                    "default": crate::sounds::round(d.$f), "from": crate::sounds::round($lo), "to": crate::sounds::round($hi), "about": $doc
                 }));)*
                 Value::Object(m)
             }
@@ -449,7 +469,7 @@ macro_rules! effects {
                 match self { $(Effect::$k(x) => f.edit(x)),* }
             }
             /// Reads the settings from an older song, where all effects shared one list.
-            fn old(k: FxKind, v: &Value) -> Option<Effect> {
+            pub fn old(k: FxKind, v: &Value) -> Option<Effect> {
                 match k { $(FxKind::$k => serde_json::from_value(v.clone()).ok().map(Effect::$k)),* }
             }
         }

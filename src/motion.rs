@@ -1,7 +1,7 @@
 //! Movement that the larger instruments share: envelopes, wobbles, macro knobs and a pad, and the links
 //! from these to any other knob of the instrument.
 
-use crate::sounds::{Range, Settings, choices, round, settings, tame};
+use crate::sounds::{Range, Settings, choices, settings, tame};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 

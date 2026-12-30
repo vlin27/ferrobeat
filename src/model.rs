@@ -3,6 +3,7 @@
 use crate::auto::Target;
 pub use crate::bass::Bass;
 pub use crate::sounds::*;
+pub use crate::super_synth::SuperSynth;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::sync::Arc;
 
@@ -13,7 +14,7 @@ pub const INSERTS: usize = 33; // 0 is the master
 pub const LANES: usize = 24;
 pub const STEP_KEY: u8 = 60;
 pub const MAX_CHANNELS: usize = 128;
-pub const FORMAT_VERSION: u32 = 9;
+pub const FORMAT_VERSION: u32 = 11;
 pub const MAX_TICK: u32 = BAR * 2000;
 
 /// A plugin's own settings, as the plugin wrote them. Shared, so copies of a project stay cheap.
@@ -65,6 +66,7 @@ pub struct PluginSlot {
 pub enum Instrument {
     Synth(Synth),
     Bass(Box<Bass>),
+    SuperSynth(Box<SuperSynth>),
     Fm(Fm),
     Pluck(Pluck),
     Drum(Drum),
@@ -78,6 +80,10 @@ pub enum Instrument {
 impl Instrument {
     pub fn is_bass(&self) -> bool {
         matches!(self, Instrument::Bass(_))
+    }
+    /// Whether it plays its notes itself, with effects of its own.
+    pub fn plays_itself(&self) -> bool {
+        matches!(self, Instrument::Bass(_) | Instrument::SuperSynth(_))
     }
     pub fn is_sampler(&self) -> bool {
         matches!(self, Instrument::Sampler(_))
@@ -158,10 +164,10 @@ pub struct Feel {
     pub filter: f32,
     /// Multiplies the fade-out after the note.
     pub release: f32,
-    /// Bass only: how many steps it takes to sweep up, or below 0 down. 0 is no sweep.
+    /// Bass and Synth only: how many steps it takes to sweep up, or below 0 down. 0 is no sweep.
     #[serde(skip_serializing_if = "is_still")]
     pub sweep: f32,
-    /// Bass only: how many semitones it bends away from its key by its end.
+    /// Bass and Synth only: how many semitones it bends away from its key by its end.
     #[serde(skip_serializing_if = "is_still")]
     pub bend: f32,
 }
@@ -641,6 +647,7 @@ impl Project {
             match &mut c.instrument {
                 Instrument::Synth(s) => s.tame(),
                 Instrument::Bass(s) => s.tame(),
+                Instrument::SuperSynth(s) => s.tame(),
                 Instrument::Fm(s) => s.tame(),
                 Instrument::Pluck(s) => s.tame(),
                 Instrument::Drum(s) => s.tame(),

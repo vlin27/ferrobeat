@@ -149,6 +149,8 @@ impl App {
     fn editor_bar(&mut self, ui: &mut Ui) {
         let own = if self.project.channels.get(self.channel).is_some_and(|c| c.instrument.is_bass()) {
             (Editor::Sampler, "Bass", "Everything the bass can do: its sound, movement, patterns and effects")
+        } else if self.project.channels.get(self.channel).is_some_and(|c| matches!(c.instrument, Instrument::SuperSynth(_))) {
+            (Editor::Sampler, "Synth", "Everything the synth can do: its tones, filters, movement, notes, layers and effects")
         } else {
             (Editor::Sampler, "Sampler", "The recording a sampler plays, to trim, loop and slice")
         };

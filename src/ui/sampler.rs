@@ -57,8 +57,11 @@ impl App {
     /// The recording over the whole space, for the panels where notes otherwise are.
     pub fn sampler_page(&mut self, ui: &mut Ui) {
         Frame::new().inner_margin(8.0).show(ui, |ui| {
-            if self.project.channels.get(self.channel).is_some_and(|c| c.instrument.is_bass()) {
-                ScrollArea::vertical().id_salt("large bass").auto_shrink([false, false]).show(ui, |ui| self.bass(ui));
+            if self.project.channels.get(self.channel).is_some_and(|c| c.instrument.plays_itself()) {
+                ScrollArea::vertical().id_salt("large bass").auto_shrink([false, false]).show(ui, |ui| {
+                    self.bass(ui);
+                    self.super_synth(ui);
+                });
                 return;
             }
             if !self.project.channels.get(self.channel).is_some_and(|c| c.instrument.is_sampler()) {

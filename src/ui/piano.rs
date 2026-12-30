@@ -38,8 +38,8 @@ impl Bars {
         (Bars::Fine, "Fine tune", "Each note a little higher or lower than its key"),
         (Bars::Filter, "Filter", "Each note darker (down) or thinner (up)"),
         (Bars::Release, "Release", "A shorter or longer fade-out for each note"),
-        (Bars::Sweep, "Sweep", "Bass only: each note sweeps up or down. Further from the middle takes longer"),
-        (Bars::Bend, "Bend", "Bass only: each note bends up or down by its end"),
+        (Bars::Sweep, "Sweep", "Bass and Synth only: each note sweeps up or down. Further from the middle takes longer"),
+        (Bars::Bend, "Bend", "Bass and Synth only: each note bends up or down by its end"),
     ];
     fn of(self, n: &mut Note) -> (&mut f32, Range) {
         match self {

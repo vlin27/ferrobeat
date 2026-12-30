@@ -296,12 +296,13 @@ impl App {
             return;
         }
         self.channel_row(ui);
-        if self.project.channels[self.channel].instrument.is_bass() {
+        if self.project.channels[self.channel].instrument.plays_itself() {
             // The large one is open already.
             if self.editor == Editor::Sampler && (self.settings.full_view || self.table.big()) {
                 ui.label(RichText::new("All of its knobs are on the left.").color(DIM));
             } else {
                 self.bass(ui);
+                self.super_synth(ui);
             }
             self.test_sound(ui, preview);
             return;
@@ -314,7 +315,7 @@ impl App {
             ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
             match &mut c.instrument {
                 Instrument::Plugin(p) => plugin = Some(p.id),
-                Instrument::Bass(_) => {}
+                Instrument::Bass(_) | Instrument::SuperSynth(_) => {}
                 Instrument::Synth(s) => {
                     section(ui, "Oscillators", |ui| {
                         ui.vertical(|ui| {
@@ -483,8 +484,8 @@ impl App {
             let dim = |ui: &mut Ui, t: &str| ui.label(RichText::new(t).color(DIM));
             ui.add(Knob::new(&mut c.pitch, -24.0..=24.0, 0.0, "Pitch").auto(owner, "pitch").size(22.0).fmt(semis));
             dim(ui, "Pitch");
-            // A bass is always so, and has a slide of its own.
-            let free = !matches!(c.instrument, Instrument::Bass(_));
+            // These have knobs of their own for it.
+            let free = !c.instrument.plays_itself();
             ui.add_enabled_ui(free, |ui| toggle(ui, &mut c.mono, "Mono", ACCENT, "One note at a time, for basses and leads"));
             ui.add_enabled_ui(c.mono && free, |ui| {
                 ui.add(Knob::new(&mut c.glide, 0.0..=2.0, 0.0, "Glide between notes").size(22.0).fmt(secs));

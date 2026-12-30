@@ -270,7 +270,8 @@ impl App {
             });
             ui.menu_button("Empty synth", |ui| {
                 for (name, i) in [
-                    ("Synth", Instrument::Synth(Synth::default())),
+                    ("Synth", Instrument::SuperSynth(Box::default())),
+                    ("Simple synth", Instrument::Synth(Synth::default())),
                     ("Bass", Instrument::Bass(Box::default())),
                     ("FM synth", Instrument::Fm(Fm::default())),
                     ("Plucked string", Instrument::Pluck(Pluck::default())),

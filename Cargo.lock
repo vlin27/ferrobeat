@@ -1172,6 +1172,7 @@ dependencies = [
  "futures",
  "getrandom",
  "hound",
+ "image",
  "midir",
  "midly",
  "pulseaudio",

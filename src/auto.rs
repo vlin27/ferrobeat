@@ -22,6 +22,8 @@ pub enum Owner {
     Effect(usize, u32),
     /// An effect inside an instrument, by its channel and id.
     Inner(usize, u32),
+    /// An effect inside a stacked synth: channel, which synth from 2 to 4, and id.
+    Stacked(usize, usize, u32),
 }
 impl Owner {
     pub fn target(self, setting: &str) -> Target {
@@ -31,9 +33,12 @@ impl Owner {
         if let Owner::Effect(insert, id) = self {
             return Target::Insert { insert, setting: format!("fx{id}.{setting}") };
         }
+        if let Owner::Stacked(channel, layer, id) = self {
+            return Target::Channel { channel, setting: format!("stack{layer}.fx{id}.{setting}") };
+        }
         let setting = setting.into();
         match self {
-            Owner::Channel(channel) | Owner::Inner(channel, _) => Target::Channel { channel, setting },
+            Owner::Channel(channel) | Owner::Inner(channel, _) | Owner::Stacked(channel, ..) => Target::Channel { channel, setting },
             Owner::Insert(insert) | Owner::Effect(insert, _) => Target::Insert { insert, setting },
         }
     }
@@ -46,6 +51,10 @@ impl Owner {
             }
             (Owner::Inner(a, id), Target::Channel { channel, setting }) => {
                 a == *channel && in_slot(setting) == Some((id, name))
+            }
+            (Owner::Stacked(a, layer, id), Target::Channel { channel, setting }) => {
+                let inner = setting.strip_prefix("stack").and_then(|s| s.split_once('.'));
+                a == *channel && inner.is_some_and(|(n, k)| n.parse() == Ok(layer) && in_slot(k) == Some((id, name)))
             }
             _ => false,
         }
@@ -90,6 +99,7 @@ pub fn setting<'a>(p: &'a mut Project, t: &Target) -> Option<Setting<'a>> {
                 ("pitch", _) => (&mut c.pitch, PITCH),
                 (n, Instrument::Synth(s)) => s.knob(n)?,
                 (n, Instrument::Bass(s)) => s.knob(n)?,
+                (n, Instrument::SuperSynth(s)) => s.knob(n)?,
                 (n, Instrument::Fm(s)) => s.knob(n)?,
                 (n, Instrument::Pluck(s)) => s.knob(n)?,
                 (n, Instrument::Drum(s)) => s.knob(n)?,
