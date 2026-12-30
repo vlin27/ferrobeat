@@ -1613,7 +1613,7 @@
       {"track": "Kick", "fx": {"drive_on": true, "drive": 6}, "why": "Hits like a drum, not a click"},
       {"track": "pad", "fx": {"bands_on": true, "band7": "HighCut", "band7_freq": 900}, "why": "A dark hum in the distance"}
      ],
-     "levels": {"pad": 2, "Kick": 1.5},
+     "levels": {"pad": 2, "Kick": 1.5, "bass": -4},
      "then": "Add a chant or one short stab every 2 bars, and a tom that answers the kick."
     },
     {

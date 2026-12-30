@@ -75,7 +75,7 @@ If two tracks fit the words, such as two pianos, change both and say so, or ask 
 | How long each note lasts | stops too soon | drags on | length | note `length`, `release`, `ring` |
 | How it starts | thumps in | fades in | attack | `attack`, `shaper_attack` |
 | How clean | pure, like a hum | buzzy, like a growl | distortion | `drive`, a softer sound |
-| How bright | dull | sharp, hissing | tone | `cutoff`, `bands` |
+| How bright | dull | sharp, hissing | tone | `cutoff`, `damping`, a High cut or shelf in the EQ |
 | How high the note | too low | too high | pitch | octave of the notes |
 | How steady | stays level | swells and drops | movement | LFO, `automation` |
 | How close | in your ear | far away | room | `reverb_mix`, `delay_mix` |
