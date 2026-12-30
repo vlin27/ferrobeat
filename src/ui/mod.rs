@@ -1,6 +1,7 @@
 mod ai;
 mod browser;
 mod curve;
+mod icons;
 mod mixer;
 mod piano;
 mod playlist;

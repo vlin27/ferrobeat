@@ -220,8 +220,22 @@ fn is_zero(v: &u32) -> bool {
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Lane {
+    /// Empty when it is called after what it plays, as with the icon and the color.
     pub name: String,
     pub mute: bool,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub icon: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub color: Option<[u8; 3]>,
+    /// Left out of the track list. It still plays.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub hidden: bool,
+    /// How tall it is drawn, or 0 for the usual size.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub height: u32,
+    /// The channel it was made for, which matters while it has no notes to go by.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub channel: Option<usize>,
 }
 
 /// A sound file placed on the playlist.
@@ -515,6 +529,9 @@ impl Project {
         for p in &mut self.patterns {
             p.notes.remove(i);
         }
+        for l in &mut self.lanes {
+            l.channel = l.channel.filter(|c| *c != i).map(|c| c - (c > i) as usize);
+        }
         self.curves.retain_mut(|c| match &mut c.target {
             Target::Channel { channel, .. } if *channel == i => false,
             Target::Channel { channel, .. } => {
@@ -660,6 +677,11 @@ impl Project {
             c.offset %= self.patterns[c.pattern].len();
         }
         self.lanes.truncate(LANES);
+        let channels = self.channels.len();
+        for l in &mut self.lanes {
+            l.channel = l.channel.filter(|c| *c < channels);
+            l.height = l.height.min(400);
+        }
         self.tame_sections();
         self.audio.retain(|c| c.lane < LANES && c.start <= MAX_TICK);
         for c in &mut self.audio {

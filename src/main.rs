@@ -21,6 +21,7 @@ mod sounds;
 mod stretch;
 mod styles;
 mod tools;
+mod tracks;
 mod ui;
 
 use eframe::egui;
