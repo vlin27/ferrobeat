@@ -57,6 +57,10 @@ Press F1 in the app for the shortcuts.
   own effects, step patterns and an arpeggiator. A Character switch (Clean, Warm, Vintage, Aggressive) changes how it is
   worked out, not what the knobs mean. Wobbles, envelopes, eight macro knobs and a pad can turn any other knob. 40 sounds
   and 24 patterns come with it
+- Synth: six tones that can bend each other (FM), sounds drawn or copied from a recording or a picture as up to 256
+  overtones, two filters, a rhythm gate, step patterns and an arpeggiator, up to four layers, and the same Character
+  switch. It can roll a new sound by chance and keep the parts you like. 40 sounds, 16 patterns and 12 gate rhythms come
+  with it
 - Sampler: record or load a sound, trim it, loop it, and play it in tune from the keys. It can find the note by itself
 - Slice a recording at every hit, by beats or by hand, and give each slice its own loudness, panning, pitch and direction
 - Stretch a sample to the song's tempo, or move its pitch and leave its speed alone
