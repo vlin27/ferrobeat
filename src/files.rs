@@ -153,21 +153,9 @@ pub fn write_audio(path: &Path, frames: &[[f32; 2]], rate: u32) -> Result<(), St
 }
 
 fn write_flac(path: &Path, frames: &[[f32; 2]], rate: u32) -> Result<(), String> {
-    use flacenc::component::BitRepr;
-    use flacenc::error::Verify;
-    let samples: Vec<i32> = frames.iter().flatten().map(|s| (s.clamp(-1.0, 1.0) * 8_388_607.0) as i32).collect();
-    let config = flacenc::config::Encoder::default().into_verified().map_err(|e| format!("Could not export: {e:?}"))?;
-    let source = flacenc::source::MemSource::from_samples(&samples, 2, 24, rate as usize);
-    let stream = flacenc::encode_with_fixed_block_size(&config, source, config.block_size)
-        .map_err(|e| format!("Could not export: {e}"))?;
-    let mut sink = flacenc::bitsink::ByteSink::new();
-    stream.write(&mut sink).map_err(|_| "Could not export: the file could not be put together.")?;
-    let mut bytes = sink.as_slice().to_vec();
-    // The header must give the size of the full blocks. The encoder counts the short last one as
-    // well, and then some players find no sound in the file.
-    let size = (config.block_size as u16).to_be_bytes();
-    bytes[8..12].copy_from_slice(&[size[0], size[1], size[0], size[1]]);
-    std::fs::write(path, bytes).map_err(|e| format!("Could not export: {e}"))
+    let whole = |s: f32| (s.clamp(-1.0, 1.0) * 8_388_607.0) as i32;
+    let frames: Vec<[i32; 2]> = frames.iter().map(|f| f.map(whole)).collect();
+    std::fs::write(path, crate::flac::encode(&frames, rate)).map_err(|e| format!("Could not export: {e}"))
 }
 
 /// Writes the song, and with `tracks` each mixer insert beside it, as "name - 3 Bass.wav".

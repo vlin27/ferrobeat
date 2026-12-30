@@ -379,35 +379,39 @@ struct Mic {
     two: [[f32; 2]; 2],
     /// How many frames are waiting, on average.
     fill: f32,
+    /// How many to hold in hand. It grows when the input turns out to deliver in larger pieces.
+    hold: usize,
 }
 impl Mic {
     /// Enough to bridge the time between two deliveries of a usual sound card.
-    const WAITING: usize = 1024;
+    const LEAST: usize = 1024;
+    const MOST: usize = 8192;
 
     fn add(&mut self, out: &mut [[f32; 2]], ratio: f64) {
         let mut have = self.rx.slots();
-        if have > Self::WAITING * 4 {
+        if have > self.hold * 4 {
             // It got far behind, so skip to what is being played now.
-            for _ in 0..have - Self::WAITING {
+            for _ in 0..have - self.hold {
                 let _ = self.rx.pop();
             }
-            have = Self::WAITING;
+            have = self.hold;
             self.fill = have as f32;
         }
         if !self.on {
-            self.on = have >= Self::WAITING;
+            self.on = have >= self.hold;
             self.fill = have as f32;
         }
         if !self.on {
             return;
         }
         self.fill += (have as f32 - self.fill) * 0.002;
-        let drift = (self.fill as f64 / Self::WAITING as f64 - 0.75).clamp(-1.0, 1.0) * 0.002;
+        let drift = (self.fill as f64 / self.hold as f64 - 0.75).clamp(-1.0, 1.0) * 0.002;
         for o in out {
             self.part += ratio * (1.0 + drift);
             while self.part >= 1.0 {
                 let Ok(v) = self.rx.pop() else {
                     self.on = false;
+                    self.hold = (self.hold * 2).min(Self::MOST);
                     return;
                 };
                 self.two = [self.two[1], v];
@@ -521,7 +525,7 @@ impl Engine {
         let (midi, midi_rx) = RingBuffer::new(256);
         let (trash_tx, trash) = RingBuffer::new(256);
         let (rec_tx, recorded) = RingBuffer::new(1024);
-        let (mic_tx, mic_rx) = RingBuffer::new(1 << 14);
+        let (mic_tx, mic_rx) = RingBuffer::new(1 << 16);
         // Start with the faders where they are, so the first note is not faded in.
         let mut ch_gain = vec![[0.0; 2]; MAX_CHANNELS];
         let mut in_gain = [[0.0; 2]; INSERTS];
@@ -543,7 +547,7 @@ impl Engine {
             midi: midi_rx,
             trash: trash_tx,
             recorded: rec_tx,
-            mic: Mic { rx: mic_rx, on: false, part: 0.0, two: [[0.0; 2]; 2], fill: 0.0 },
+            mic: Mic { rx: mic_rx, on: false, part: 0.0, two: [[0.0; 2]; 2], fill: 0.0, hold: Mic::LEAST },
             shared,
             voices: (0..VOICES).map(|_| Voice::ready()).collect(),
             tick_frames: 0.004,
@@ -858,7 +862,7 @@ impl Engine {
             let to = self.shared.mic_insert.load(Relaxed).min(INSERTS - 1);
             self.mic.add(&mut self.buses[to][..n], mic as f64 / rate as f64);
         } else {
-            self.mic.on = false;
+            (self.mic.on, self.mic.hold) = (false, Mic::LEAST);
         }
         // Most channels have few voices, so count first and stop looking once all are found.
         let mut sounding = [0usize; MAX_CHANNELS];

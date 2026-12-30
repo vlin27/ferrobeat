@@ -5,6 +5,7 @@ mod auto;
 mod dsp;
 mod engine;
 mod files;
+mod flac;
 mod listen;
 mod mcp;
 mod midi;
