@@ -90,7 +90,11 @@ pub fn dial<S: Settings>(
 pub fn section(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui)) {
     // Moves to the next row when it did not fit in this much room the last time.
     let id = ui.scope_id().with(title);
-    let last = ui.data(|d| d.get_temp::<f32>(id)).unwrap_or(200.0);
+    let last = ui.data(|d| d.get_temp::<f32>(id)).unwrap_or_else(|| {
+        // Assume a wide one, because one that sticks out would push the whole panel wider for good.
+        ui.ctx().request_discard("size of a section");
+        350.0
+    });
     if ui.available_size_before_wrap().x < last && ui.cursor().left() > ui.max_rect().left() + 1.0 {
         ui.end_row();
     }

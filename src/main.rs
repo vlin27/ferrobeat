@@ -42,7 +42,7 @@ fn ready(project: &Path) -> Result<(engine::Song, Vec<plugins::Live>), String> {
     let tempo = auto::Tempo::new(&p);
     let audio = p.audio.iter().map(|c| {
         let s = files::load_audio(Path::new(&c.path))?;
-        Ok(Some(if c.bpm > 0.0 { stretch::Plan::new(c, &tempo).run(&s) } else { s }.into()))
+        Ok(Some(if c.is_made() { stretch::Plan::new(c, &tempo).run(&s) } else { s }.into()))
     });
     let audio = audio.collect::<Result<_, String>>()?;
     let t = std::time::Instant::now();

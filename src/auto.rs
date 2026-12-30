@@ -18,22 +18,35 @@ pub enum Target {
 pub enum Owner {
     Channel(usize),
     Insert(usize),
+    /// An effect of an insert, by its id.
+    Effect(usize, u32),
 }
 impl Owner {
     pub fn target(self, setting: &str) -> Target {
+        if let Owner::Effect(insert, id) = self {
+            return Target::Insert { insert, setting: format!("fx{id}.{setting}") };
+        }
         let setting = setting.into();
         match self {
             Owner::Channel(channel) => Target::Channel { channel, setting },
-            Owner::Insert(insert) => Target::Insert { insert, setting },
+            Owner::Insert(insert) | Owner::Effect(insert, _) => Target::Insert { insert, setting },
         }
     }
     pub fn owns(self, t: &Target, name: &str) -> bool {
         match (self, t) {
             (Owner::Channel(a), Target::Channel { channel, setting }) => a == *channel && name == setting,
             (Owner::Insert(a), Target::Insert { insert, setting }) => a == *insert && name == setting,
+            (Owner::Effect(a, id), Target::Insert { insert, setting }) => {
+                a == *insert && in_slot(setting) == Some((id, name))
+            }
             _ => false,
         }
     }
+}
+/// Takes apart the name of an effect's setting, such as `fx3.reverb_mix`.
+fn in_slot(setting: &str) -> Option<(u32, &str)> {
+    let (id, name) = setting.strip_prefix("fx")?.split_once('.')?;
+    Some((id.parse().ok()?, name))
 }
 
 /// A setting and the range a curve sweeps it over.
@@ -85,7 +98,10 @@ pub fn setting<'a>(p: &'a mut Project, t: &Target) -> Option<Setting<'a>> {
                     let to = s[5..].parse::<usize>().ok()?;
                     (&mut i.sends.iter_mut().find(|s| s.to == to)?.amount, VOLUME)
                 }
-                n => i.fx.knob(n)?,
+                s => {
+                    let (id, name) = in_slot(s)?;
+                    i.fx.iter_mut().find(|s| s.id == id)?.effect.knob(name)?
+                }
             }
         }
         Target::Tempo => (&mut p.bpm, BPM),
@@ -240,8 +256,14 @@ impl Project {
                 format!("{c}: {}", setting.replace('_', " "))
             }
             Target::Insert { insert, setting } => {
-                let i = self.inserts.get(*insert).map_or("?", |c| &c.name);
-                format!("{i} (mixer): {}", setting.replace('_', " "))
+                let Some(i) = self.inserts.get(*insert) else { return "?".into() };
+                let mut what = setting.replace('_', " ");
+                if let Some((id, name)) = in_slot(setting)
+                    && let Some(at) = i.fx.iter().position(|s| s.id == id)
+                {
+                    what = format!("{}, {}", i.slot_name(at), name.replace('_', " "));
+                }
+                format!("{} (mixer): {what}", i.name)
             }
             Target::Plugin { id, name, .. } => {
                 let p = self.plugins().find(|p| p.id == *id).map_or("?", |p| &p.name);
