@@ -2227,4 +2227,55 @@ mod tests {
         let y = play(&|_| {});
         assert!((y[20000][0] - tone(1000.0, 0.5, 1.0)[20000][0]).abs() < 1e-4);
     }
+
+    /// Every large instrument with every large effect inside it, and the same effects in the mixer, all in one song.
+    #[test]
+    fn all_large_plugins_play_together() {
+        let mut p = Project::empty();
+        p.channels.clear();
+        p.patterns[0].notes.clear();
+        let large: Vec<FxKind> = FxKind::ALL.iter().copied().filter(|k| k.large()).collect();
+        let wet = |k: FxKind| {
+            let mut e = Effect::new(k);
+            match &mut e {
+                Effect::EchoRoom(x) => x.sound.whole.dry = -60.0,
+                Effect::Stereo(x) => *x.knob("level").unwrap().0 = -12.0,
+                _ => {}
+            }
+            e
+        };
+        for (i, name) in ["Bass: held low", "Synth: leads", "Drum kits in one"].iter().enumerate() {
+            let preset = crate::presets::all().iter().find(|q| q.group == *name).unwrap_or_else(|| panic!("{name}"));
+            let mut c = Project::empty().channels[0].clone();
+            (c.name, c.insert) = (name.to_string(), i + 1);
+            preset.put_on(&mut c);
+            c.instrument.chains(|fx| *fx = large.iter().enumerate().map(|(n, k)| Slot { id: n as u32 + 1, on: true, effect: wet(*k) }).collect());
+            p.channels.push(c);
+            let key = [36, 60, 36][i];
+            p.patterns[0].notes.push((0..4).map(|n| Note::new(n * 4 * STEP, 3 * STEP, key, 0.9)).collect());
+            p.inserts[i + 1].fx = large.iter().enumerate().map(|(n, k)| Slot { id: n as u32 + 1, on: true, effect: Effect::new(*k) }).collect();
+        }
+        p.sanitize();
+        let back: Project = serde_json::from_str(&serde_json::to_string(&p).unwrap()).unwrap();
+for (a, b) in back.channels.iter().zip(&p.channels) {
+            let (a, b) = (serde_json::to_value(&a.instrument).unwrap(), serde_json::to_value(&b.instrument).unwrap());
+            for (x, y) in a.to_string().split(',').zip(b.to_string().split(',')).filter(|(x, y)| x != y).take(5) { eprintln!("DIFFER {x} | {y}"); }
+        }
+        for (a, b) in back.channels.iter().zip(&p.channels) {
+            assert!(a.instrument == b.instrument, "{} is not saved whole", a.name);
+        }
+        let play = |p: &Project| render(song(p), false, 48000);
+        let y = play(&back);
+        assert!(y.iter().flatten().all(|v| v.is_finite()) && top(&y) <= 1.01, "{}", top(&y));
+        // Each is heard on its own, also through a room inside it, which has to be made ready before it plays.
+        for i in 0..3 {
+            let mut q = back.clone();
+            q.channels.iter_mut().enumerate().for_each(|(n, c)| c.mute = n != i);
+            q.inserts[i + 1].fx.clear();
+            let all = play(&q);
+            assert!(rms(&all, 0) > 1e-3, "{i} is silent: {}", rms(&all, 0));
+            q.channels[i].instrument.chains(|fx| fx.retain(|s| s.effect.kind() == FxKind::EchoRoom));
+            assert!(rms(&play(&q), 0) > 1e-4, "{i} has no room");
+        }
+    }
 }

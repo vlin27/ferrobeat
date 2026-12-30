@@ -723,7 +723,15 @@ impl Settings for SuperSynth {
 // settings stay small and new settings can join later.
 impl Serialize for SuperSynth {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        self.changed().serialize(s)
+        let mut v = self.changed();
+        // Assistants read effects in short. A song keeps them whole, as the mixer does.
+        for (i, core) in std::iter::once(&self.core).chain(self.stack.iter().map(|l| &l.core)).enumerate() {
+            if !core.fx.is_empty() {
+                let name = if i == 0 { "effects".into() } else { format!("stack{}.effects", i + 1) };
+                v[name] = serde_json::to_value(&core.fx).map_err(serde::ser::Error::custom)?;
+            }
+        }
+        v.serialize(s)
     }
 }
 impl<'de> Deserialize<'de> for SuperSynth {
@@ -743,10 +751,20 @@ impl<'de> Deserialize<'de> for SuperSynth {
                     on: bool,
                     settings: Value,
                 }
-                let list = serde_json::from_value::<Vec<Written>>(v.clone()).map_err(serde::de::Error::custom)?;
+                // The short form is in the sounds that come with the app.
+                let short = |w: Written| {
+                    let mut effect = crate::sounds::Effect::old(w.kind, &w.settings)?;
+                    if w.kind.large() {
+                        effect.turn(w.settings.as_object()?).ok()?;
+                    }
+                    Some(Slot { id: w.slot, on: w.on, effect })
+                };
+                let list = match serde_json::from_value::<Vec<Slot>>(v.clone()) {
+                    Ok(l) => l,
+                    Err(_) => serde_json::from_value::<Vec<Written>>(v.clone()).map_err(serde::de::Error::custom)?.into_iter().filter_map(short).collect(),
+                };
                 if let Some((core, _)) = s.layer_mut(k) {
-                    let one = |w: Written| Some(Slot { id: w.slot, on: w.on, effect: crate::sounds::Effect::old(w.kind, &w.settings)? });
-                    core.fx = list.into_iter().filter_map(one).collect();
+                    core.fx = list;
                 }
             } else if !matches!(k.as_str(), "stack" | "roll") {
                 match (s.knob(k), v.as_f64()) {
