@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 use vst3_host::audio::BusAudioBuffers;
@@ -154,6 +154,8 @@ pub struct Node {
     moves: Mutex<Vec<(u32, f64)>>,
     /// An export is using this plugin, so live playback leaves it alone.
     pub exporting: AtomicBool,
+    /// How many frames late its sound comes out, as the plugin reports it.
+    pub late: AtomicU32,
 }
 
 fn lock<T>(m: &Mutex<T>, wait: bool) -> Option<MutexGuard<'_, T>> {
@@ -294,12 +296,14 @@ impl Live {
         let has_window = p.has_editor();
         let buses = p.create_bus_audio_buffers(BLOCK).map_err(fail)?;
         p.start_processing().map_err(fail)?;
+        let late = p.latency_samples();
         Ok(Live {
             node: Arc::new(Node {
                 plugin: Arc::new(Mutex::new(p)),
                 buses: Mutex::new(buses),
                 moves: Mutex::new(Vec::with_capacity(256)),
                 exporting: AtomicBool::new(false),
+                late: AtomicU32::new(late),
             }),
             link,
             window: None,
@@ -320,6 +324,7 @@ impl Live {
             return Ok(());
         }
         let r = p.stop_processing().and_then(|_| p.reconfigure(rate, BLOCK)).and_then(|_| p.start_processing());
+        self.node.late.store(p.latency_samples(), Relaxed);
         r.map_err(|e| format!("{} does not work at {rate} Hz: {e}", self.name))
     }
 
@@ -360,8 +365,16 @@ impl Live {
         self.window = None;
     }
 
-    /// Regular upkeep, once per frame.
-    pub fn service(&mut self) {
+    /// Regular upkeep, once per frame. True if the plugin now delays the sound by a different amount.
+    pub fn service(&mut self) -> bool {
+        let before = self.node.late.load(Relaxed);
+        let asked = self.link.take_restart_flags();
+        if (asked.latency_changed() || asked.io_changed())
+            && let Some(mut p) = lock(&self.node.plugin, true)
+        {
+            let _ = p.service_host_requests();
+            self.node.late.store(p.latency_samples(), Relaxed);
+        }
         self.link.service();
         let _ = self.link.take_host_notifications();
         if let Some(w) = &self.window {
@@ -371,6 +384,7 @@ impl Live {
                 self.window = None;
             }
         }
+        self.node.late.load(Relaxed) != before
     }
     pub fn take_dirty(&self) -> bool {
         self.link.take_dirty()

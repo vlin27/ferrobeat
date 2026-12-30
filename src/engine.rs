@@ -12,6 +12,8 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering:
 
 const CHUNK: usize = crate::plugins::BLOCK;
 const VOICES: usize = 512;
+/// The most frames a sound can be held back, about a third of a second.
+const LONGEST: usize = 16384;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Event {
@@ -34,6 +36,7 @@ pub struct Song {
     autos: Vec<Auto>,
     /// The sound of each audio clip.
     audio: Vec<Option<Arc<Sample>>>,
+    waits: Waits,
 }
 
 /// All the curves of one setting.
@@ -44,6 +47,55 @@ struct Auto {
     knob: f32,
     node: Option<Arc<Node>>,
     last: f32,
+}
+
+/// Some plugins need a moment before their sound comes out. Everything else is held back by as much,
+/// in frames, so that all tracks stay in time.
+struct Waits {
+    channels: Vec<usize>,
+    clips: usize,
+    inserts: Vec<usize>,
+    total: usize,
+}
+impl Waits {
+    /// Takes how late each channel's instrument and each insert's effects are. Insert 0 is the master,
+    /// which everything passes through.
+    fn new(channels: &[usize], inserts: &[usize]) -> Waits {
+        let a = channels.iter().copied().max().unwrap_or(0).min(LONGEST);
+        let b = inserts.iter().skip(1).copied().max().unwrap_or(0).min(LONGEST);
+        Waits {
+            channels: channels.iter().map(|l| a.saturating_sub(*l)).collect(),
+            clips: a,
+            inserts: inserts.iter().enumerate().map(|(i, l)| if i == 0 { 0 } else { b.saturating_sub(*l) }).collect(),
+            total: a + b + inserts.first().copied().unwrap_or(0),
+        }
+    }
+}
+
+/// Holds sound back by a number of frames.
+struct Line {
+    buf: Vec<[f32; 2]>,
+    at: usize,
+    wait: usize,
+}
+impl Line {
+    fn new() -> Line {
+        Line { buf: vec![[0.0; 2]; LONGEST], at: 0, wait: 0 }
+    }
+    fn run(&mut self, b: &mut [[f32; 2]], wait: usize) {
+        if wait != self.wait {
+            self.wait = wait;
+            self.at = 0;
+            self.buf[..wait].fill([0.0; 2]);
+        }
+        if wait == 0 {
+            return;
+        }
+        for f in b {
+            std::mem::swap(f, &mut self.buf[self.at]);
+            self.at = (self.at + 1) % wait;
+        }
+    }
 }
 
 fn push_pattern(out: &mut Vec<Event>, p: &Project, pattern: usize, at: u32, span: u32) {
@@ -101,6 +153,7 @@ impl Song {
             samples,
             autos,
             audio: vec![None; project.audio.len()],
+            waits: Waits::new(&vec![0; project.channels.len()], &[0; INSERTS]),
             nodes: vec![None; project.channels.len()],
             fx_nodes: vec![vec![]; project.inserts.len()],
             pattern: (pe, plen as f64),
@@ -131,7 +184,15 @@ impl Song {
                 a.node = nodes.get(id).cloned();
             }
         }
+        let late = |n: &Arc<Node>| n.late.load(Relaxed) as usize;
+        let channels: Vec<_> = self.nodes.iter().map(|n| n.as_ref().map_or(0, late)).collect();
+        let inserts: Vec<_> = self.fx_nodes.iter().map(|v| v.iter().map(late).sum()).collect();
+        self.waits = Waits::new(&channels, &inserts);
         self
+    }
+    /// How many frames after its place in the song a note is heard.
+    pub fn late(&self) -> usize {
+        self.waits.total
     }
     fn all_nodes(&self) -> impl Iterator<Item = &Arc<Node>> {
         self.nodes.iter().flatten().chain(self.fx_nodes.iter().flatten())
@@ -233,6 +294,10 @@ pub struct Engine {
     fx: Vec<FxState>,
     buses: Vec<[[f32; 2]; CHUNK]>,
     limiter: Limiter,
+    ch_lines: Vec<Line>,
+    clip_lines: Vec<Line>,
+    in_lines: Vec<Line>,
+    click_line: Line,
     /// Rendering to a file: wait for plugins rather than skip them.
     offline: bool,
     reset_plugins: bool,
@@ -284,6 +349,18 @@ impl Engine {
         let (midi, midi_rx) = RingBuffer::new(256);
         let (trash_tx, trash) = RingBuffer::new(256);
         let (rec_tx, recorded) = RingBuffer::new(1024);
+        // Start with the faders where they are, so the first note is not faded in.
+        let mut ch_gain = vec![[0.0; 2]; MAX_CHANNELS];
+        let mut in_gain = [[0.0; 2]; INSERTS];
+        let p = &song.project;
+        if !p.channels.iter().any(|c| c.solo) && !p.inserts.iter().any(|i| i.solo) {
+            for (g, c) in ch_gain.iter_mut().zip(&p.channels).filter(|(_, c)| !c.mute) {
+                *g = pan_gain(c.volume, c.pan);
+            }
+            for (g, i) in in_gain.iter_mut().zip(&p.inserts).filter(|(_, i)| !i.mute) {
+                *g = pan_gain(i.volume, i.pan);
+            }
+        }
         let e = Engine {
             rate,
             song: Box::new(song),
@@ -305,11 +382,15 @@ impl Engine {
             pos: 0.0,
             wrapped: false,
             start: 0.0,
-            ch_gain: vec![[0.0; 2]; MAX_CHANNELS],
-            in_gain: [[0.0; 2]; INSERTS],
+            ch_gain,
+            in_gain,
             fx: (0..INSERTS).map(|_| FxState::new(rate)).collect(),
             buses: vec![[[0.0; 2]; CHUNK]; INSERTS],
             limiter: Limiter::new(),
+            ch_lines: (0..MAX_CHANNELS).map(|_| Line::new()).collect(),
+            clip_lines: (0..INSERTS).map(|_| Line::new()).collect(),
+            in_lines: (0..INSERTS).map(|_| Line::new()).collect(),
+            click_line: Line::new(),
             offline: false,
             reset_plugins: false,
             cut: None,
@@ -318,6 +399,10 @@ impl Engine {
             preview_pos: 0.0,
         };
         (e, Remote { cmds, trash, recorded }, midi)
+    }
+
+    pub fn late(&self) -> usize {
+        self.song.late()
     }
 
     fn note_on(&mut self, ev: Event, delay: usize) {
@@ -545,6 +630,10 @@ impl Engine {
 
         let song = &*self.song;
         let p = &song.project;
+        // So far the mixer inputs hold only audio clips.
+        for (b, l) in self.buses.iter_mut().zip(&mut self.clip_lines) {
+            l.run(&mut b[..n], song.waits.clips);
+        }
         // Most channels have few voices, so count first and stop looking once all are found.
         let mut sounding = [0usize; MAX_CHANNELS];
         for v in self.voices.iter().filter(|v| v.active) {
@@ -567,7 +656,9 @@ impl Engine {
                     v.render(&mut tmp[..n], &c.instrument, song.samples.get(ci).and_then(|s| s.as_ref()), rate, tps);
                 }
             }
-            if any {
+            let wait = song.waits.channels.get(ci).copied().unwrap_or(0);
+            self.ch_lines[ci].run(&mut tmp[..n], wait);
+            if any || wait > 0 {
                 mix(&mut self.buses[c.insert.min(INSERTS - 1)][..n], &tmp[..n], from, to);
             }
         }
@@ -586,6 +677,7 @@ impl Engine {
             for node in song.fx_nodes.get(i).into_iter().flatten() {
                 node.effect(wait, bus, now, reset);
             }
+            self.in_lines[i].run(bus, song.waits.inserts.get(i).copied().unwrap_or(0));
             mix(&mut post[..n], bus, from, to);
             for side in 0..2 {
                 let pk = post[..n].iter().fold(0.0f32, |m, f| m.max(f[side].abs()));
@@ -597,8 +689,9 @@ impl Engine {
                 mix(master, &post[..n], [1.0; 2], [1.0; 2]);
             }
         }
+        let mut click = [[0.0f32; 2]; CHUNK];
         if self.click.0 < 0.06 {
-            for f in master.iter_mut() {
+            for f in &mut click[..n] {
                 let y =
                     (self.click.0 * self.click.1 * std::f32::consts::TAU).sin() * (-self.click.0 / 0.012).exp() * 0.3;
                 self.click.0 += 1.0 / rate;
@@ -606,6 +699,8 @@ impl Engine {
                 f[1] += y;
             }
         }
+        self.click_line.run(&mut click[..n], song.waits.total.min(LONGEST));
+        mix(master, &click[..n], [1.0; 2], [1.0; 2]);
         if let Some(s) = &self.preview {
             let step = (s.rate / rate) as f64;
             for f in master.iter_mut() {
@@ -701,6 +796,7 @@ pub fn bench(song: Song, rate: u32, block: usize) -> (Vec<f32>, usize) {
 pub fn render(song: Song, song_mode: bool, rate: u32) -> Vec<[f32; 2]> {
     let ticks = if song_mode { song.song.1 } else { song.pattern.1 };
     let secs = ticks / PPQ as f64 * 60.0 / song.project.bpm as f64;
+    let late = song.late();
     let nodes: Vec<_> = song.all_nodes().cloned().collect();
     nodes.iter().for_each(|n| n.exporting.store(true, Relaxed));
     let (mut e, _remote, _midi) = Engine::new(rate as f32, song, Arc::default());
@@ -709,7 +805,7 @@ pub fn render(song: Song, song_mode: bool, rate: u32) -> Vec<[f32; 2]> {
     e.looping = false;
     e.song_mode = song_mode;
     e.playing = true;
-    let body = (secs * rate as f64).round() as usize;
+    let body = (secs * rate as f64).round() as usize + late;
     let mut out = vec![[0.0; 2]; body];
     e.process(&mut out);
     // Let echoes ring out: stop at half a second of near silence, or after ten seconds.
@@ -724,6 +820,7 @@ pub fn render(song: Song, song_mode: bool, rate: u32) -> Vec<[f32; 2]> {
         }
     }
     nodes.iter().for_each(|n| n.exporting.store(false, Relaxed));
+    out.drain(..late);
     out
 }
 
@@ -890,6 +987,24 @@ mod tests {
         assert!(quiet(&p));
     }
 
+    #[test]
+    fn tracks_line_up_when_plugins_are_late() {
+        let w = Waits::new(&[0, 300, 100], &[50, 0, 1000, 200]);
+        assert_eq!((w.channels, w.clips, w.inserts, w.total), (vec![300, 0, 200], 300, vec![0, 1000, 0, 800], 1350));
+        // A real kick, held back at each stage by a different line. The export starts where it should.
+        let p = one_kick(0);
+        let plain = onset(&render(song(&p), false, 48000)).unwrap();
+        for (late, want) in [((700, 0), 700), ((0, 3000), 3000), ((500, 129), 629)] {
+            let mut s = song(&p);
+            let mut fx = [0; INSERTS];
+            fx[INSERTS - 1] = late.1;
+            let mut ch = vec![0; p.channels.len() + 1];
+            ch[p.channels.len()] = late.0;
+            s.waits = Waits::new(&ch, &fx);
+            assert_eq!(s.late(), want);
+            assert_eq!(onset(&render(s, false, 48000)), Some(plain));
+        }
+    }
     #[test]
     fn a_big_song_keeps_all_its_notes() {
         let mut p = Project::empty();
