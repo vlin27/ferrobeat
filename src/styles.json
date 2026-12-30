@@ -335,7 +335,7 @@
     {"Kick": "X---------Xx----X--x------X-----", "Rim": "----X-------X---", "Hat": "o-x-o-x-o-x-o-xx", "Shaker": "x-x-x-x-x-x-x-x-", "Vinyl": "x==============="}
    ],
    "light": ["Rim", "Vinyl", "Shaker"],
-   "forms": ["song", "drift"],
+   "forms": ["song", "song_hook_first"],
    "loudness": -13,
    "tips": "Everything soft and slightly late. Dull the highs, keep velocities low, leave space. Humanize more. Rainy or sad: minor and Dark piano. Sunny: major and Nylon guitar.",
    "parts": {
