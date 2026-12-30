@@ -8,14 +8,14 @@ You cannot hear the song. Say so when you judge a sound, and rely on `listen`. I
 
 1. `listen` to the busiest part: 8 or 16 bars of the drop or hook.
 2. Correct what `warnings` says.
-3. Compare the levels, from loudest to quietest:
+3. Compare the levels, from loudest to quietest. This is for beats and bands with a strong kick. In jazz, bossa nova, folk, ambient and orchestral music the melody leads and drums sit far lower: there the genre's skill decides.
    - kick and bass within 3 dB of each other
    - snare or clap 2 to 6 dB below the kick
    - lead or main chords 4 to 9 dB below
    - pads 8 to 14 dB below
    - hats and percussion 10 to 18 dB below. People notice loud cymbals and bells first
 4. `balance` sets these levels by itself. Give it the `style`, or your own `levels`.
-5. Check the genre's own list in its skill.
+5. Check the genre's own list in its skill. Where it differs from this page or from a warning, the genre's list wins.
 6. `listen` again. Two or three rounds are enough.
 
 | What you see | What to do |
@@ -25,6 +25,9 @@ You cannot hear the song. Say so when you judge a sound, and rely on `listen`. I
 | A wide bass | `set_mixer` on the bass with fx {"width_on": true, "width": 0} |
 | `limiter_reduction_db` over 3 | Lower the loudest tracks or the master |
 | Kick and bass fight | Duck the bass: fx {"duck_on": true, "duck_from": the kick's insert, "duck": 0.6} |
-| Every bar equally loud | Take parts out of the verse or the intro |
+| Every bar equally loud in `level_by_bar_db` | Take parts out of the verse or the intro, or play the first section softer with `change_notes` |
+| `stereo_width` under 0.1 | Fine for a small jazz or lo-fi band. Otherwise use `apply_recipe` "wide" on the music |
 
-Loudness is measured in LUFS. A finished song is usually between -14 and -8. A number closer to 0 is louder.
+Loudness is measured in LUFS. A finished song is usually between -14 and -8. The genre's skill gives its own number.
+
+Faders are not decibels: a change is 40*log10(new/old) dB, so multiply `volume` by 0.89 for 2 dB quieter, 0.84 for 3 and 0.71 for 6. A number closer to 0 is louder.

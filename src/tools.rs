@@ -354,7 +354,7 @@ pub fn list() -> Value {
             "Change a mixer insert; 0 is the master. 'effects' is its whole chain of effects, in the order they run, any kind any number of times; what is left out is removed. \
              'fx' is the quick way for the first effect of each kind: any settings listed by get_sounds with settings 'effects', in one object, and the effect's switch such as reverb_on. An effect that is not there yet is added where it usually belongs. \
              For sidechain ducking, set duck_on and duck_from to the kick's insert. For a loud finished song, put a Limiter last on the master.",
-            json!({"insert": int, "name": text, "volume": num, "pan": num, "mute": flag, "solo": flag, "fx": object, "effects": {"type": "array", "items": effect},
+            json!({"insert": int, "name": text, "volume": {"type": "number", "minimum": 0, "maximum": 1.25, "description": "Fader. 1 leaves it as it is. A change in dB is 40*log10(new/old): multiply by 0.89 for 2 dB quieter, 0.84 for 3, 0.71 for 6"}, "pan": num, "mute": flag, "solo": flag, "fx": object, "effects": {"type": "array", "items": effect},
                 "output": {"type": "integer", "minimum": 0, "description": "Where it goes: 0 for the master, or another insert to group them"},
                 "sends": {"type": "array", "description": "Copies for other inserts, such as a shared reverb. Replaces its sends", "items": {"type": "object",
                     "properties": {"to": int, "amount": {"type": "number", "minimum": 0, "maximum": 1.25}}, "required": ["to", "amount"], "additionalProperties": false}}}),

@@ -371,7 +371,7 @@
    "start": {"scale": "minor", "energy": 0.3, "brightness": 0.35},
    "turn": [{"track": "chords", "fx": {"bands_on": true, "band7": "HighCut", "band7_freq": 4500}, "why": "Dulled and close"}],
    "levels": {"chords": 1.5},
-   "then": "Soft piano or Cello in front, melodies that fall rather than rise."
+   "then": "Soft piano or Cello in front, unless the person or the song type names another lead. Melodies that fall rather than rise."
   },
   {
    "name": "Happy",
@@ -487,7 +487,7 @@
    "kinds": [
     {
      "name": "Soulful liquid",
-     "also": ["soulful", "vocal liquid", "warm liquid"],
+     "also": ["soulful dnb", "soulful", "vocal liquid", "warm liquid"],
      "means": "Warm and hopeful, with electric piano and room for a voice",
      "start": {"bpm": 174, "energy": 0.5, "brightness": 0.6, "sounds": {"chords": "Suitcase piano", "pad": "Warm pad"}},
      "turn": [
@@ -516,7 +516,7 @@
     },
     {
      "name": "Atmospheric drum and bass",
-     "also": ["atmospheric dnb beat", "space dnb", "ambient dnb"],
+     "also": ["atmospheric dnb", "atmospheric dnb beat", "space dnb", "ambient dnb"],
      "means": "Wide pads and distance, drums as a pulse underneath",
      "start": {"bpm": 170, "energy": 0.35, "brightness": 0.45, "minutes": 4.5, "sounds": {"pad": "Glass pad", "lead": "Flute"}},
      "turn": [
@@ -768,7 +768,7 @@
     },
     {
      "name": "New York drill",
-     "also": ["ny drill beat", "brooklyn drill beat", "bronx drill"],
+     "also": ["ny drill", "brooklyn drill", "ny drill beat", "brooklyn drill beat", "bronx drill"],
      "means": "Louder and more aggressive, often around a chopped sample",
      "start": {"bpm": 144, "energy": 0.85, "brightness": 0.45, "sounds": {"chords": "Choir pad", "bass": "808 distorted"}},
      "turn": [
@@ -800,7 +800,7 @@
    "kinds": [
     {
      "name": "Jazz rap",
-     "also": ["jazzy hip hop", "jazz hop"],
+     "also": ["jazzy hip hop", "jazz hop", "jazzy beat"],
      "means": "Upright bass, soft horns and electric piano",
      "start": {"bpm": 90, "energy": 0.4, "brightness": 0.45, "sounds": {"bass": "Upright bass", "chords": "Electric piano", "lead": "Muted trumpet"}},
      "turn": [
@@ -895,7 +895,7 @@
     },
     {
      "name": "Brazilian phonk beat",
-     "also": ["brazilian funk", "montagem", "automotivo"],
+     "also": ["brazilian phonk", "brazilian funk", "montagem", "automotivo"],
      "means": "A syncopated Brazilian funk beat with a huge, broken bass",
      "start": {"bpm": 130, "energy": 0.95, "brightness": 0.5, "without": ["pad"]},
      "drums": {"Kick": "X--X--X---X-X---"},
@@ -905,7 +905,7 @@
     },
     {
      "name": "Memphis phonk",
-     "also": ["memphis rap", "classic phonk", "old phonk"],
+     "also": ["memphis", "memphis rap", "classic phonk", "old phonk"],
      "means": "Slow, dusty and eerie, like an old cassette",
      "start": {"bpm": 122, "energy": 0.4, "brightness": 0.25},
      "drums": {"Vinyl": "X==============="},
@@ -1107,7 +1107,7 @@
     },
     {
      "name": "Industrial techno",
-     "also": ["industrial", "warehouse techno"],
+     "also": ["warehouse", "industrial", "warehouse techno"],
      "means": "Metal, noise and machines",
      "start": {"bpm": 140, "energy": 0.9, "brightness": 0.4, "without": ["strings"]},
      "turn": [
@@ -1129,7 +1129,7 @@
    "kinds": [
     {
      "name": "Uplifting trance",
-     "also": ["euphoric trance", "vocal trance"],
+     "also": ["uplifting", "euphoric trance", "vocal trance"],
      "means": "Fast, bright and huge",
      "start": {"bpm": 138, "energy": 0.85, "brightness": 0.75, "sounds": {"pad": "Epic choir", "lead": "Supersaw"}},
      "turn": [{"track": "lead", "sound": {"unison": 7, "spread": 22}, "fx": {"width": 1.5, "feedback": 0.45}, "why": "The anthem: seven voices, wide"}],
@@ -1495,7 +1495,7 @@
     },
     {
      "name": "90s slow jam",
-     "also": ["90s rnb", "slow jam beat", "quiet storm"],
+     "also": ["slow jam", "90s rnb", "slow jam beat", "quiet storm"],
      "means": "Silky, romantic and polished",
      "start": {"bpm": 68, "energy": 0.35, "brightness": 0.6, "sounds": {"chords": "Electric piano", "strings": "Slow strings", "pluck": "Harp"}},
      "turn": [{"track": "chords", "fx": {"chorus_mix": 0.35, "high": 2}, "why": "Glossy"}],
@@ -1511,7 +1511,7 @@
    "kinds": [
     {
      "name": "2-step garage",
-     "also": ["two step garage", "2 step beat", "classic ukg"],
+     "also": ["2-step", "2 step", "two step garage", "2 step beat", "classic ukg"],
      "means": "Kicks go missing, everything skips",
      "start": {"bpm": 131, "energy": 0.5, "brightness": 0.55, "swing": 0.5, "sounds": {"chords": "House organ", "bass": "House bass"}},
      "drums": {"Kick": "X---------X-----"},
@@ -1530,7 +1530,7 @@
     },
     {
      "name": "Bassline house",
-     "also": ["bassline beat", "niche"],
+     "also": ["bassline", "bassline beat", "niche"],
      "means": "Loud, cheeky bass melodies",
      "start": {"bpm": 136, "energy": 0.95, "brightness": 0.6, "sounds": {"bass": "Reese bass"}, "without": ["pad", "strings"]},
      "turn": [{"track": "bass", "sound": {"lfo_sync": true, "lfo_steps": 2, "lfo_cutoff": 2.5}, "fx": {"drive": 12, "multi_lift": 0.3}, "why": "Up front"}],
@@ -1634,7 +1634,7 @@
     },
     {
      "name": "Punk rock",
-     "also": ["pop punk", "skate punk"],
+     "also": ["punk", "pop punk", "skate punk"],
      "means": "Fast, loud and simple",
      "start": {
       "bpm": 168,
@@ -1855,7 +1855,7 @@
     },
     {
      "name": "Dub version",
-     "also": ["dub mix", "dub techno reggae", "king tubby"],
+     "also": ["dub", "dub mix", "dub techno reggae", "king tubby"],
      "means": "The same song taken apart, with echo as an instrument",
      "start": {"bpm": 72, "energy": 0.35, "brightness": 0.3, "without": ["strings"]},
      "turn": [
@@ -1872,7 +1872,7 @@
     },
     {
      "name": "Ska beat",
-     "also": ["ska punk", "two tone", "skank"],
+     "also": ["ska", "ska punk", "two tone", "skank"],
      "means": "Twice as lively, with horns",
      "start": {"bpm": 84, "energy": 0.8, "brightness": 0.65, "scale": "major", "sounds": {"lead": "Trumpet", "bass": "Finger bass"}},
      "drums": {"Kick": "--X---X---X---X-", "Rim": "", "Snare": "--X---X---X---X-", "Hat": "xxxxxxxxxxxxxxxx"},
@@ -1905,7 +1905,7 @@
     },
     {
      "name": "Bachata beat",
-     "also": ["bachata romantica", "sensual bachata"],
+     "also": ["bachata", "bachata romantica", "sensual bachata"],
      "means": "Romantic, with a picked guitar carrying the song",
      "start": {
       "bpm": 128,
@@ -1933,7 +1933,7 @@
     },
     {
      "name": "Cumbia beat",
-     "also": ["cumbia sonidera", "tejano", "colombian"],
+     "also": ["cumbia", "cumbia sonidera", "tejano", "colombian"],
      "means": "Shuffling scraper, simple bass, accordion",
      "start": {"bpm": 96, "energy": 0.6, "brightness": 0.55, "scale": "minor", "sounds": {"chords": "Accordion", "lead": "Accordion"}},
      "drums": {
@@ -1951,7 +1951,7 @@
     },
     {
      "name": "Merengue beat",
-     "also": ["dominican merengue"],
+     "also": ["merengue", "dominican merengue"],
      "means": "Racing and joyful",
      "start": {"bpm": 150, "energy": 0.9, "brightness": 0.7, "scale": "major", "sounds": {"lead": "Accordion"}},
      "drums": {"Claves": "", "Cowbell": "", "Guiro": "x-xxx-xxx-xxx-xx", "Conga": "X-------X-x-x-x-", "Maracas": "", "High bongo": ""},
@@ -1961,7 +1961,7 @@
     },
     {
      "name": "Mariachi",
-     "also": ["ranchera", "banda", "corrido"],
+     "also": ["mexican", "ranchera", "banda", "corrido"],
      "means": "Trumpets in pairs, strummed guitars, fiddles",
      "start": {
       "bpm": 110,
@@ -2001,14 +2001,14 @@
     },
     {
      "name": "Lounge bossa",
-     "also": ["cocktail", "elevator", "cafe"],
+     "also": ["lounge", "cocktail", "elevator", "cafe"],
      "means": "Polished, with vibraphone and strings",
      "start": {"bpm": 68, "energy": 0.35, "brightness": 0.5, "sounds": {"lead": "Vibraphone", "pluck": "Soft piano"}},
      "levels": {"lead": 1}
     },
     {
      "name": "Samba beat",
-     "also": ["carnival", "batucada"],
+     "also": ["samba", "carnival", "batucada"],
      "means": "Loud, fast, many drums",
      "start": {"bpm": 104, "energy": 0.9, "brightness": 0.6, "scale": "major"},
      "drums": {"Kick": "x---X---x---X---", "Shaker": "XxxXXxxXXxxXXxxX"},
@@ -2037,7 +2037,7 @@
    "kinds": [
     {
      "name": "Swing trio",
-     "also": ["piano trio", "jazz trio beat", "bebop trio"],
+     "also": ["bebop", "jazz trio", "piano trio", "jazz trio beat", "bebop trio"],
      "means": "Piano, bass and drums",
      "start": {"bpm": 76, "energy": 0.6, "brightness": 0.5, "sounds": {"chords": "Suitcase piano", "lead": "Grand piano"}, "without": ["strings", "pluck"]},
      "levels": {"lead": 1}
@@ -2048,14 +2048,14 @@
      "means": "Slow, breathy and close",
      "start": {"bpm": 62, "energy": 0.2, "brightness": 0.3, "swing": 0.4, "sounds": {"lead": "Tenor sax", "chords": "Grand piano"}, "without": ["pluck"]},
      "drums": {"Ride": "x---x-x-x---x-x-", "Pedal hat": "----x-------x---", "Snare": ""},
-     "rows": {"bass": ["1=======5=====n="]},
+     "rows": {"bass": ["1=======5=====a="]},
      "turn": [{"track": "lead", "fx": {"high": -3}, "why": "Close and dark"}, {"track": "reverb", "fx": {"size": 0.5}, "why": "A small club"}],
-     "levels": {"Ride": -4, "lead": 1.5},
-     "then": "Here the tempo is the normal count. Let the tune start late in the bar and hold its last notes."
+     "levels": {"Ride": -1, "Kick": -2, "lead": 1.5},
+     "then": "Here the tempo is the normal count, and the swing is lighter because slow songs need less. Let the tune start late in the bar and hold its last notes."
     },
     {
      "name": "Big band swing",
-     "also": ["big band jazz", "swing era", "40s"],
+     "also": ["big band", "big band jazz", "swing era", "40s"],
      "means": "Sixteen horns shouting together",
      "start": {"bpm": 84, "energy": 0.85, "brightness": 0.6, "scale": "major", "sounds": {"strings": "Sax section", "lead": "Trumpet"}},
      "rows": {"strings": ["---X------X=----", "X--X--X---------"]},
@@ -2098,7 +2098,7 @@
     },
     {
      "name": "Chicago shuffle",
-     "also": ["electric blues", "bar blues", "electric shuffle"],
+     "also": ["chicago blues", "shuffle", "electric blues", "bar blues", "electric shuffle"],
      "means": "A loud bar band",
      "start": {"bpm": 60, "energy": 0.7, "brightness": 0.55, "sounds": {"chords": "Crunch guitar", "lead": "Blues harp"}},
      "turn": [{"track": "lead", "fx": {"drive_on": true, "drive": 7}, "why": "Harmonica through an amplifier"}],
@@ -2106,7 +2106,7 @@
     },
     {
      "name": "Delta blues beat",
-     "also": ["acoustic blues", "country blues", "porch"],
+     "also": ["delta blues", "acoustic blues", "country blues", "porch"],
      "means": "One guitar and a stamping foot",
      "start": {
       "bpm": 50,
@@ -2121,7 +2121,7 @@
     },
     {
      "name": "Rock and roll beat",
-     "also": ["50s rock", "jump blues", "rockabilly beat"],
+     "also": ["rock and roll", "rockabilly", "50s rock", "jump blues", "rockabilly beat"],
      "means": "Fast and made for dancing",
      "start": {"bpm": 80, "energy": 0.9, "brightness": 0.65, "scale": "major", "sounds": {"lead": "Growling sax", "chords": "Upright piano"}},
      "levels": {"lead": 2, "bass": 1}
@@ -2163,7 +2163,7 @@
     },
     {
      "name": "Folk ballad",
-     "also": ["indie folk", "acoustic ballad", "fingerpicking", "campfire song"],
+     "also": ["singer songwriter", "campfire", "indie folk", "acoustic ballad", "fingerpicking", "campfire song"],
      "means": "One picked guitar, close and quiet",
      "start": {
       "bpm": 78,
@@ -2178,7 +2178,7 @@
     },
     {
      "name": "Bluegrass beat",
-     "also": ["hoedown", "banjo music"],
+     "also": ["bluegrass", "hoedown", "banjo music"],
      "means": "Fast picking, no drums",
      "start": {
       "bpm": 124,
@@ -2193,7 +2193,7 @@
     },
     {
      "name": "Celtic folk",
-     "also": ["celtic music", "irish folk", "jig", "reel"],
+     "also": ["celtic", "irish", "celtic music", "irish folk", "jig", "reel"],
      "means": "Whistle and fiddle over a frame drum",
      "start": {"bpm": 112, "energy": 0.65, "brightness": 0.6, "scale": "dorian", "sounds": {"lead": "Tin whistle", "strings": "Fiddle", "chords": "Bouzouki"}},
      "drums": {"Snare": "", "Hat": "", "Rim": "", "Shaker": "", "Kick": "X--x--X-X--x--X-"},
@@ -2214,7 +2214,7 @@
    "kinds": [
     {
      "name": "Epic trailer",
-     "also": ["epic music", "battle music", "epic orchestral", "trailer music"],
+     "also": ["trailer", "epic music", "battle music", "epic orchestral", "trailer music"],
      "means": "Huge drums, brass and choir",
      "start": {
       "bpm": 90,
@@ -2231,7 +2231,7 @@
     },
     {
      "name": "Film score",
-     "also": ["cinematic score", "emotional score", "movie", "drama"],
+     "also": ["cinematic", "film music", "soundtrack", "cinematic score", "emotional score", "movie", "drama"],
      "means": "Quiet, emotional, grows slowly",
      "start": {"bpm": 68, "energy": 0.35, "brightness": 0.4, "sounds": {"chords": "Soft piano", "pad": "Slow strings", "lead": "Cello"}},
      "loudness": -18,
@@ -2241,7 +2241,7 @@
     },
     {
      "name": "Classical chamber",
-     "also": ["chamber music", "baroque", "string quartet piece", "mozart"],
+     "also": ["classical", "string quartet", "chamber music", "baroque", "string quartet piece", "mozart"],
      "means": "Few players, clear lines, no modern lows",
      "start": {
       "bpm": 96,
@@ -2257,7 +2257,7 @@
     },
     {
      "name": "Fantasy adventure",
-     "also": ["fantasy music", "adventure", "rpg", "magical", "christmas"],
+     "also": ["fantasy", "fantasy music", "adventure", "rpg", "magical", "christmas"],
      "means": "Bright brass, harp and bells",
      "start": {"bpm": 108, "energy": 0.6, "brightness": 0.65, "scale": "lydian", "sounds": {"lead": "French horns", "pluck": "Celesta"}},
      "levels": {"pluck": 3, "lead": 1.5}
@@ -2343,7 +2343,7 @@
    "kinds": [
     {
      "name": "Big beat drums",
-     "also": ["chemical brothers", "prodigy", "90s big beat"],
+     "also": ["big beat", "chemical brothers", "prodigy", "90s big beat"],
      "means": "Crushed drums and a rock riff",
      "start": {"bpm": 118, "energy": 0.95, "brightness": 0.55, "sounds": {"chords": "Crunch guitar", "bass": "Distorted bass"}},
      "turn": [{"track": "drums", "fx": {"drive_on": true, "drive": 8}, "why": "Crushed together"}, {"track": "bass", "fx": {"drive": 10}, "why": "Rough"}],
@@ -2504,7 +2504,7 @@
    "kinds": [
     {
      "name": "Arabic beat",
-     "also": ["arabic music", "egyptian", "belly dance", "turkish music", "desert"],
+     "also": ["arabic", "middle eastern", "turkish", "arabic music", "egyptian", "belly dance", "turkish music", "desert"],
      "means": "Oud and flute over a deep and a sharp drum hit",
      "start": {"bpm": 96, "energy": 0.6, "brightness": 0.5, "scale": "phrygian dominant", "sounds": {"lead": "Ney", "chords": "Oud", "pluck": "Qanun"}},
      "drums": {"Djembe low": "X-------X-------", "Djembe slap": "--x---x-----x---"},
@@ -2513,7 +2513,7 @@
     },
     {
      "name": "Bollywood beat",
-     "also": ["bollywood song", "indian music", "raga", "hindi"],
+     "also": ["indian", "bollywood", "bollywood song", "indian music", "raga", "hindi"],
      "means": "Tabla, sitar and strings",
      "start": {
       "bpm": 100,
@@ -2526,7 +2526,7 @@
     },
     {
      "name": "Bhangra beat",
-     "also": ["punjabi", "dhol"],
+     "also": ["bhangra", "punjabi", "dhol"],
      "means": "Swung, heavy double drum for dancing",
      "start": {"bpm": 100, "energy": 0.9, "brightness": 0.55, "swing": 0.5, "scale": "minor", "sounds": {"lead": "Harmonium", "chords": "Sitar"}},
      "drums": {"Djembe low": "X--x--X-X--x--X-", "Djembe slap": "-xx-xx-x-xx-xx-x"},
@@ -2535,7 +2535,7 @@
     },
     {
      "name": "Japanese calm",
-     "also": ["japanese garden", "zen", "samurai", "east asian", "chinese music"],
+     "also": ["japanese", "asian", "chinese", "oriental", "japanese garden", "zen", "samurai", "east asian", "chinese music"],
      "means": "Plucked zither and bamboo flute with much silence",
      "start": {
       "bpm": 72,
@@ -2551,7 +2551,7 @@
     },
     {
      "name": "Flamenco beat",
-     "also": ["flamenco guitar", "spanish guitar", "rumba", "gypsy"],
+     "also": ["flamenco", "flamenco guitar", "spanish guitar", "rumba", "gypsy"],
      "means": "Fiery nylon guitar and claps",
      "start": {
       "bpm": 108,
@@ -2566,7 +2566,7 @@
     },
     {
      "name": "Tribal drums",
-     "also": ["african drums", "ritual", "shaman"],
+     "also": ["tribal", "african drums", "ritual", "shaman"],
      "means": "Drums and a drone, almost no melody",
      "start": {"bpm": 104, "energy": 0.8, "brightness": 0.35, "sounds": {"pad": "Didgeridoo"}, "without": ["chords", "strings", "pluck", "lead"]},
      "levels": {"Djembe low": 2},

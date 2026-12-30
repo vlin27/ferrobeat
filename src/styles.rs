@@ -201,7 +201,7 @@ pub fn guide(a: &Value, own: &[Preset]) -> Result<Value, String> {
         "bpm": "slowest, usual, fastest",
         "beats": "one row per drum, as 'hits' in write_notes",
         "parts": "the instruments. 'sounds' lists fitting presets, best first",
-        "bass rows": "1 root, 3 third, 5 fifth, 7 seventh, 8 octave, n next chord's root, s slide to the next root, S slide up an octave, = hold, - rest",
+        "bass rows": "1 root, 3 third, 5 fifth, 7 seventh, 8 octave, n next chord's root, a half a step below it, s slide to the next root, S slide up an octave, = hold, - rest",
         "chord, pad, strings and lead rows": "x or X starts a chord or note, = holds it, - rest",
         "pluck rows": "numbers count the chord's notes from the lowest up",
         "progressions": "semitones above the key, and the chord there",
@@ -305,6 +305,10 @@ pub fn role(name: &str) -> Option<&'static str> {
     ];
     let name = name.to_lowercase();
     ALIKE.iter().find(|(part, _)| name.contains(part)).map(|(_, k)| *k)
+}
+/// Whether a track of this name is a drum, which may peak far above its loudness.
+pub fn is_drum(name: &str) -> bool {
+    role(name).is_some_and(|r| !PARTS.contains(&r))
 }
 pub fn loudness(s: &Style) -> f64 {
     s.loudness
@@ -537,6 +541,7 @@ impl Maker<'_> {
             let slide = c == 's' || c == 'S';
             let key = match c {
                 'n' | 's' => after,
+                'a' => after - 1, // leads into the next root by a half step
                 'S' => root + 12,
                 c => root + now.degree(c.to_digit(10).unwrap_or(1)),
             };
@@ -1158,6 +1163,7 @@ pub fn start(p: &mut Project, a: &Value, own: &[Preset]) -> Result<Value, String
     let mut at = 0u32;
     let mut busiest = (0u32, 0u32, 0usize);
     let mut mains = 0;
+    let here = |v: &str| v.split(' ').filter(|p| melodic.contains_key(p)).collect::<Vec<_>>().join(" ");
     let empty = String::new();
     for (n, (name, bars, drum, on, late)) in form.iter().enumerate() {
         let bars = ((*bars as f64 * factor / 4.0).round() as u32 * 4).max(4);
@@ -1248,7 +1254,7 @@ pub fn start(p: &mut Project, a: &Value, own: &[Preset]) -> Result<Value, String
             put(b, 8, at, 2, 0);
         }
         sections
-            .push(json!({"name": name, "bar": at, "bars": bars, "drums": drum, "parts": on, "joins_halfway": late}));
+            .push(json!({"name": name, "bar": at, "bars": bars, "drums": drum, "parts": here(on), "joins_halfway": here(late)}));
         at += bars;
     }
     m.call("write_clips", json!({"clips": clips, "replace": true}))?;

@@ -549,7 +549,15 @@ pub fn get(a: &Value) -> Result<Value, String> {
         return Ok(v);
     }
     if best(BOOK.words.iter(), &asked).is_some() {
-        return get(&json!({"name": "sound-words"}));
+        let mut v = get(&json!({"name": "sound-words"}))?;
+        if word(&asked).is_ok_and(|w| !w.name.eq_ignore_ascii_case(asked.trim())) {
+            let all: Vec<_> = BOOK.genres.iter().map(|g| g.style.as_str()).collect();
+            v["song_type"] = json!(format!(
+                "No genre was recognised in '{asked}', only a word for the feeling, so here is what the words do. For a new song, call this again with the nearest genre: {}.",
+                all.join(", ")
+            ));
+        }
+        return Ok(v);
     }
     let all: Vec<_> = SKILLS.iter().map(|s| s.name.as_str()).collect();
     Err(format!(

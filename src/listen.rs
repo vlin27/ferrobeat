@@ -214,7 +214,7 @@ pub fn report(p: &Project, r: &Rendered, rate: u32, bars: &[usize], from: u32) -
         None => say("This part is silent.".into()),
         Some(l) if l > -7.0 => say(format!("Very loud at {l} LUFS. Most beats sit between -14 and -8.")),
         Some(l) if l < -18.0 => say(format!(
-            "Quiet at {l} LUFS. Most beats sit between -14 and -8. Raise the master or use its compressor."
+            "Quiet at {l} LUFS. Most beats sit between -14 and -8. Jazz, film music and ambient belong near this, as their skill says. Otherwise raise the master."
         )),
         _ => {}
     }
@@ -222,8 +222,11 @@ pub fn report(p: &Project, r: &Rendered, rate: u32, bars: &[usize], from: u32) -
         let (l, top) = (v["loudness"].as_f64().unwrap_or(-99.0), v["peak_db"].as_f64().unwrap_or(-99.0));
         if top > -6.0 && top - l > 14.5 {
             let n = v["name"].as_str().unwrap_or("");
+            if crate::styles::is_drum(n) {
+                continue;
+            }
             say(format!(
-                "{n} has short peaks far above its loudness, which use up room. If it is not a drum, give it a compressor with comp_attack 0.0005 and ratio 6 or more, or some drive."
+                "{n} has short peaks far above its loudness, which use up room. Give it a compressor with comp_attack 0.0005 and ratio 6 or more, or some drive."
             ));
         }
     }
