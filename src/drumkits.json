@@ -11,7 +11,7 @@
    {"name": "Old box kick", "about": "The plain boom of an early drum machine", "settings": {"part": "Kick", "pitch_start": 105, "pitch_end": 54, "pitch_time": 0.03, "tone_decay": 0.62, "sound_character": "Vintage", "drive_character": "Vintage", "filter_character": "Vintage", "drive": 2, "click_level": -30, "click_noise": 0, "click_freq": 1200, "tone_level": 0, "level": -4.8}}
   ]},
   {"name": "Snares", "sounds": [
-   {"name": "Dry twig snare", "about": "Tight, with a short crack around 200 Hz. For drum and bass and breakbeats", "settings": {"part": "Snare", "tone_level": -3, "pitch_start": 330, "pitch_end": 196, "pitch_time": 0.02, "tone_decay": 0.13, "second_level": -4, "second_ratio": 1.72, "second_decay": 0.1, "noise_level": -4, "noise_low_cut": 900, "noise_high_cut": 9500, "noise_decay": 0.15, "click_level": -14, "click_freq": 4200, "click_decay": 0.003, "level": -3.1}},
+   {"name": "Dry twig snare", "about": "Tight, with a short crack around 200 Hz. For drum and bass and breakbeats", "settings": {"part": "Snare", "tone_level": -3, "pitch_start": 330, "pitch_end": 196, "pitch_time": 0.02, "tone_decay": 0.13, "second_level": 0, "second_ratio": 1.72, "second_decay": 0.1, "noise_level": 2, "noise_low_cut": 300, "noise_high_cut": 5500, "noise_decay": 0.15, "click_level": -14, "click_freq": 4200, "click_decay": 0.003, "level": -5.4}},
    {"name": "Paper crack snare", "about": "Thin and sharp, for trap and drill", "settings": {"part": "Snare", "tone_level": -8, "pitch_start": 420, "pitch_end": 235, "pitch_time": 0.018, "tone_decay": 0.09, "noise_level": -1, "noise_low_cut": 2600, "noise_decay": 0.21, "noise_low_ring": 0.3, "click_level": -8, "click_freq": 6500, "click_decay": 0.002, "drive": 6, "drive_character": "Vintage", "level": -7.2}},
    {"name": "Attic snare", "about": "A real jazz drum with its wires a little loose", "settings": {"part": "Snare", "drive": 5, "drive_character": "Warm", "real": "jazz_snare", "real_level": 6, "real_ring": 1.1, "noise_level": -17, "noise_low_cut": 2400, "noise_high_cut": 9000, "noise_decay": 0.25, "noise_attack": 0.004, "level": -4.5}},
    {"name": "Big room snare", "about": "A real rock drum with a long tail of noise behind it", "settings": {"part": "Snare", "tone_level": -11, "pitch_start": 260, "pitch_end": 180, "pitch_time": 0.03, "tone_decay": 0.2, "drive": 6, "drive_character": "Warm", "real": "rock_snare", "real_level": 6, "noise_level": -13, "noise_low_cut": 900, "noise_high_cut": 8000, "noise_decay": 0.75, "noise_attack": 0.01, "width": 0.6, "level": -5.9}},
@@ -25,7 +25,7 @@
    {"name": "Dust clap", "about": "Short and worn, as from an old sampler", "settings": {"part": "Snare", "noise_level": 0, "noise_low_cut": 900, "noise_low_ring": 0.45, "noise_high_cut": 4200, "claps": 3, "clap_gap": 0.009, "noise_decay": 0.12, "bits": 9, "sample_rate": 15000, "sound_character": "Vintage", "level": -2.7}}
   ]},
   {"name": "Hi-hats", "sounds": [
-   {"name": "Whisper hat", "about": "A soft, short ts, with nothing ringing under it", "settings": {"part": "Hat", "noise_level": 0, "noise_low_cut": 4600, "noise_high_cut": 9000, "noise_attack": 0.002, "noise_decay": 0.04, "sound_character": "Warm", "low_cut": 3500, "vel_open": 0, "level": -2.1}},
+   {"name": "Whisper hat", "about": "A soft, short ts, with nothing ringing under it", "settings": {"part": "Hat", "noise_level": 0, "noise_low_cut": 3800, "noise_high_cut": 9000, "noise_attack": 0.002, "noise_decay": 0.1, "sound_character": "Warm", "low_cut": 3500, "vel_open": 0, "level": -6.6}},
    {"name": "Needle hat", "about": "Very thin and very short, for fast patterns", "settings": {"part": "Hat", "noise_level": 0, "noise_low_cut": 11500, "noise_low_ring": 0.3, "noise_decay": 0.02, "noise_attack": 0.0008, "low_cut": 5000, "level": -6.1}},
    {"name": "Tin hat", "about": "Six clashing waves, as in old drum machines, with the bottom taken out", "settings": {"part": "Hat", "noise_level": 0, "metal": 0.95, "metal_pitch": 2.6, "noise_low_cut": 5600, "noise_low_ring": 0.35, "noise_high_cut": 9000, "noise_decay": 0.07, "noise_attack": 0.001, "low_cut": 4500, "level": -4.9}},
    {"name": "Worn hat", "about": "Dull and a little rough, for lo-fi", "settings": {"part": "Hat", "noise_level": 0, "noise_low_cut": 3600, "noise_high_cut": 6500, "noise_attack": 0.002, "noise_decay": 0.06, "sound_character": "Vintage", "bits": 9, "sample_rate": 20000, "low_cut": 2800, "level": -5.6}},
@@ -66,11 +66,11 @@
    "pad2": {"sound": "Rim spark", "name": "Side stick"},
    "pad3": {"sound": "Dry twig snare", "name": "Snare"},
    "pad4": {"sound": "Dust clap", "name": "Clap"},
-   "pad5": {"sound": "Dry twig snare", "name": "Soft snare", "level": -13.1, "noise_decay": 0.08, "tone_decay": 0.07},
+   "pad5": {"sound": "Dry twig snare", "name": "Soft snare", "level": -15.4, "noise_decay": 0.08, "tone_decay": 0.07},
    "pad6": {"sound": "Low skin tom", "name": "Low tom"},
    "pad7": {"sound": "Whisper hat", "name": "Hat", "cut_group": 1},
    "pad8": {"sound": "Middle skin tom", "name": "Middle tom"},
-   "pad9": {"sound": "Whisper hat", "name": "Soft hat", "level": -9.1, "noise_decay": 0.028, "cut_group": 1},
+   "pad9": {"sound": "Whisper hat", "name": "Soft hat", "level": -13.6, "noise_decay": 0.06, "cut_group": 1},
    "pad10": {"sound": "High skin tom", "name": "High tom"},
    "pad11": {"sound": "Open whisper", "name": "Open hat", "cut_group": 1},
    "pad12": {"sound": "Rice jar", "name": "Rice jar"},
