@@ -422,7 +422,7 @@ impl Player {
             (self.bend, self.bent, self.bend_over) = (feel.bend, 0.0, self.span.max(1.0));
         }
         if fresh {
-            self.now[Source::Sweep as usize] = if feel.sweep < 0.0 { 1.0 } else { 0.0 };
+            self.now[Source::Sweep as usize] = if feel.sweep < 0.0 && b.sound.sweep_round == 0.0 { 1.0 } else { 0.0 };
         }
         self.gate = true;
         self.kill = 1.0;
@@ -651,8 +651,23 @@ impl Player {
         // Up from the knob or down to it. From one note to the next it takes 5 ms at least, so nothing clicks.
         self.swept += ticks as f32 / STEP as f32;
         self.bent = (self.bent + ticks / self.bend_over.max(1.0)).min(1.0);
-        let part = if self.sweep == 0.0 { 0.0 } else { (self.swept / self.sweep.abs()).min(1.0) };
-        let goal = if self.sweep < 0.0 { 1.0 - part } else { part };
+        let round_way = b.sound.sweep_round > 0.0;
+        let goal = {
+            // A round sweep stays open for longer than a straight one, as a foot on a wah does.
+            let soft = |x: f32| if round_way { 1.0 - (1.0 - x) * (1.0 - x) } else { x };
+            let (long, at) = (self.sweep.abs().max(0.001), self.swept);
+            let round = long * b.sound.sweep_round;
+            let (up, down) = if self.sweep > 0.0 { (long, round) } else { (round, long) };
+            if self.sweep == 0.0 {
+                0.0
+            } else if at < up {
+                soft(at / up)
+            } else if down > 0.0 {
+                soft((1.0 - (at - up) / down).max(0.0))
+            } else {
+                1.0
+            }
+        };
         let at = &mut self.now[Source::Sweep as usize];
         *at += (goal - *at).clamp(-dt / 0.005, dt / 0.005);
         self.since += dt;
@@ -713,6 +728,7 @@ impl Player {
         let sub_from = if self.since <= dt * n as f32 * 1.5 && amp_from == 0.0 { sub_to } else { self.sub_gain };
         self.sub_gain = sub_to;
         if sub_to > 0.0 || sub_from > 0.0 || self.wait != [0.0; WAIT] {
+            let key = if s.sweep_low { key } else { key - s.sweep_pitch * self.now[Source::Sweep as usize] - self.bend * self.bent as f32 };
             let step = (key_hz(key + 12.0 * s.sub_octave.round()) * dt).min(0.45);
             let warm = 1.0 + 4.0 * s.warmth;
             let even = 1.0 / warm.tanh();
@@ -1370,6 +1386,16 @@ mod tests {
         };
         let ((a, z), (c, d)) = (ends(play(&b, 3.5)), ends(play(&b, -3.5)));
         assert!(z > a * 1.5 && c > d * 1.5, "{a} {z} {c} {d}");
+        // A round sweep opens and closes again, both ways, and the low layer can stay on its note.
+        b.sound.sweep_round = 1.0;
+        let len = 2.0 * long;
+        for sweep in [1.0, -1.0] {
+            let x = mono(&b, &[(0.0, Hit { feel: feel(sweep), ..hit(36, len) })], len);
+            let n = (0.3 * step) as usize;
+            let tops: Vec<f32> = [0.05, 0.85, 1.9].map(|at| bright(&x[(at * step) as usize..][..n])).to_vec();
+            assert!(tops[1] > 1.3 * tops[0] && tops[1] > 1.3 * tops[2], "{sweep}: {tops:?}");
+        }
+        b.sound.sweep_round = 0.0;
         // A step pattern does the same without any sweep of the note itself.
         b.line.mode = PlayMode::Pattern;
         b.patterns = vec![crate::bass::Riff::read("0^1:1 0v0.5:1 0v0.5:1 -").unwrap()];

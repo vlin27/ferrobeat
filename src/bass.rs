@@ -67,6 +67,7 @@ settings!(
         filter_character: Character = Character::Clean, "How the filter is worked out: Clean, Warm, Vintage or Aggressive";
         drive_character: Character = Character::Clean, "How the distortion is worked out: Clean, Warm, Vintage or Aggressive";
         restart: bool = false, "Start every note afresh, even when it overlaps the last one. Off, overlapping notes flow into each other";
+        sweep_low: bool = true, "The low layer follows the pitch of sweeps and bends too. Off, it stays firmly on its note while the body moves";
         glide_always: bool = false, "Slide between all notes, instead of only between those that overlap";
         fx_sub: bool = false, "Send the low layer through the effects too";
         ---
@@ -112,6 +113,7 @@ settings!(
         low_cut = 20.0 in 20.0, 500.0 log, "Takes everything below this frequency in Hz out of the body. 20 is off";
         sweep_filter = 2.0 in 0.0, 6.0, "How far a note's own sweep moves the filter, in octaves above the cutoff. Notes and steps say with 'sweep' which way and how fast";
         sweep_pitch = 0.0 in 0.0, 24.0, "How far a note's own sweep moves the pitch, in semitones above the note";
+        sweep_round = 0.0 in 0.0, 2.0, "Makes each sweep open and close, like a wah. A sweep up then falls back at its end, and a sweep down opens first, over this share of the sweep's own time. 0 is one way only";
         wobble = 0.0 in 0.0, 6.0, "How far wobble 1 moves the filter up and down, in octaves. Its speed is lfo1.steps";
         glide = 0.06 in 0.0, 2.0, "Time to slide from one note to the next, in seconds";
         accent = 0.0 in 0.0, 1.0, "How much louder and brighter accented notes are: marked steps, and notes harder than 0.9";
