@@ -1,6 +1,7 @@
 //! Every setting of the built-in instruments and effects, with its range and what it does.
 //! The knobs, automation, the AI tools and the checks on opened files all read these lists.
 
+use crate::measured::{Body, Breath};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -216,6 +217,117 @@ impl Drum {
             Vinyl => (1.0, 0.0),
         };
         Self { kind, decay, metal, ..Default::default() }
+    }
+}
+
+settings!(
+    /// Real things that are hit or plucked: pianos, guitars, basses, mallets, bells, drums. Played from measurements.
+    Struck {
+        body: Body = Body::new("grand").unwrap(), "What is hit or plucked. get_sounds lists them all";
+        let_ring: bool = false, "Ring on after the note ends, as drums and bells do";
+        ---
+        tone = 0.5 in 0.0, 1.0, "From dull to bright. 0.5 is the real instrument";
+        ring = 1.0 in 0.05, 6.0 log, "How long it rings. 1 is the real instrument, 2 twice as long";
+        damping = 0.0 in 0.0, 1.0, "Takes the ring out of the high overtones first, like a hand or felt on the strings";
+        knock = 1.0 in 0.0, 4.0, "Noise of the hammer, pick, stick or finger. 1 is the real instrument";
+        position = 0.0 in 0.0, 0.5, "Where it is hit or plucked: near 0 is thin, 0.5 hollow. Exactly 0 is where the real one is";
+        velocity = 0.7 in 0.0, 1.0, "How much softer notes are also duller";
+        attack = 0.0 in 0.0, 1.0, "Extra fade-in, in seconds, which hides the hit";
+        release = 0.18 in 0.01, 6.0 log, "How fast it stops after the note, in seconds";
+        tune = 0.0 in -24.0, 24.0, "Pitch in semitones";
+        detune = 0.0 in 0.0, 50.0, "Two strings for every note, out of tune by this many cents";
+        octave = 0.0 in 0.0, 1.0, "A second string one octave higher, as on a 12-string guitar";
+        stretch = 0.0 in -0.3, 0.3, "Moves the overtones apart or together: towards bells and gongs";
+        width = 0.5 in 0.0, 1.0, "How far the sound spreads left and right";
+        human = 0.3 in 0.0, 1.0, "How much each hit differs a little from the last";
+        drive = 0.0 in 0.0, 1.0, "Amplifier distortion";
+        amp = 0.0 in 0.0, 1.0, "Sound through a guitar amplifier's speaker, which takes off the harsh top";
+        wah = 0.0 in 0.0, 1.0, "A filter that opens with every note, as in funk";
+        vibrato = 0.0 in 0.0, 100.0, "Bends the pitch up and down by this many cents";
+        vib_rate = 5.0 in 0.5, 12.0, "Speed of the vibrato in Hz";
+        trem_depth = 0.0 in 0.0, 1.0, "Swings the sound left and right, as on electric pianos and vibraphones";
+        trem_rate = 5.0 in 0.5, 12.0, "Speed of that swing in Hz";
+        bend = 0.0 in -24.0, 24.0, "Semitones above the note where it starts, sliding to it. For drums, tabla and sitar";
+        bend_time = 0.05 in 0.005, 1.0 log, "How long that slide takes, in seconds";
+        roll = 0.0 in 0.0, 30.0, "Hits again this many times a second while the note is held: drum rolls, mandolin tremolo. 0 is off";
+        level = 1.0 in 0.0, 8.0, "Volume. Each preset sets it so that all are about equally loud";
+    }
+);
+
+settings!(
+    /// Real things that are bowed, blown or sung: strings, brass, woodwind, pipes, choirs. Played from measurements.
+    Held {
+        body: Breath = Breath::new("violins").unwrap(), "What is bowed, blown or sung. get_sounds lists them all";
+        ---
+        dynamics = 0.5 in 0.0, 1.0, "How hard it is played, on top of the velocity: soft and round to loud and bright. For choirs, from oo to ah. Automate it for swells";
+        attack = 1.0 in 0.1, 20.0 log, "How slowly the note starts. 1 is the real instrument, 4 four times as slow";
+        accent = 0.0 in 0.0, 1.0, "Starts louder and then settles, for short and marked notes";
+        swell = 0.0 in 0.0, 8.0, "Seconds to grow from soft to loud while the note is held";
+        release = 0.2 in 0.02, 6.0 log, "Fade-out after the note, in seconds";
+        tone = 0.5 in 0.0, 1.0, "From dull to bright. 0.5 is the real instrument";
+        breath = 1.0 in 0.0, 6.0, "Noise of the breath or the bow. 1 is the real instrument";
+        chiff = 1.0 in 0.0, 6.0, "Extra noise at the start of each note";
+        vibrato = 12.0 in 0.0, 100.0, "How far the pitch wavers, in cents";
+        vib_rate = 5.4 in 0.5, 10.0, "Speed of the vibrato in Hz";
+        vib_delay = 0.35 in 0.0, 3.0, "Seconds until the vibrato comes in";
+        players = 1.0 in 1.0, 12.0, "How many play together. 1 is a soloist, 8 a section";
+        spread = 9.0 in 0.0, 40.0, "How far the players are out of tune with each other, in cents";
+        width = 0.7 in 0.0, 1.0, "How far the players sit left and right";
+        human = 0.4 in 0.0, 1.0, "How unsteady the pitch and loudness are";
+        scoop = 0.0 in -12.0, 12.0, "Semitones below the note where it starts, sliding up to it. Less than 0 slides down";
+        scoop_time = 0.08 in 0.01, 1.0 log, "How long that slide takes, in seconds";
+        tremolo = 0.0 in 0.0, 1.0, "Quick back and forth of the bow, or flutter of the tongue";
+        trem_rate = 11.0 in 1.0, 30.0, "Speed of that in Hz";
+        growl = 0.0 in 0.0, 1.0, "Roughness, as when a saxophone player hums along";
+        octave = 0.0 in 0.0, 1.0, "The same an octave lower, mixed in";
+        tune = 0.0 in -24.0, 24.0, "Pitch in semitones";
+        drive = 0.0 in 0.0, 1.0, "Distortion";
+        level = 1.0 in 0.0, 8.0, "Volume. Each preset sets it so that all are about equally loud";
+    }
+);
+
+settings!(
+    /// An organ with tone wheels and a turning speaker.
+    Organ {
+        fast: bool = false, "The speaker turns fast instead of slow";
+        third: bool = true, "The percussion plays the third harmonic instead of the second";
+        ---
+        bar_16 = 8.0 in 0.0, 8.0, "Drawbar 16': one octave below the note";
+        bar_5 = 8.0 in 0.0, 8.0, "Drawbar 5 1/3': a fifth above";
+        bar_8 = 8.0 in 0.0, 8.0, "Drawbar 8': the note itself";
+        bar_4 = 0.0 in 0.0, 8.0, "Drawbar 4': one octave above";
+        bar_2_23 = 0.0 in 0.0, 8.0, "Drawbar 2 2/3': an octave and a fifth above";
+        bar_2 = 0.0 in 0.0, 8.0, "Drawbar 2': two octaves above";
+        bar_1_35 = 0.0 in 0.0, 8.0, "Drawbar 1 3/5': two octaves and a third above";
+        bar_1_13 = 0.0 in 0.0, 8.0, "Drawbar 1 1/3': two octaves and a fifth above";
+        bar_1 = 0.0 in 0.0, 8.0, "Drawbar 1': three octaves above";
+        percussion = 0.0 in 0.0, 1.0, "A short ping at the start of each note";
+        perc_decay = 0.35 in 0.05, 2.0 log, "How long the ping lasts, in seconds";
+        click = 0.3 in 0.0, 1.0, "Click of the keys";
+        rotor = 0.6 in 0.0, 1.0, "How much the turning speaker is heard";
+        slow_rate = 0.8 in 0.1, 3.0, "Turns per second when slow";
+        fast_rate = 6.6 in 3.0, 10.0, "Turns per second when fast";
+        vibrato = 0.0 in 0.0, 1.0, "The organ's own vibrato and chorus";
+        attack = 0.005 in 0.001, 1.0 log, "Fade-in, in seconds";
+        release = 0.04 in 0.005, 2.0 log, "Fade-out, in seconds";
+        tone = 0.7 in 0.0, 1.0, "From dull to bright";
+        drive = 0.15 in 0.0, 1.0, "Growl of the overdriven amplifier";
+        level = 1.0 in 0.0, 8.0, "Volume. Each preset sets it so that all are about equally loud";
+    }
+);
+impl Organ {
+    pub fn bars(&self) -> [f32; 9] {
+        [
+            self.bar_16,
+            self.bar_5,
+            self.bar_8,
+            self.bar_4,
+            self.bar_2_23,
+            self.bar_2,
+            self.bar_1_35,
+            self.bar_1_13,
+            self.bar_1,
+        ]
     }
 }
 

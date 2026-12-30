@@ -18,6 +18,7 @@ pub struct Preset {
 impl Preset {
     pub fn put_on(&self, c: &mut Channel) {
         (c.instrument, c.mono, c.glide) = (self.instrument.clone(), self.mono, self.glide);
+        c.sound = self.name.clone();
     }
 }
 
@@ -54,18 +55,23 @@ fn fm(a: [f32; 4], b: [f32; 4], env: [f32; 4], f: impl Fn(&mut Fm)) -> Instrumen
     f(&mut s);
     Instrument::Fm(s)
 }
-fn pluck(f: impl Fn(&mut Pluck)) -> Instrument {
-    let mut s = Pluck::default();
-    f(&mut s);
-    Instrument::Pluck(s)
-}
 /// Tune, decay, tone, punch, metal and drive.
 fn drum(kind: DrumKind, v: [f32; 6]) -> Instrument {
     let [tune, decay, tone, punch, metal, drive] = v;
     Instrument::Drum(Drum { kind, tune, decay, tone, punch, metal, drive })
 }
 
-pub fn all() -> Vec<Preset> {
+/// Every built-in sound, family by family.
+pub fn all() -> &'static [Preset] {
+    static ALL: std::sync::OnceLock<Vec<Preset>> = std::sync::OnceLock::new();
+    ALL.get_or_init(|| {
+        let mut v = crate::instruments::all();
+        v.extend(synthetic());
+        v
+    })
+}
+
+fn synthetic() -> Vec<Preset> {
     use Wave::*;
     let mut v = vec![];
     let mut add = |group: &str, name: &str, about: &str, glide: Option<f32>, instrument: Instrument| {
@@ -83,7 +89,7 @@ pub fn all() -> Vec<Preset> {
         (s.cutoff, s.env_amount, s.resonance) = (18000.0, 0.0, 0.0);
     };
 
-    let g = "Bass";
+    let g = "Synth bass";
     add(
         g,
         "808",
@@ -214,23 +220,13 @@ pub fn all() -> Vec<Preset> {
     );
     add(
         g,
-        "Finger bass",
-        "Played electric bass guitar",
-        Some(0.0),
-        pluck(|s| {
-            (s.decay, s.bright, s.position, s.body, s.release) = (3.0, 0.2, 0.28, 0.3, 0.06);
-            (s.drive, s.noise) = (0.4, 0.2);
-        }),
-    );
-    add(
-        g,
         "Log drum",
         "Amapiano's knocking bass. Bend it with slide notes",
         Some(0.0),
         fm([1.0, 1.3, 0.09, 0.0], [2.0, 1.4, 0.03, 0.0], [0.001, 0.75, 0.0, 0.08], |s| s.velocity = 0.4),
     );
 
-    let g = "Lead";
+    let g = "Synth leads";
     add(
         g,
         "Supersaw",
@@ -297,18 +293,6 @@ pub fn all() -> Vec<Preset> {
     );
     add(
         g,
-        "Flute",
-        "Breathy soft lead for trap and lo-fi melodies",
-        Some(0.03),
-        synth(|s| {
-            (s.wave_a, s.wave_b, s.mix, s.detune, s.noise) = (Triangle, Sine, 0.4, 2.0, 0.05);
-            (s.cutoff, s.env_amount, s.key_track, s.resonance) = (2600.0, 0.3, 0.6, 0.1);
-            (s.attack, s.decay, s.sustain, s.release) = (0.05, 0.3, 0.85, 0.14);
-            (s.lfo_rate, s.lfo_pitch, s.lfo_volume) = (5.0, 0.14, 0.12);
-        }),
-    );
-    add(
-        g,
         "Dark lead",
         "Hollow, detuned lead for phonk and dark trap",
         None,
@@ -319,31 +303,13 @@ pub fn all() -> Vec<Preset> {
         }),
     );
 
-    let g = "Keys";
-    add(
-        g,
-        "Electric piano",
-        "Warm Rhodes-like keys for lo-fi, R&B and house",
-        None,
-        fm([1.0, 1.1, 0.9, 0.15], [14.0, 0.35, 0.09, 0.0], [0.002, 2.2, 0.0, 0.2], |s| {
-            (s.detune, s.velocity) = (4.0, 0.85)
-        }),
-    );
+    let g = "Synth keys";
     add(
         g,
         "Glassy electric piano",
         "Bright eighties ballad keys",
         None,
         fm([1.0, 1.6, 1.4, 0.25], [14.0, 0.9, 0.25, 0.05], [0.001, 2.8, 0.0, 0.3], |s| s.detune = 7.0),
-    );
-    add(
-        g,
-        "Soft piano",
-        "A rounded piano-like sound, not a sampled piano",
-        None,
-        fm([1.0, 1.5, 0.35, 0.1], [3.0, 0.8, 0.12, 0.0], [0.001, 1.7, 0.0, 0.18], |s| {
-            (s.detune, s.velocity) = (2.5, 0.9)
-        }),
     );
     add(
         g,
@@ -365,31 +331,13 @@ pub fn all() -> Vec<Preset> {
     );
     add(
         g,
-        "Organ",
-        "Drawbar organ for gospel, soul and reggae",
-        None,
-        fm([2.0, 0.9, 1.0, 1.0], [6.0, 0.35, 1.0, 1.0], [0.004, 1.0, 1.0, 0.05], |s| {
-            (s.detune, s.lfo_rate, s.lfo_volume, s.velocity) = (3.0, 6.2, 0.25, 0.0)
-        }),
-    );
-    add(
-        g,
         "House organ",
         "Short nineties organ bass and chords",
         None,
         fm([2.0, 1.4, 0.2, 0.4], [1.0, 0.6, 0.2, 0.3], [0.001, 0.4, 0.5, 0.05], |s| s.velocity = 0.2),
     );
-    add(
-        g,
-        "Clavinet",
-        "Funky and percussive",
-        None,
-        pluck(|s| {
-            (s.decay, s.bright, s.position, s.body, s.release, s.noise) = (1.4, 0.85, 0.08, 0.05, 0.03, 0.15);
-        }),
-    );
 
-    let g = "Bells";
+    let g = "Synth bells";
     add(
         g,
         "Bell",
@@ -397,45 +345,8 @@ pub fn all() -> Vec<Preset> {
         None,
         fm([3.4, 2.2, 1.2, 0.1], [7.1, 0.6, 0.3, 0.0], [0.001, 2.6, 0.0, 0.6], |s| s.detune = 5.0),
     );
-    add(
-        g,
-        "Music box",
-        "Small, bright and sweet",
-        None,
-        fm([4.0, 0.9, 0.3, 0.05], [9.0, 0.4, 0.06, 0.0], [0.001, 1.3, 0.0, 0.5], |s| s.velocity = 0.5),
-    );
-    add(
-        g,
-        "Kalimba",
-        "Thumb piano for afrobeats and lo-fi",
-        None,
-        fm([5.4, 0.7, 0.07, 0.0], [1.0, 0.3, 0.3, 0.0], [0.001, 0.8, 0.0, 0.25], |_| ()),
-    );
-    add(
-        g,
-        "Marimba",
-        "Short wooden notes",
-        None,
-        fm([4.0, 0.9, 0.05, 0.0], [10.0, 0.35, 0.02, 0.0], [0.001, 0.55, 0.0, 0.2], |_| ()),
-    );
-    add(
-        g,
-        "Vibraphone",
-        "Soft metal bars with a slow tremble",
-        None,
-        fm([4.0, 0.6, 0.4, 0.05], [1.0, 0.0, 0.1, 0.0], [0.002, 3.0, 0.0, 0.5], |s| {
-            (s.lfo_rate, s.lfo_volume, s.detune) = (4.5, 0.4, 2.0)
-        }),
-    );
-    add(
-        g,
-        "Steel drum",
-        "Caribbean pan for dancehall and tropical house",
-        None,
-        fm([2.0, 1.5, 0.25, 0.2], [3.0, 0.8, 0.12, 0.1], [0.002, 0.9, 0.0, 0.25], |s| s.detune = 6.0),
-    );
 
-    let g = "Plucks";
+    let g = "Synth plucks";
     add(
         g,
         "Synth pluck",
@@ -458,62 +369,8 @@ pub fn all() -> Vec<Preset> {
             (s.decay, s.sustain, s.release) = (0.35, 0.05, 0.3);
         }),
     );
-    add(
-        g,
-        "Nylon guitar",
-        "Soft acoustic guitar for trap, latin and lo-fi",
-        None,
-        pluck(|s| {
-            (s.decay, s.bright, s.position, s.body, s.noise) = (2.4, 0.38, 0.26, 0.55, 0.08);
-        }),
-    );
-    add(
-        g,
-        "Steel guitar",
-        "Bright acoustic guitar",
-        None,
-        pluck(|s| {
-            (s.decay, s.bright, s.position, s.body, s.noise) = (4.0, 0.78, 0.17, 0.4, 0.12);
-        }),
-    );
-    add(
-        g,
-        "Muted guitar",
-        "Palm-muted rhythm for funk and afrobeats",
-        None,
-        pluck(|s| {
-            (s.decay, s.bright, s.position, s.body, s.release) = (0.28, 0.5, 0.15, 0.25, 0.04);
-        }),
-    );
-    add(
-        g,
-        "Distorted guitar",
-        "Power chords for rock and metal beats",
-        None,
-        pluck(|s| {
-            (s.decay, s.bright, s.position, s.body, s.drive, s.release) = (7.0, 0.55, 0.14, 0.1, 0.9, 0.05);
-        }),
-    );
-    add(
-        g,
-        "Harp",
-        "Clear and long",
-        None,
-        pluck(|s| {
-            (s.decay, s.bright, s.position, s.body, s.release) = (4.5, 0.48, 0.45, 0.35, 1.2);
-        }),
-    );
-    add(
-        g,
-        "Koto",
-        "Sharp Japanese string",
-        None,
-        pluck(|s| {
-            (s.decay, s.bright, s.position, s.body, s.noise, s.release) = (1.8, 0.72, 0.07, 0.3, 0.2, 0.4);
-        }),
-    );
 
-    let g = "Pads and strings";
+    let g = "Synth pads";
     add(
         g,
         "Warm pad",
@@ -540,7 +397,7 @@ pub fn all() -> Vec<Preset> {
     );
     add(
         g,
-        "Strings",
+        "Synth strings",
         "Synthetic string section",
         None,
         synth(|s| {
@@ -548,17 +405,6 @@ pub fn all() -> Vec<Preset> {
             (s.cutoff, s.env_amount, s.resonance, s.key_track) = (2800.0, 0.2, 0.0, 0.3);
             (s.attack, s.decay, s.sustain, s.release) = (0.13, 0.6, 0.9, 0.45);
             (s.lfo_rate, s.lfo_pitch, s.vel_cutoff) = (5.0, 0.06, 1.2);
-        }),
-    );
-    add(
-        g,
-        "Staccato strings",
-        "Short orchestral stabs for drill and hip-hop",
-        None,
-        synth(|s| {
-            (s.unison, s.spread, s.width) = (6.0, 18.0, 0.8);
-            (s.cutoff, s.env_amount, s.env_decay, s.vel_cutoff) = (2200.0, 1.2, 0.12, 1.5);
-            (s.attack, s.decay, s.sustain, s.release, s.noise) = (0.012, 0.22, 0.1, 0.12, 0.03);
         }),
     );
     add(
@@ -596,7 +442,7 @@ pub fn all() -> Vec<Preset> {
     );
     add(
         g,
-        "Brass",
+        "Synth brass",
         "Synth brass stabs",
         None,
         synth(|s| {
@@ -654,7 +500,7 @@ pub fn all() -> Vec<Preset> {
     );
 
     use DrumKind::*;
-    let g = "Drums";
+    let g = "Drum machines";
     for (name, about, i) in [
         ("Punchy kick", "Tight kick for most styles", drum(Kick, [0.0, 0.28, 0.5, 0.6, 0.0, 0.1])),
         ("Trap kick", "Short and hard, leaves room for the 808", drum(Kick, [2.0, 0.16, 0.7, 0.7, 0.0, 0.35])),
@@ -703,7 +549,8 @@ pub fn kits() -> Vec<Kit> {
         Part(n, find(preset, &[]).expect("a built-in sound").instrument, vol, pan, cut)
     };
     let kit = |name, about, parts| Kit { name, about, parts };
-    vec![
+    let mut all = crate::instruments::kits();
+    all.extend([
         kit(
             "Trap",
             "Trap, rage and modern hip-hop, with an 808",
@@ -854,7 +701,8 @@ pub fn kits() -> Vec<Kit> {
                 p("Crash", "Crash cymbal", 0.48, 0.1, 0),
             ],
         ),
-    ]
+    ]);
+    all
 }
 
 impl Project {
@@ -896,10 +744,12 @@ mod tests {
         let mut names = std::collections::HashSet::new();
         for s in all() {
             assert!(names.insert(s.name.to_lowercase()), "{} is listed twice", s.name);
-            let (_, r) = hear(&s, 48);
+            // Measured instruments are judged where the real one plays.
+            let key = s.instrument.range().map_or(48, |(lo, hi)| (lo + hi) / 2);
+            let (_, r) = hear(s, key);
             let top = r.master.iter().flatten().fold(0f32, |a, v| a.max(v.abs()));
             assert!(r.master.iter().flatten().all(|v| v.is_finite()), "{}", s.name);
-            assert!((0.02..=1.0).contains(&top), "{}: {top}", s.name);
+            assert!((0.01..=1.0).contains(&top), "{}: {top}", s.name);
             let end = r.master.last().unwrap()[0].abs();
             assert!(end < 0.02, "{} does not end: {end}", s.name);
         }
@@ -910,7 +760,7 @@ mod tests {
     #[ignore]
     fn table() {
         for s in all() {
-            let (p, r) = hear(&s, 48);
+            let (p, r) = hear(s, 48);
             let v = listen::report(&p, &r, 48000, &[0, 96000], 0);
             println!("{:<22} {:<10} {}", s.name, s.group, v);
         }

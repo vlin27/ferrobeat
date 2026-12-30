@@ -2,14 +2,16 @@
 //! one can be checked and undone. Nothing here saves or opens project files.
 
 use crate::auto::{self, Curve, Owner, Point, Target};
+use crate::measured::{Body, Breath};
 use crate::model::*;
-use crate::notes::{self, Tool};
+use crate::notes::{self, Tool, key_name};
 use crate::presets::{self, Preset};
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Map, Value, json};
 
 pub const INSTRUCTIONS: &str = "Edits the song that is open in Ferrobeat, a pattern-based music studio, and can make whole beats in any style. \
 Call get_song first, and get_sounds to see the presets, drum kits, chords, scales and every setting. \
+There are sounds for every family of real instruments: kind struck is anything hit or plucked, held anything bowed, blown or sung. Keep them near the keys where they are real. \
 Channels, patterns, inserts and clips are numbered from 0. Time inside a pattern is in steps: 16 steps is one bar of 4/4, a beat is 4 steps, \
 and fractions such as 0.5 or 1.333 are fine. Middle C is key 60, written C5, so a bass sits around C2 to C4. \
 A song is patterns of notes placed as clips on the playlist. Volumes run from 0 to 1.25, where 1 is unity gain and the taper is squared, so 0.7 is about -6 dB. \
@@ -32,7 +34,7 @@ fn tool(name: &str, about: &str, props: Value, required: &[&str]) -> Value {
     })
 }
 
-const KINDS: [&str; 6] = ["synth", "fm", "pluck", "drum", "sample", "effects"];
+const KINDS: [&str; 9] = ["synth", "fm", "pluck", "drum", "struck", "held", "organ", "sample", "effects"];
 
 pub fn list() -> Value {
     let int = json!({"type": "integer", "minimum": 0});
@@ -112,7 +114,7 @@ pub fn list() -> Value {
             "add_channel",
             "Add an instrument: a preset, a plain one of some kind, or a sound file. Each goes to its own mixer insert unless 'insert' is given.",
             with(
-                json!({"kind": {"type": "string", "enum": ["synth", "fm", "pluck", "kick", "snare", "clap", "hat", "sample"]},
+                json!({"kind": {"type": "string", "enum": ["synth", "fm", "pluck", "struck", "held", "organ", "kick", "snare", "clap", "hat", "sample"]},
                 "path": {"type": "string", "description": "The sound file of a sample: WAV, FLAC, MP3 or OGG"}})
             ),
             &["name"]
@@ -372,12 +374,25 @@ fn parse_key(v: Option<&Value>) -> Result<u8, String> {
     u8::try_from(k).ok().filter(|k| *k < 128).ok_or_else(bad)
 }
 
+/// Lists what a measured instrument can be.
+fn with_bodies(mut v: Value, names: Vec<&str>) -> Value {
+    v["body"]["one_of"] = json!(names);
+    v
+}
+/// Always says what a measured instrument is, even when that is the default.
+fn with(mut v: Value, key: &str, text: &str) -> Value {
+    v[key] = text.into();
+    v
+}
 fn sound_of(i: &Instrument) -> (&'static str, Value) {
     match i {
         Instrument::Synth(s) => ("synth", changed(s, &Synth::default())),
         Instrument::Fm(s) => ("fm", changed(s, &Fm::default())),
         Instrument::Pluck(s) => ("pluck", changed(s, &Pluck::default())),
         Instrument::Drum(d) => ("drum", changed(d, &Drum::default())),
+        Instrument::Struck(s) => ("struck", with(changed(s, &Struck::default()), "body", s.body.name())),
+        Instrument::Held(s) => ("held", with(changed(s, &Held::default()), "body", s.body.name())),
+        Instrument::Organ(s) => ("organ", changed(s, &Organ::default())),
         Instrument::Sampler(s) => ("sample", changed(s, &Sampler::default())),
         Instrument::Plugin(p) => ("plugin", json!({"name": p.name, "id": p.id.to_string()})),
     }
@@ -395,7 +410,7 @@ fn differs(v: Value, base: Value) -> Value {
 pub fn describe(p: &Project) -> Value {
     let channels: Vec<_> = p.channels.iter().enumerate().map(|(i, c)| {
         let (kind, settings) = sound_of(&c.instrument);
-        let v = json!({"channel": i, "name": c.name, "kind": kind, "settings": settings, "volume": c.volume, "pan": c.pan, "mute": c.mute, "solo": c.solo,
+        let v = json!({"channel": i, "name": c.name, "preset": c.sound, "kind": kind, "settings": settings, "volume": c.volume, "pan": c.pan, "mute": c.mute, "solo": c.solo,
             "insert": c.insert, "pitch": c.pitch, "mono": c.mono, "glide": c.glide, "cut": c.cut, "swing": c.swing});
         differs(v, json!({"pan": 0.0, "mute": false, "solo": false, "pitch": 0.0, "mono": false, "glide": 0.0, "cut": 0, "swing": 1.0}))
     }).collect();
@@ -575,6 +590,9 @@ fn run(p: &mut Project, name: &str, a: &Value, own: &[Preset]) -> Result<Option<
                 None | Some("synth") => Instrument::Synth(Synth::default()),
                 Some("fm") => Instrument::Fm(Fm::default()),
                 Some("pluck") => Instrument::Pluck(Pluck::default()),
+                Some("struck") => Instrument::Struck(Struck::default()),
+                Some("held") => Instrument::Held(Held::default()),
+                Some("organ") => Instrument::Organ(Organ::default()),
                 Some("kick") => Instrument::Drum(Drum::new(DrumKind::Kick)),
                 Some("snare") => Instrument::Drum(Drum::new(DrumKind::Snare)),
                 Some("clap") => Instrument::Drum(Drum::new(DrumKind::Clap)),
@@ -931,6 +949,9 @@ fn set_channel(p: &mut Project, i: usize, mut patch: Map<String, Value>, own: &[
             Instrument::Fm(x) => turn(x, &s)?,
             Instrument::Pluck(x) => turn(x, &s)?,
             Instrument::Drum(x) => turn(x, &s)?,
+            Instrument::Struck(x) => turn(x, &s)?,
+            Instrument::Held(x) => turn(x, &s)?,
+            Instrument::Organ(x) => turn(x, &s)?,
             Instrument::Sampler(x) => turn(x, &s)?,
             Instrument::Plugin(_) => return Err("Use set_plugin to turn a plugin's settings.".into()),
         }
@@ -991,6 +1012,9 @@ fn sounds(a: &Value, own: &[Preset]) -> Result<Value, String> {
             "fm" => Fm::describe(),
             "pluck" => Pluck::describe(),
             "drum" => Drum::describe(),
+            "struck" => with_bodies(Struck::describe(), Body::all().map(Body::name).collect()),
+            "held" => with_bodies(Held::describe(), Breath::all().map(Breath::name).collect()),
+            "organ" => Organ::describe(),
             "sample" => Sampler::describe(),
             "effects" => Fx::describe(),
             _ => return Err(format!("Use one of: {}", KINDS.join(", "))),
@@ -998,10 +1022,15 @@ fn sounds(a: &Value, own: &[Preset]) -> Result<Value, String> {
     }
     let mut groups = Map::new();
     let mine = own.iter().map(|p| Preset { group: "The person's own".into(), ..p.clone() });
-    for s in presets::all().into_iter().chain(mine) {
+    for s in presets::all().iter().cloned().chain(mine) {
         let kind = sound_of(&s.instrument).0;
         let g = groups.entry(s.group).or_insert_with(|| json!({}));
-        g[s.name] = json!(format!("{kind}. {}", s.about));
+        let keys = s
+            .instrument
+            .range()
+            .map_or(String::new(), |(lo, hi)| format!(" Real from {} to {}.", key_name(lo), key_name(hi)));
+        let about = if s.about.is_empty() { String::new() } else { format!(" {}.", s.about) };
+        g[s.name] = json!(format!("{kind}.{about}{keys}"));
     }
     let kits: Map<_, _> = (presets::kits().iter())
         .map(|k| {

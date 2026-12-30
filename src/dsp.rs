@@ -1,8 +1,11 @@
 //! Voices and effects. Nothing here allocates after construction.
 
 use crate::model::*;
+use acoustic::Ring;
 use std::f32::consts::{PI, TAU};
 use std::sync::Arc;
+
+mod acoustic;
 
 pub fn db(x: f32) -> f32 {
     10f32.powf(x / 20.0)
@@ -142,6 +145,8 @@ pub struct Voice {
     /// The moving string of a plucked note. Made once and kept, so that notes never allocate.
     string: Vec<f32>,
     at: usize,
+    /// The moving parts of an acoustic instrument, kept for the same reason.
+    ring: Option<Box<Ring>>,
     /// Fades a voice that was cut, so it does not click.
     kill: Option<f32>,
     /// Frames until something cuts it off.
@@ -227,6 +232,7 @@ impl Voice {
             pos: 0.0,
             string: vec![],
             at: 0,
+            ring: None,
             kill: None,
             cut: None,
             note: None,
@@ -234,11 +240,11 @@ impl Voice {
     }
     /// A silent voice that can play any instrument without allocating.
     pub fn ready() -> Self {
-        Voice { string: vec![0.0; STRING], ..Voice::idle() }
+        Voice { string: vec![0.0; STRING], ring: Some(Ring::new()), ..Voice::idle() }
     }
     /// `gate` is in ticks; use infinity for live notes.
     pub fn start(&mut self, channel: usize, key: u8, vel: f32, gate: f64, delay: usize, age: u64) {
-        let string = std::mem::take(&mut self.string);
+        let (string, ring) = (std::mem::take(&mut self.string), self.ring.take());
         *self = Voice {
             active: true,
             channel,
@@ -252,6 +258,7 @@ impl Voice {
             goal: key as f32,
             rng: Rng(0x9E37_79B9 ^ (age as u32).wrapping_mul(2_654_435_761) | 1),
             string,
+            ring,
             ..Voice::idle()
         };
     }
@@ -328,6 +335,9 @@ impl Voice {
                 Instrument::Fm(s) => self.fm(part, s, key, play),
                 Instrument::Pluck(s) => self.pluck(part, s, key, play),
                 Instrument::Drum(s) => self.drum(part, s, key, play),
+                Instrument::Struck(s) => self.with_ring(|v, r| v.struck(r, part, s, key, play)),
+                Instrument::Held(s) => self.with_ring(|v, r| v.held_note(r, part, s, key, play)),
+                Instrument::Organ(s) => self.organ(part, s, key, play),
                 Instrument::Sampler(s) => self.sampler(part, s, key, play),
                 Instrument::Plugin(_) => self.active = false,
             }
@@ -337,6 +347,16 @@ impl Voice {
             }
         }
         self.cut = self.cut.map(|c| c.saturating_sub(out.len()));
+    }
+
+    fn with_ring(&mut self, f: impl FnOnce(&mut Self, &mut Ring)) {
+        match self.ring.take() {
+            Some(mut r) => {
+                f(self, &mut r);
+                self.ring = Some(r);
+            }
+            None => self.active = false,
+        }
     }
 
     fn synth(&mut self, out: &mut [[f32; 2]], s: &Synth, key: f32, play: &Play) {

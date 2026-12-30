@@ -118,6 +118,8 @@ pub struct Settings {
     pub output: String,
     pub input: String,
     pub buffer: Option<u32>,
+    /// Show every setting of a sound instead of a few.
+    pub advanced: bool,
     /// Sounds the person saved.
     pub presets: Vec<crate::presets::Preset>,
 }
