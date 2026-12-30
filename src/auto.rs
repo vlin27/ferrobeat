@@ -20,15 +20,20 @@ pub enum Owner {
     Insert(usize),
     /// An effect of an insert, by its id.
     Effect(usize, u32),
+    /// An effect inside an instrument, by its channel and id.
+    Inner(usize, u32),
 }
 impl Owner {
     pub fn target(self, setting: &str) -> Target {
+        if let Owner::Inner(channel, id) = self {
+            return Target::Channel { channel, setting: format!("fx{id}.{setting}") };
+        }
         if let Owner::Effect(insert, id) = self {
             return Target::Insert { insert, setting: format!("fx{id}.{setting}") };
         }
         let setting = setting.into();
         match self {
-            Owner::Channel(channel) => Target::Channel { channel, setting },
+            Owner::Channel(channel) | Owner::Inner(channel, _) => Target::Channel { channel, setting },
             Owner::Insert(insert) | Owner::Effect(insert, _) => Target::Insert { insert, setting },
         }
     }
@@ -39,12 +44,15 @@ impl Owner {
             (Owner::Effect(a, id), Target::Insert { insert, setting }) => {
                 a == *insert && in_slot(setting) == Some((id, name))
             }
+            (Owner::Inner(a, id), Target::Channel { channel, setting }) => {
+                a == *channel && in_slot(setting) == Some((id, name))
+            }
             _ => false,
         }
     }
 }
 /// Takes apart the name of an effect's setting, such as `fx3.reverb_mix`.
-fn in_slot(setting: &str) -> Option<(u32, &str)> {
+pub fn in_slot(setting: &str) -> Option<(u32, &str)> {
     let (id, name) = setting.strip_prefix("fx")?.split_once('.')?;
     Some((id.parse().ok()?, name))
 }
@@ -81,6 +89,7 @@ pub fn setting<'a>(p: &'a mut Project, t: &Target) -> Option<Setting<'a>> {
                 ("pan", _) => (&mut c.pan, PAN),
                 ("pitch", _) => (&mut c.pitch, PITCH),
                 (n, Instrument::Synth(s)) => s.knob(n)?,
+                (n, Instrument::Bass(s)) => s.knob(n)?,
                 (n, Instrument::Fm(s)) => s.knob(n)?,
                 (n, Instrument::Pluck(s)) => s.knob(n)?,
                 (n, Instrument::Drum(s)) => s.knob(n)?,

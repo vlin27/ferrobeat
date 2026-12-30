@@ -147,12 +147,17 @@ impl App {
     }
 
     fn editor_bar(&mut self, ui: &mut Ui) {
+        let own = if self.project.channels.get(self.channel).is_some_and(|c| c.instrument.is_bass()) {
+            (Editor::Sampler, "Bass", "Everything the bass can do: its sound, movement, patterns and effects")
+        } else {
+            (Editor::Sampler, "Sampler", "The recording a sampler plays, to trim, loop and slice")
+        };
         for (e, name, tip) in [
             (Editor::Steps, "Steps", "A grid to click drum hits into (F5)"),
             (Editor::Piano, "Notes", "A piano on its side, to draw notes with their pitch and length (F7)"),
             (Editor::Curve, "Curve", "How a setting changes during the song (F8)"),
             (Editor::Audio, "Audio", "Pitch, speed and fades of a recording"),
-            (Editor::Sampler, "Sampler", "The recording a sampler plays, to trim, loop and slice"),
+            own,
         ] {
             ui.selectable_value(&mut self.editor, e, name).on_hover_text(tip);
         }

@@ -1,4 +1,5 @@
 mod ai;
+mod bass;
 mod browser;
 mod curve;
 mod easy;

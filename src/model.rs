@@ -1,6 +1,7 @@
 //! The song document. Plain data: no audio state, no UI state.
 
 use crate::auto::Target;
+pub use crate::bass::Bass;
 pub use crate::sounds::*;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::sync::Arc;
@@ -12,7 +13,7 @@ pub const INSERTS: usize = 33; // 0 is the master
 pub const LANES: usize = 24;
 pub const STEP_KEY: u8 = 60;
 pub const MAX_CHANNELS: usize = 128;
-pub const FORMAT_VERSION: u32 = 8;
+pub const FORMAT_VERSION: u32 = 9;
 pub const MAX_TICK: u32 = BAR * 2000;
 
 /// A plugin's own settings, as the plugin wrote them. Shared, so copies of a project stay cheap.
@@ -63,6 +64,7 @@ pub struct PluginSlot {
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub enum Instrument {
     Synth(Synth),
+    Bass(Box<Bass>),
     Fm(Fm),
     Pluck(Pluck),
     Drum(Drum),
@@ -74,6 +76,9 @@ pub enum Instrument {
 }
 
 impl Instrument {
+    pub fn is_bass(&self) -> bool {
+        matches!(self, Instrument::Bass(_))
+    }
     pub fn is_sampler(&self) -> bool {
         matches!(self, Instrument::Sampler(_))
     }
@@ -375,28 +380,15 @@ impl Insert {
         self.put_effect(self.fx.len(), k)
     }
     fn put_effect(&mut self, at: usize, k: FxKind) -> &mut Slot {
-        let id = self.fx.iter().map(|s| s.id).max().unwrap_or(0) + 1;
-        self.fx.insert(at, Slot { id, on: true, effect: Effect::new(k) });
-        &mut self.fx[at]
+        put_slot(&mut self.fx, at, k)
     }
     /// What to call an effect: its kind, with a number if there are several of that kind.
     pub fn slot_name(&self, at: usize) -> String {
-        let k = self.fx[at].effect.kind();
-        let same = |s: &&Slot| s.effect.kind() == k;
-        match self.fx[..at].iter().filter(same).count() {
-            0 if self.fx.iter().filter(same).count() < 2 => k.label().into(),
-            n => format!("{} {}", k.label(), n + 1),
-        }
+        slot_name(&self.fx, at)
     }
     /// The first effect of a kind. If there is none, puts one where it usually belongs, switched off.
     pub fn effect(&mut self, k: FxKind) -> &mut Slot {
-        if let Some(i) = self.fx.iter().position(|s| s.effect.kind() == k) {
-            return &mut self.fx[i];
-        }
-        let at = self.fx.iter().position(|s| s.effect.kind() as usize > k as usize).unwrap_or(self.fx.len());
-        let s = self.put_effect(at, k);
-        s.on = false;
-        s
+        slot_of(&mut self.fx, k)
     }
 }
 
@@ -532,6 +524,11 @@ impl Project {
         for l in &mut self.lanes {
             l.channel = l.channel.filter(|c| *c != i).map(|c| c - (c > i) as usize);
         }
+        for c in &mut self.channels {
+            if let Instrument::Bass(b) = &mut c.instrument {
+                b.dip_from = b.dip_from.filter(|c| *c != i).map(|c| c - (c > i) as usize);
+            }
+        }
         self.curves.retain_mut(|c| match &mut c.target {
             Target::Channel { channel, .. } if *channel == i => false,
             Target::Channel { channel, .. } => {
@@ -540,6 +537,13 @@ impl Project {
             }
             _ => true,
         });
+    }
+
+    /// The first channel that plays a kick drum.
+    pub fn kick(&self) -> Option<usize> {
+        let named = |c: &Channel| c.name.to_lowercase().contains("kick") || c.sound.to_lowercase().contains("kick");
+        let made = |c: &Channel| matches!(&c.instrument, Instrument::Drum(d) if d.kind == DrumKind::Kick);
+        self.channels.iter().position(|c| made(c) || named(c))
     }
 
     pub fn add_pattern(&mut self) -> usize {
@@ -609,18 +613,7 @@ impl Project {
         for i in &mut self.inserts {
             fix(&mut i.volume, 0.0, 1.25);
             fix(&mut i.pan, -1.0, 1.0);
-            i.fx.truncate(MAX_SLOTS);
-            let mut seen = vec![];
-            for s in &mut i.fx {
-                s.effect.tame();
-                if let Effect::Duck(d) = &mut s.effect {
-                    d.duck_from = d.duck_from.min(INSERTS - 1);
-                }
-                if seen.contains(&s.id) || s.id > 1 << 30 {
-                    s.id = (1..).find(|n| !seen.contains(n)).unwrap_or(0);
-                }
-                seen.push(s.id);
-            }
+            tame_slots(&mut i.fx);
             i.sends.iter_mut().for_each(|s| fix(&mut s.amount, 0.0, 1.25));
         }
         self.fix_routes();
@@ -634,6 +627,7 @@ impl Project {
             fix(&mut c.swing, 0.0, 1.0);
             match &mut c.instrument {
                 Instrument::Synth(s) => s.tame(),
+                Instrument::Bass(s) => s.tame(),
                 Instrument::Fm(s) => s.tame(),
                 Instrument::Pluck(s) => s.tame(),
                 Instrument::Drum(s) => s.tame(),

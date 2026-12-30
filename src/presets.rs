@@ -17,7 +17,15 @@ pub struct Preset {
 }
 impl Preset {
     pub fn put_on(&self, c: &mut Channel) {
-        (c.instrument, c.mono, c.glide) = (self.instrument.clone(), self.mono, self.glide);
+        let old = std::mem::replace(&mut c.instrument, self.instrument.clone());
+        // The ready-made basses are sounds only, so what the song plays with them stays.
+        if let (Instrument::Bass(old), Instrument::Bass(new)) = (old, &mut c.instrument) {
+            new.dip_from = old.dip_from;
+            if new.patterns.is_empty() {
+                (new.patterns, new.line) = (old.patterns, old.line);
+            }
+        }
+        (c.mono, c.glide) = (self.mono, self.glide);
         c.sound = self.name.clone();
     }
 }
@@ -66,6 +74,7 @@ pub fn all() -> &'static [Preset] {
     static ALL: std::sync::OnceLock<Vec<Preset>> = std::sync::OnceLock::new();
     ALL.get_or_init(|| {
         let mut v = crate::instruments::all();
+        v.extend(crate::basses::sounds());
         v.extend(synthetic());
         v
     })

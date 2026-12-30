@@ -2,6 +2,8 @@
 
 mod audio;
 mod auto;
+mod bass;
+mod basses;
 mod dsp;
 mod engine;
 mod files;
@@ -12,6 +14,7 @@ mod mcp;
 mod measured;
 mod midi;
 mod model;
+mod motion;
 mod notes;
 mod plugins;
 mod presets;

@@ -6,6 +6,7 @@ use std::f32::consts::{PI, TAU};
 use std::sync::Arc;
 
 mod acoustic;
+pub mod bass;
 
 pub fn db(x: f32) -> f32 {
     10f32.powf(x / 20.0)
@@ -356,6 +357,8 @@ impl Voice {
             let key = self.pitch + play.pitch;
             match play.ins {
                 Instrument::Synth(s) => self.synth(part, s, key, play),
+                // Has a player of its own, see `bass`.
+                Instrument::Bass(_) => self.active = false,
                 Instrument::Fm(s) => self.fm(part, s, key, play),
                 Instrument::Pluck(s) => self.pluck(part, s, key, play),
                 Instrument::Drum(s) => self.drum(part, s, key, play),
@@ -974,9 +977,9 @@ impl Comb {
         self.i = (self.i + 1) % self.buf.len();
         y
     }
-    fn allpass(&mut self, x: f32) -> f32 {
+    fn allpass(&mut self, x: f32, by: f32) -> f32 {
         let y = self.buf[self.i];
-        self.buf[self.i] = x + y * 0.5 + 1e-20;
+        self.buf[self.i] = x + y * by + 1e-20;
         self.i = (self.i + 1) % self.buf.len();
         y - x
     }
@@ -1077,6 +1080,7 @@ pub struct FxState {
     aps: [Vec<Comb>; 2],
     pre: Tape,
     low_cut: [f32; 2],
+    high_cut: [f32; 2],
     duck: f32,
     duck_peak: f32,
     split: [[Svf; 7]; 2],
@@ -1122,7 +1126,8 @@ impl FxState {
             hold: 0.0,
             eq: Default::default(),
             env: 0.0,
-            chorus: tape(FxKind::Chorus, 0.06),
+            // A reverb keeps the first echoes there.
+            chorus: Tape::new(if matches!(kind, FxKind::Chorus | FxKind::Reverb) { (rate * 0.06) as usize } else { 0 }),
             chorus_at: 0.0,
             phaser: [[0.0; 6]; 2],
             phaser_last: [0.0; 2],
@@ -1136,6 +1141,7 @@ impl FxState {
             aps: [room(&A, 0), room(&A, 23)],
             pre: tape(FxKind::Reverb, 0.21),
             low_cut: [0.0; 2],
+            high_cut: [0.0; 2],
             duck: 0.0,
             duck_peak: 0.0,
             split: Default::default(),
@@ -1145,6 +1151,10 @@ impl FxState {
         }
     }
 
+    /// It has run, so an echo may still be on its way.
+    pub fn rings(&self) -> bool {
+        self.used
+    }
     pub fn clear(&mut self) {
         // Untouched memory costs nothing, so leave the effects that never ran alone.
         if !std::mem::take(&mut self.used) {
@@ -1163,6 +1173,7 @@ impl FxState {
         self.filt = Default::default();
         self.phaser = [[0.0; 6]; 2];
         (self.phaser_last, self.tone, self.low_cut) = ([0.0; 2], [0.0; 2], [0.0; 2]);
+        self.high_cut = [0.0; 2];
         (self.env, self.duck, self.duck_peak) = (0.0, 0.0, 0.0);
         (self.split, self.levels) = (Default::default(), [0.0; 3]);
         if let Some(a) = &mut self.ahead {
@@ -1174,7 +1185,7 @@ impl FxState {
         self.used |= match effect {
             Effect::Filter(x) => self.filter(buf, x, s.rate),
             Effect::Crush(x) => self.crush(buf, x),
-            Effect::Drive(x) => drive(buf, x),
+            Effect::Drive(x) => self.drive(buf, x, s.rate),
             Effect::Eq(x) => self.eq(buf, x, s.rate),
             Effect::Bands(x) => self.bands(buf, x, s.rate),
             Effect::Comp(x) => self.comp(buf, x, s.rate),
@@ -1200,6 +1211,34 @@ impl FxState {
                 if fx.filter_steep {
                     *v = self.filt[1][c].pick(fx.filter, *v, g, 1.4);
                 }
+            }
+        }
+        true
+    }
+
+    fn drive(&mut self, buf: &mut [[f32; 2]], fx: &DriveFx, rate: f32) -> bool {
+        if fx.drive_low_cut <= 20.0 && fx.drive_tone >= 20000.0 && fx.drive_level == 0.0 {
+            return plain_drive(buf, fx);
+        }
+        let low = 1.0 - (-TAU * fx.drive_low_cut / rate).exp();
+        let top = 1.0 - (-TAU * fx.drive_tone / rate).exp();
+        let level = db(fx.drive_level);
+        for f in buf {
+            for (c, v) in f.iter_mut().enumerate() {
+                let mut under = 0.0;
+                if fx.drive_low_cut > 20.0 {
+                    self.low_cut[c] += (*v - self.low_cut[c]) * low;
+                    under = self.low_cut[c];
+                }
+                let x = *v - under;
+                let mut y = [[x, 0.0]];
+                plain_drive(&mut y, &DriveFx { drive_mix: 1.0, ..fx.clone() });
+                let mut y = y[0][0];
+                if fx.drive_tone < 20000.0 {
+                    self.high_cut[c] += (y - self.high_cut[c]) * top;
+                    y = self.high_cut[c];
+                }
+                *v = (x + (y - x) * fx.drive_mix + under) * level;
             }
         }
         true
@@ -1422,20 +1461,36 @@ impl FxState {
     }
 
     fn echo(&mut self, buf: &mut [[f32; 2]], fx: &DelayFx, s: &Scene) -> bool {
-        let want = (fx.delay_steps * 15.0 / s.bpm * s.rate).clamp(1.0, (self.delay.buf.len() - 2) as f32);
+        let want = (if fx.delay_secs > 0.0 { fx.delay_secs } else { fx.delay_steps * 15.0 / s.bpm } * s.rate).clamp(1.0, (self.delay.buf.len() - 2) as f32);
         if self.dlen == 0.0 {
             self.dlen = want;
         }
         let dull = (1.0 - fx.delay_tone) * 0.93;
+        let cut = 1.0 - (-TAU * fx.delay_low_cut / s.rate).exp();
+        let (cross, stay) = (fx.delay_stereo, 1.0 - fx.delay_stereo);
         for f in buf {
             self.dlen += (want - self.dlen) * 0.0005;
             let mut y = self.delay.back(self.dlen);
+            if fx.delay_right != 1.0 {
+                y[1] = self.delay.back(self.dlen * fx.delay_right)[1];
+            }
             for c in 0..2 {
                 self.tone[c] = y[c] + (self.tone[c] - y[c]) * dull;
                 y[c] = self.tone[c];
             }
             // Crossed feedback bounces the echoes between left and right.
-            self.delay.push([f[0] * 1.2 + y[1] * fx.feedback + 1e-20, f[1] * 0.4 + y[0] * fx.feedback + 1e-20]);
+            let mut x = *f;
+            if fx.delay_low_cut > 20.0 {
+                for c in 0..2 {
+                    self.low_cut[c] += (x[c] - self.low_cut[c]) * cut;
+                    x[c] -= self.low_cut[c];
+                }
+            }
+            let back = [y[1] * cross + y[0] * stay, y[0] * cross + y[1] * stay];
+            self.delay.push([
+                x[0] * (1.2 * cross + stay) + back[0] * fx.feedback + 1e-20,
+                x[1] * (0.4 * cross + stay) + back[1] * fx.feedback + 1e-20,
+            ]);
             f[0] += y[0] * fx.delay_mix;
             f[1] += y[1] * fx.delay_mix;
         }
@@ -1446,32 +1501,56 @@ impl FxState {
         let fb = 0.7 + 0.28 * fx.size;
         let damp = fx.damp * 0.6;
         let cut = 1.0 - (-TAU * fx.reverb_low_cut / rate).exp();
-        let dry = if fx.reverb_mix > 0.5 { 1.5 - 1.5 * fx.reverb_mix } else { 1.0 - fx.reverb_mix * 0.5 };
+        let top = 1.0 - (-TAU * fx.reverb_high_cut / rate).exp();
+        let dry = if fx.reverb_mix > 0.5 { 1.5 - 1.5 * fx.reverb_mix } else { 1.0 - fx.reverb_mix * 0.5 } * fx.reverb_dry;
         for f in buf {
             let mut x = (f[0] + f[1]) * 0.03;
             if fx.predelay > 0.0 {
-                self.pre.push([x; 2]);
+                let old = self.pre.back(fx.predelay * rate)[0];
+                self.pre.push([x + old * fx.reverb_repeat; 2]);
                 x = self.pre.back(fx.predelay * rate)[0];
             }
             if fx.reverb_low_cut > 20.0 {
                 self.low_cut[0] += (x - self.low_cut[0]) * cut;
                 x -= self.low_cut[0];
             }
-            for (ch, v) in f.iter_mut().enumerate() {
+            if fx.reverb_high_cut < 20000.0 {
+                self.high_cut[0] += (x - self.high_cut[0]) * top;
+                x = self.high_cut[0];
+            }
+            let mut wet = [0.0; 2];
+            for (ch, v) in wet.iter_mut().enumerate() {
                 let mut y = 0.0;
                 for c in &mut self.combs[ch] {
                     y += c.run(x, fb, damp);
                 }
                 for a in &mut self.aps[ch] {
-                    y = a.allpass(y);
+                    y = a.allpass(y, fx.reverb_diffusion);
                 }
+                *v = y;
+            }
+            if fx.reverb_early > 0.0 {
+                self.chorus.push([x; 2]);
+                // Six walls, some nearer to the left ear and some to the right.
+                const WALLS: [(f32, f32, f32); 6] =
+                    [(0.0071, 7.0, 3.0), (0.0113, 3.0, 6.0), (0.0179, 5.0, 2.0), (0.0233, 2.0, 5.0), (0.0317, 3.5, 1.5), (0.0397, 1.5, 3.0)];
+                for (t, l, r) in WALLS {
+                    let y = self.chorus.back(t * rate)[0] * fx.reverb_early * 1.6;
+                    (wet[0], wet[1]) = (wet[0] + y * l, wet[1] + y * r);
+                }
+            }
+            if fx.reverb_width < 1.0 {
+                let (m, s) = ((wet[0] + wet[1]) * 0.5, (wet[0] - wet[1]) * 0.5 * fx.reverb_width);
+                wet = [m + s, m - s];
+            }
+            for (v, y) in f.iter_mut().zip(wet) {
                 *v = *v * dry + y * fx.reverb_mix;
             }
         }
         true
     }
 
-    fn duck(&mut self, buf: &mut [[f32; 2]], fx: &DuckFx, s: &Scene) -> bool {
+    pub fn duck(&mut self, buf: &mut [[f32; 2]], fx: &DuckFx, s: &Scene) -> bool {
         let up = 1.0 - (-1.0 / (0.0015 * s.rate)).exp();
         let down = (-1.0 / (fx.duck_release * 0.4 * s.rate)).exp();
         let forget = (-1.0 / (2.0 * s.rate)).exp();
@@ -1489,7 +1568,7 @@ impl FxState {
     }
 }
 
-fn drive(buf: &mut [[f32; 2]], fx: &DriveFx) -> bool {
+fn plain_drive(buf: &mut [[f32; 2]], fx: &DriveFx) -> bool {
     let g = db(fx.drive);
     let norm = 1.0 / g.powf(0.6);
     for s in buf.iter_mut().flatten() {

@@ -1,5 +1,6 @@
 use crate::auto::{Owner, Target};
 pub use crate::notes::{key_name, note_name};
+use crate::motion::Source;
 use crate::sounds::Settings;
 use eframe::egui::{self, *};
 use std::sync::Arc;
@@ -76,7 +77,8 @@ pub fn theme(ctx: &Context) {
     });
 }
 
-/// A rotary control. Drag up or down to turn, hold Shift for fine moves, double-click to reset.
+/// A rotary control. Drag up or down to turn, hold Shift for fine moves, double-click to reset. A click
+/// on its name, or a right-click, takes a typed value.
 pub struct Knob<'a> {
     pub value: &'a mut f32,
     pub range: std::ops::RangeInclusive<f32>,
@@ -85,19 +87,26 @@ pub struct Knob<'a> {
     pub size: f32,
     pub log: bool,
     pub fmt: fn(f32) -> String,
-    auto: Option<(Owner, &'static str)>,
+    auto: Option<(Owner, &'a str)>,
+    /// Offers what can turn this knob by itself, and says whether something does.
+    links: Option<bool>,
 }
 
 impl<'a> Knob<'a> {
     pub fn new(value: &'a mut f32, range: std::ops::RangeInclusive<f32>, default: f32, label: &'a str) -> Self {
-        Self { value, range, default, label, size: 30.0, log: false, fmt: |v| format!("{v:.2}"), auto: None }
+        Self { value, range, default, label, size: 30.0, log: false, fmt: |v| format!("{v:.2}"), auto: None, links: None }
     }
     pub fn size(mut self, s: f32) -> Self {
         self.size = s;
         self
     }
+    /// Lets the knob be linked to an envelope, a wobble and so on.
+    pub fn links(mut self, linked: bool) -> Self {
+        self.links = Some(linked);
+        self
+    }
     /// Lets the knob be automated.
-    pub fn auto(mut self, owner: Owner, setting: &'static str) -> Self {
+    pub fn auto(mut self, owner: Owner, setting: &'a str) -> Self {
         self.auto = Some((owner, setting));
         self
     }
@@ -116,7 +125,7 @@ pub fn dial<S: Settings>(
     ui: &mut Ui,
     owner: Owner,
     s: &mut S,
-    name: &'static str,
+    name: &str,
     label: &str,
     fmt: fn(f32) -> String,
 ) -> Response {
@@ -127,7 +136,7 @@ pub fn big_dial<S: Settings>(
     ui: &mut Ui,
     owner: Owner,
     s: &mut S,
-    name: &'static str,
+    name: &str,
     label: &str,
     fmt: fn(f32) -> String,
 ) -> Response {
@@ -137,7 +146,7 @@ fn sized_dial<S: Settings>(
     ui: &mut Ui,
     owner: Owner,
     s: &mut S,
-    name: &'static str,
+    name: &str,
     label: &str,
     fmt: fn(f32) -> String,
     size: f32,
@@ -186,6 +195,7 @@ impl Widget for Knob<'_> {
         let size = vec2(if named { self.size + 28.0 } else { self.size }, self.size + if named { 14.0 } else { 0.0 });
         let (rect, mut r) = ui.allocate_exact_size(size, Sense::click_and_drag());
         let (lo, hi) = (*self.range.start(), *self.range.end());
+        let edit = r.id.with("typed");
         let to_t = |v: f32| if self.log { (v / lo).ln() / (hi / lo).ln() } else { (v - lo) / (hi - lo) };
         let mut t = to_t(*self.value).clamp(0.0, 1.0);
         if r.dragged() {
@@ -198,6 +208,10 @@ impl Widget for Knob<'_> {
         if r.double_clicked() {
             *self.value = self.default;
             r.mark_changed();
+        }
+        let name_box = Rect::from_min_max(pos2(rect.left(), rect.bottom() - 14.0), rect.max);
+        if named && r.clicked() && r.interact_pointer_pos().is_some_and(|p| name_box.contains(p)) {
+            start_typing(ui.ctx(), edit, (self.fmt)(*self.value));
         }
         // While a curve holds the knob, show where the curve has it.
         let curve = self.auto.and_then(|(o, n)| news(ui.ctx()).iter().find(|(t, _)| o.owns(t, n)).map(|x| x.1));
@@ -227,19 +241,126 @@ impl Widget for Knob<'_> {
         if curve.is_some() {
             p.circle_filled(rect.left_top() + vec2(3.0, 3.0), 2.5, CURVE);
         }
+        if self.links == Some(true) {
+            p.circle_stroke(rect.right_top() + vec2(-3.0, 3.0), 2.5, Stroke::new(1.5, TEXT));
+        }
         let text = (self.fmt)(shown);
-        if named {
+        let typing = ui.data(|d| d.get_temp::<Typing>(edit)).flatten().is_some();
+        if typing {
+            let field = Rect::from_min_max(name_box.min - vec2(0.0, 3.0), name_box.max + vec2(0.0, 2.0));
+            if let Some(v) = typed(ui, field, edit, *self.value, lo, hi, self.fmt) {
+                *self.value = v;
+                r.mark_changed();
+            }
+        } else if named {
             let s = if r.hovered() || r.dragged() { &text } else { self.label };
             p.text(rect.center_bottom(), Align2::CENTER_BOTTOM, s, FontId::proportional(11.0), DIM);
         }
-        let mut tip = format!("{}: {text}\nDrag to change, Shift for fine, double-click to reset", self.label);
+        let mut tip = format!("{}: {text}\nDrag to change, Shift for fine, double-click to reset, click the name to type a value", self.label);
         if let Some((o, n)) = self.auto {
-            automate_menu(&r, || (o.target(n), None));
+            let linkable = self.links.is_some();
+            r.context_menu(|ui| {
+                if ui.button("Type a value").clicked() {
+                    start_typing(ui.ctx(), edit, (self.fmt)(*self.value));
+                }
+                if linkable {
+                    ui.menu_button("Let something turn it", |ui| link_menu(ui, n));
+                }
+                if ui.button("Automate").clicked() {
+                    ui.ctx().data_mut(|d| d.insert_temp::<Request>(Id::NULL, Some((o.target(n), None))));
+                }
+            });
+            if self.links == Some(true) {
+                tip += "\nThe ring means a link turns it, see Movement";
+            }
             tip +=
                 if curve.is_some() { "\nThe blue dot means a curve controls it" } else { "\nRight-click to automate" };
         }
         r.on_hover_text(tip)
     }
+}
+
+/// What was typed so far, and for how many frames the field has been there.
+type Typing = Option<(String, u32)>;
+fn start_typing(ctx: &Context, id: Id, text: String) {
+    ctx.data_mut(|d| d.insert_temp::<Typing>(id, Some((text, 0))));
+}
+/// The field to type a value into. Gives the value once it is entered.
+fn typed(ui: &mut Ui, at: Rect, id: Id, now: f32, lo: f32, hi: f32, fmt: fn(f32) -> String) -> Option<f32> {
+    let (mut text, frames) = ui.data(|d| d.get_temp::<Typing>(id)).flatten()?;
+    let field = id.with("field");
+    let edit = TextEdit::singleline(&mut text).id(field).font(FontId::proportional(11.0)).margin(Margin::symmetric(2, 1));
+    let e = ui.put(at, edit.align(Align2::CENTER_CENTER));
+    // The click that opened it would take the focus away again at once.
+    let new = frames < 3;
+    if new {
+        e.request_focus();
+        ui.ctx().request_repaint();
+        // So that typing replaces what is there.
+        let mut s = TextEdit::load_state(ui.ctx(), field).unwrap_or_default();
+        s.cursor.set_char_range(Some(text::CCursorRange::two(text::CCursor::new(0), text::CCursor::new(text.chars().count()))));
+        s.store(ui.ctx(), field);
+    }
+    let done = !new && !e.has_focus();
+    let cancel = ui.input(|i| i.key_pressed(Key::Escape));
+    ui.data_mut(|d| d.insert_temp::<Typing>(id, (!done).then(|| (text.clone(), frames + 1))));
+    (done && !cancel).then(|| read_value(&text, now, fmt)).flatten().map(|v| v.clamp(lo, hi))
+}
+/// Reads a value as someone would write it: `1.2k`, `440 Hz`, `35 ms`, `-6 dB`, `50%`. Without a unit it is
+/// in the one the knob shows.
+pub fn read_value(text: &str, now: f32, fmt: fn(f32) -> String) -> Option<f32> {
+    let t = text.trim().to_lowercase().replace(',', ".");
+    let t = t.trim_start_matches(['x', '+']);
+    if t.starts_with("-inf") {
+        return Some(f32::MIN);
+    }
+    if t.starts_with("cent") && !t.contains(|c: char| c.is_ascii_digit()) {
+        return Some(0.0);
+    }
+    let end = t.find(|c: char| !(c.is_ascii_digit() || c == '.' || c == '-')).unwrap_or(t.len());
+    let v: f32 = t[..end].parse().ok()?;
+    let unit = t[end..].trim();
+    let shown = fmt(now).to_lowercase();
+    let unit = if unit.is_empty() { shown.trim_start_matches(|c: char| !c.is_alphabetic() && c != '%').trim_start_matches('x') } else { unit };
+    let v = match unit {
+        u if u.starts_with('%') || u == "l" || u == "r" => v / if u.ends_with('l') { -100.0 } else { 100.0 },
+        "ms" => v / 1000.0,
+        "k" | "khz" => v * 1000.0,
+        // A fader shows dB but is not in dB.
+        "db" if fmt(1.0) == "+0.0 dB" => 10f32.powf(v / 40.0),
+        _ => v,
+    };
+    v.is_finite().then_some(v)
+}
+/// The right-click menu of a slider: automate it, or type a value over its end.
+pub fn type_menu(ui: &mut Ui, r: &Response, v: &mut f32, range: (f32, f32), fmt: fn(f32) -> String, to: Target) {
+    let id = r.id.with("typed");
+    r.context_menu(|ui| {
+        if ui.button("Type a value").clicked() {
+            start_typing(ui.ctx(), id, fmt(*v));
+        }
+        if ui.button("Automate").clicked() {
+            ui.ctx().data_mut(|d| d.insert_temp::<Request>(Id::NULL, Some((to.clone(), None))));
+        }
+    });
+    let field = Rect::from_min_max(pos2(r.rect.right() - 6.0, r.rect.center().y - 10.0), pos2(r.rect.right() + 60.0, r.rect.center().y + 10.0));
+    if let Some(x) = typed(ui, field, id, *v, range.0, range.1, fmt) {
+        *v = x;
+    }
+}
+type LinkRequest = Option<(String, Source)>;
+fn link_menu(ui: &mut Ui, to: &str) {
+    ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
+        for s in Source::ALL.iter().filter(|s| **s != Source::Always) {
+            if ui.button(s.label()).clicked() {
+                ui.ctx().data_mut(|d| d.insert_temp::<LinkRequest>(Id::unique("link"), Some((to.into(), *s))));
+                ui.close();
+            }
+        }
+    });
+}
+pub fn take_link(ctx: &Context) -> LinkRequest {
+    ctx.data_mut(|d| d.remove_temp::<LinkRequest>(Id::unique("link"))).flatten()
 }
 
 type News = Arc<Vec<(Target, Option<f32>)>>;
@@ -278,10 +399,14 @@ pub fn pan(v: f32) -> String {
     }
 }
 pub fn secs(v: f32) -> String {
-    if v < 1.0 { format!("{:.0} ms", v * 1000.0) } else { format!("{v:.2} s") }
+    match v {
+        v if v < 0.0995 => format!("{:.1} ms", v * 1000.0),
+        v if v < 0.9995 => format!("{:.0} ms", v * 1000.0),
+        v => format!("{v:.2} s"),
+    }
 }
 pub fn hz(v: f32) -> String {
-    if v < 1000.0 { format!("{v:.0} Hz") } else { format!("{:.1} kHz", v / 1000.0) }
+    if v < 1000.0 { format!("{v:.0} Hz") } else { format!("{:.2} kHz", v / 1000.0) }
 }
 pub fn semis(v: f32) -> String {
     format!("{v:+.1} st")
@@ -374,5 +499,29 @@ impl View {
         }
         self.x = self.x.clamp(0.0, max_ticks.max(0.0));
         self.y = self.y.clamp(0.0, max_y.max(0.0));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn typed_values_are_read_in_their_unit() {
+        let near = |a: Option<f32>, b: f32| assert!((a.unwrap() - b).abs() < b.abs() * 1e-4 + 1e-6, "{a:?} {b}");
+        near(read_value("1.25k", 300.0, hz), 1250.0);
+        near(read_value("440", 300.0, hz), 440.0);
+        near(read_value("2", 1500.0, hz), 2000.0);
+        near(read_value("880 Hz", 1500.0, hz), 880.0);
+        near(read_value("35", 0.1, secs), 0.035);
+        near(read_value("1.5 s", 0.1, secs), 1.5);
+        near(read_value("0,5", 2.0, secs), 0.5);
+        near(read_value("50", 0.1, pct), 0.5);
+        near(read_value("-6", 0.0, dbs), -6.0);
+        near(read_value("-6 dB", 0.8, fader_db), 0.707_945_8);
+        near(read_value("30% L", 0.0, pan), -0.3);
+        near(read_value("+7 st", 0.0, semis), 7.0);
+        near(read_value("x1.5", 1.0, times), 1.5);
+        assert!(read_value("loud", 0.0, dbs).is_none());
     }
 }

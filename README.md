@@ -53,6 +53,10 @@ Press F1 in the app for the shortcuts.
 - Synth with unison, sub, noise, pitch drop, filter and wobble; FM synth; plucked strings; 14 synthesised drums; sampler
 - Samples have a filter, and an envelope and wobble each for volume, pan, filter and pitch
 - 808s with slide notes, mono channels with glide, cut groups for hats
+- Bass: a clean low layer under a body of two tones, an acid tone, FM or a bass guitar, with six filters, distortion, its
+  own effects, step patterns and an arpeggiator. A Character switch (Clean, Warm, Vintage, Aggressive) changes how it is
+  worked out, not what the knobs mean. Wobbles, envelopes, eight macro knobs and a pad can turn any other knob. 40 sounds
+  and 24 patterns come with it
 - Sampler: record or load a sound, trim it, loop it, and play it in tune from the keys. It can find the note by itself
 - Slice a recording at every hit, by beats or by hand, and give each slice its own loudness, panning, pitch and direction
 - Stretch a sample to the song's tempo, or move its pitch and leave its speed alone

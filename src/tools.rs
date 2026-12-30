@@ -47,7 +47,7 @@ fn tool(name: &str, about: &str, props: Value, required: &[&str]) -> Value {
     })
 }
 
-const KINDS: [&str; 9] = ["synth", "fm", "pluck", "drum", "struck", "held", "organ", "sample", "effects"];
+const KINDS: [&str; 10] = ["synth", "bass", "fm", "pluck", "drum", "struck", "held", "organ", "sample", "effects"];
 
 pub fn list() -> Value {
     let int = json!({"type": "integer", "minimum": 0});
@@ -578,12 +578,46 @@ fn quick_effects(ins: &mut Insert, fx: &Value) -> Result<(), String> {
     }
     Ok(())
 }
-/// Puts together the whole chain again, from effects that are there and new ones.
-fn chain(ins: &mut Insert, list: &[Value]) -> Result<(), String> {
-    if list.len() > MAX_SLOTS {
-        return Err(format!("An insert holds {MAX_SLOTS} effects at most."));
+/// Turns the settings of a Bass, whose names reach into its parts, such as `lfo1.rate` and `fx2.reverb_mix`.
+pub fn turn_bass(b: &mut Bass, patch: &Value, channels: usize) -> Result<(), String> {
+    let all = patch.as_object().ok_or("Settings must be an object")?;
+    // The effects come first, so that their settings can follow in the same call.
+    if let Some(v) = all.get("effects") {
+        let list: Vec<Value> = serde_json::from_value(v.clone()).map_err(|_| "'effects' must be a list")?;
+        chain(&mut b.fx, &list)?;
+        if let Some(s) = b.fx.iter().find(|s| !crate::bass::fits(s.effect.kind())) {
+            return Err(format!("{:?} works in the mixer only. Use set_insert.", s.effect.kind()));
+        }
     }
-    let old = std::mem::take(&mut ins.fx);
+    // And the character before one section's own.
+    let first = |k: &str| k != "character";
+    let mut keys: Vec<_> = all.keys().filter(|k| *k != "effects").collect();
+    keys.sort_by_key(|k| first(k));
+    for k in keys {
+        let v = &all[k];
+        if let Some((x, r)) = b.knob(k) {
+            let new = v.as_f64().ok_or_else(|| format!("'{k}' must be a number"))?;
+            if !(r.lo as f64 - 1e-6..=r.hi as f64 + 1e-6).contains(&new) {
+                return Err(format!("'{k}' must be from {} to {}", round(r.lo), round(r.hi)));
+            }
+            *x = new as f32;
+        } else {
+            b.put(k, v).unwrap_or_else(|| {
+                Err(format!("There is no setting '{k}'. get_sounds lists them with settings 'bass'."))
+            })?;
+        }
+    }
+    match b.dip_from {
+        Some(c) if c >= channels => Err(format!("There is no channel {c} to dip under.")),
+        _ => Ok(()),
+    }
+}
+/// Puts together the whole chain again, from effects that are there and new ones.
+fn chain(fx: &mut Vec<Slot>, list: &[Value]) -> Result<(), String> {
+    if list.len() > MAX_SLOTS {
+        return Err(format!("There can be {MAX_SLOTS} effects at most in a chain."));
+    }
+    let old = std::mem::take(fx);
     let mut next = old.iter().map(|s| s.id).max().unwrap_or(0);
     for e in list {
         no_strangers(e, &["slot", "kind", "on", "settings"])?;
@@ -591,7 +625,7 @@ fn chain(ins: &mut Insert, list: &[Value]) -> Result<(), String> {
         let mut s = match arg::<u32>(e, "slot")? {
             Some(id) => {
                 let s = old.iter().find(|s| s.id == id).ok_or_else(|| format!("There is no slot {id} there."))?;
-                if ins.fx.iter().any(|s| s.id == id) {
+                if fx.iter().any(|s| s.id == id) {
                     return Err(format!("Slot {id} is listed twice. Leave out 'slot' and give 'kind' for another."));
                 }
                 if kind.is_some_and(|k| k != s.effect.kind()) {
@@ -609,7 +643,7 @@ fn chain(ins: &mut Insert, list: &[Value]) -> Result<(), String> {
         if let Some(v) = e.get("settings") {
             turn_effect(&mut s.effect, v)?;
         }
-        ins.fx.push(s);
+        fx.push(s);
     }
     Ok(())
 }
@@ -692,6 +726,7 @@ fn with(mut v: Value, key: &str, text: &str) -> Value {
 fn sound_of(i: &Instrument) -> (&'static str, Value) {
     match i {
         Instrument::Synth(s) => ("synth", changed(s, &Synth::default())),
+        Instrument::Bass(s) => ("bass", s.changed()),
         Instrument::Fm(s) => ("fm", changed(s, &Fm::default())),
         Instrument::Pluck(s) => ("pluck", changed(s, &Pluck::default())),
         Instrument::Drum(d) => ("drum", changed(d, &Drum::default())),
@@ -946,6 +981,7 @@ pub fn run(p: &mut Project, name: &str, a: &Value, own: &[Preset]) -> Result<Opt
             let plain = match kind.as_deref() {
                 None if a.get("preset").is_none() => return Err("Give a 'preset' or a 'kind'.".into()),
                 None | Some("synth") => Instrument::Synth(Synth::default()),
+                Some("bass") => Instrument::Bass(Box::default()),
                 Some("fm") => Instrument::Fm(Fm::default()),
                 Some("pluck") => Instrument::Pluck(Pluck::default()),
                 Some("struck") => Instrument::Struck(Struck::default()),
@@ -1537,7 +1573,7 @@ pub fn run(p: &mut Project, name: &str, a: &Value, own: &[Preset]) -> Result<Opt
             number(a, "pan", -1.0, 1.0)?;
             merge(&mut p.inserts[i], &Value::Object(patch))?;
             if let Some(list) = arg::<Vec<Value>>(a, "effects")? {
-                chain(&mut p.inserts[i], &list)?;
+                chain(&mut p.inserts[i].fx, &list)?;
             }
             if let Some(f) = fx {
                 quick_effects(&mut p.inserts[i], &f)?;
@@ -1588,6 +1624,7 @@ fn set_channel(p: &mut Project, i: usize, mut patch: Map<String, Value>, own: &[
         number(&all, k, lo, hi)?;
     }
     let settings = patch.remove("settings");
+    let channels = p.channels.len();
     let c = &mut p.channels[i];
     if patch.remove("preset").is_some() {
         let name: String = need(&all, "preset")?;
@@ -1599,6 +1636,7 @@ fn set_channel(p: &mut Project, i: usize, mut patch: Map<String, Value>, own: &[
     if let Some(s) = settings {
         match &mut c.instrument {
             Instrument::Synth(x) => turn(x, &s)?,
+            Instrument::Bass(x) => turn_bass(x, &s, channels)?,
             Instrument::Fm(x) => turn(x, &s)?,
             Instrument::Pluck(x) => turn(x, &s)?,
             Instrument::Drum(x) => turn(x, &s)?,
@@ -1722,6 +1760,7 @@ fn sounds(a: &Value, own: &[Preset]) -> Result<Value, String> {
     if let Some(k) = arg::<String>(a, "settings")? {
         return Ok(match k.as_str() {
             "synth" => Synth::describe(),
+            "bass" => Bass::describe(),
             "fm" => Fm::describe(),
             "pluck" => Pluck::describe(),
             "drum" => Drum::describe(),
@@ -1760,7 +1799,10 @@ fn sounds(a: &Value, own: &[Preset]) -> Result<Value, String> {
         .collect();
     let chords: Vec<_> = notes::CHORDS.iter().map(|c| c.0).collect();
     let scales: Vec<_> = notes::SCALES.iter().map(|c| c.0).collect();
-    Ok(json!({"presets": groups, "kits": kits, "chords": chords, "scales": scales}))
+    let riffs: Map<_, _> = (crate::basses::riffs().iter())
+        .map(|r| (r.name.clone(), json!(format!("{}. {}", r.about, r.riff.text()))))
+        .collect();
+    Ok(json!({"presets": groups, "kits": kits, "bass_patterns": riffs, "chords": chords, "scales": scales}))
 }
 
 #[cfg(test)]
@@ -1769,6 +1811,42 @@ mod tests {
 
     fn call(p: &mut Project, name: &str, a: Value) -> Result<Value, String> {
         edit(p, name, &a, &[]).expect("known tool")
+    }
+
+    #[test]
+    fn a_bass_can_be_built_from_nothing() {
+        let mut p = Project::demo();
+        let n = p.channels.len();
+        call(&mut p, "add_channel", json!({"name": "Low", "kind": "bass"})).unwrap();
+        let set = |p: &mut Project, s: Value| call(p, "set_channel", json!({"channel": n, "settings": s}));
+        set(&mut p, json!({
+            "character": "Warm", "drive_character": "Aggressive", "cutoff": 412.5, "lfo2.sync": false, "lfo2.rate": 0.4,
+            "macro1.name": "Dirt", "macro1": 0.25, "pattern.2": "squelch one", "line.mode": "Pattern", "line.slot": 2,
+            "links": [{"from": "Macro1", "to": "drive", "amount": 0.5}, {"from": "Env1", "to": "lfo2.rate", "amount": 0.3}],
+            "effects": [{"kind": "Delay", "settings": {"delay_mix": 0.1}}], "fx1.feedback": 0.2,
+        })).unwrap();
+        let d = describe(&p)["channels"][n].clone();
+        let s = &d["settings"];
+        assert_eq!((&s["cutoff"], &s["body_character"], &s["drive_character"]), (&json!(412.5), &json!("Warm"), &json!("Aggressive")), "{d}");
+        assert_eq!((&s["lfo2.rate"], &s["macro1.name"], &s["line.slot"]), (&json!(0.4), &json!("Dirt"), &json!(2.0)), "{d}");
+        assert_eq!(s["effects"][0]["settings"], json!({"delay_mix": 0.1, "feedback": 0.2}), "{d}");
+        assert!(s["patterns"][1].as_str().unwrap().starts_with("0! 0 12~"), "{d}");
+        // A ready-made sound keeps the patterns.
+        call(&mut p, "set_channel", json!({"channel": n, "preset": "Lemon peel"})).unwrap();
+        let s = describe(&p)["channels"][n]["settings"].clone();
+        assert!(s["body"] == "Acid" && s["line.mode"] == "Pattern" && s["patterns"][1].is_string(), "{s}");
+        // Nothing wrong gets in, and the message says what is.
+        for (bad, says) in [
+            (json!({"cutoff": 5}), "from 30 to 18000"),
+            (json!({"cutof": 500}), "no setting 'cutof'"),
+            (json!({"pattern.1": "0 zz"}), "'zz' is not a step"),
+            (json!({"links": [{"from": "Lfo1", "to": "dip", "amount": 0.1}]}), "cannot be linked"),
+            (json!({"effects": [{"kind": "Duck"}]}), "mixer only"),
+            (json!({"dip_from": 99}), "no channel 99"),
+        ] {
+            let e = set(&mut p, bad).unwrap_err();
+            assert!(e.contains(says), "{e}");
+        }
     }
 
     #[test]

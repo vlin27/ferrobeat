@@ -296,6 +296,16 @@ impl App {
             return;
         }
         self.channel_row(ui);
+        if self.project.channels[self.channel].instrument.is_bass() {
+            // The large one is open already.
+            if self.editor == Editor::Sampler && (self.settings.full_view || self.table.big()) {
+                ui.label(RichText::new("All of its knobs are on the left.").color(DIM));
+            } else {
+                self.bass(ui);
+            }
+            self.test_sound(ui, preview);
+            return;
+        }
         let c = &mut self.project.channels[self.channel];
         let owner = Owner::Channel(self.channel);
         let mut plugin = None;
@@ -304,6 +314,7 @@ impl App {
             ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
             match &mut c.instrument {
                 Instrument::Plugin(p) => plugin = Some(p.id),
+                Instrument::Bass(_) => {}
                 Instrument::Synth(s) => {
                     section(ui, "Oscillators", |ui| {
                         ui.vertical(|ui| {
@@ -442,6 +453,7 @@ impl App {
             let c = &self.project.channels[self.channel];
             let key = match &c.instrument {
                 Instrument::Sampler(s) if !s.slices.is_empty() => s.root,
+                Instrument::Bass(_) => 36,
                 i => i.range().map_or(STEP_KEY, |(lo, hi)| STEP_KEY.clamp(lo.min(hi), hi)),
             };
             self.test_key(ui, key);
@@ -471,8 +483,10 @@ impl App {
             let dim = |ui: &mut Ui, t: &str| ui.label(RichText::new(t).color(DIM));
             ui.add(Knob::new(&mut c.pitch, -24.0..=24.0, 0.0, "Pitch").auto(owner, "pitch").size(22.0).fmt(semis));
             dim(ui, "Pitch");
-            toggle(ui, &mut c.mono, "Mono", ACCENT, "One note at a time, for basses and leads");
-            ui.add_enabled_ui(c.mono, |ui| {
+            // A bass is always so, and has a slide of its own.
+            let free = !matches!(c.instrument, Instrument::Bass(_));
+            ui.add_enabled_ui(free, |ui| toggle(ui, &mut c.mono, "Mono", ACCENT, "One note at a time, for basses and leads"));
+            ui.add_enabled_ui(c.mono && free, |ui| {
                 ui.add(Knob::new(&mut c.glide, 0.0..=2.0, 0.0, "Glide between notes").size(22.0).fmt(secs));
                 dim(ui, "Glide");
             });

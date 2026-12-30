@@ -68,7 +68,8 @@ macro_rules! settings {
         }
     };
 }
-fn round(v: f32) -> f64 {
+pub(crate) use settings;
+pub(crate) fn round(v: f32) -> f64 {
     (v as f64 * 1e4).round() / 1e4
 }
 
@@ -78,7 +79,22 @@ pub fn changed<T: Settings>(s: &T, base: &T) -> Value {
     if let (Some(a), Some(b)) = (a.as_object_mut(), b.as_object()) {
         a.retain(|k, v| b.get(k) != Some(v));
     }
-    a
+    short(a)
+}
+/// Writes 0.1 as 0.1, and not as the 0.10000000149011612 that it is for the computer.
+pub(crate) fn short(mut v: Value) -> Value {
+    match &mut v {
+        Value::Number(n) if n.is_f64() => {
+            let near = n.as_f64().and_then(|x| (x as f32).to_string().parse::<f64>().ok());
+            if let Some(x) = near.and_then(serde_json::Number::from_f64) {
+                *n = x;
+            }
+        }
+        Value::Array(l) => l.iter_mut().for_each(|x| *x = short(x.take())),
+        Value::Object(m) => m.values_mut().for_each(|x| *x = short(x.take())),
+        _ => {}
+    }
+    v
 }
 
 macro_rules! choices {
@@ -94,6 +110,8 @@ macro_rules! choices {
         }
     };
 }
+
+pub(crate) use choices;
 
 choices!(Wave { Sine "Sine", Triangle "Triangle", Saw "Saw", Square "Square" });
 choices!(Filter { Low "Low-pass", Band "Band-pass", High "High-pass", Notch "Notch" });
@@ -492,6 +510,9 @@ settings!(DriveFx {
     ---
     drive = 6.0 in 0.0, 36.0, "Distortion in dB";
     drive_mix = 1.0 in 0.0, 1.0, "How much of the distorted sound to use";
+    drive_low_cut = 20.0 in 20.0, 1000.0 log, "Only distorts what is above this frequency in Hz, which keeps the bass clean. 20 distorts everything";
+    drive_tone = 20000.0 in 200.0, 20000.0 log, "Takes the treble above this frequency in Hz out of the distorted sound. 20000 is off";
+    drive_level = 0.0 in -24.0, 12.0, "Volume afterwards, in dB";
 });
 settings!(EqFx {
     ---
@@ -571,6 +592,10 @@ settings!(DelayFx {
     feedback = 0.35 in 0.0, 0.95, "How much of each echo repeats";
     delay_mix = 0.25 in 0.0, 1.0, "Level of the echoes";
     delay_tone = 1.0 in 0.0, 1.0, "Echoes get duller each time below 1";
+    delay_secs = 0.0 in 0.0, 2.0, "Time between echoes in seconds, whatever the tempo. 0 goes by delay_steps";
+    delay_right = 1.0 in 0.25, 2.0, "Time of the right side as a part of the left. 1 is the same, 0.75 a dotted feel";
+    delay_stereo = 1.0 in 0.0, 1.0, "1 bounces the echoes between left and right, 0 keeps them where the sound is";
+    delay_low_cut = 20.0 in 20.0, 1000.0 log, "Keeps bass below this frequency out of the echoes, in Hz";
 });
 settings!(ReverbFx {
     ---
@@ -579,6 +604,12 @@ settings!(ReverbFx {
     reverb_mix = 0.25 in 0.0, 1.0, "How much reverb to mix in. Use 1 on an insert that only receives sends";
     predelay = 0.0 in 0.0, 0.2, "Seconds before the reverb starts, to keep the sound itself clear";
     reverb_low_cut = 20.0 in 20.0, 1000.0 log, "Keeps bass below this frequency out of the reverb, in Hz";
+    reverb_high_cut = 20000.0 in 500.0, 20000.0 log, "Keeps treble above this frequency out of the reverb, in Hz. 20000 is off";
+    reverb_early = 0.0 in 0.0, 1.0, "The first few single echoes off the walls, which say how near they are";
+    reverb_diffusion = 0.5 in 0.0, 0.7, "How smooth it is: low is grainy, with single echoes to be heard";
+    reverb_width = 1.0 in 0.0, 1.0, "How wide the reverb is. 0 is in the middle";
+    reverb_repeat = 0.0 in 0.0, 0.9, "Repeats the wait before the reverb, so that it comes in waves. Needs predelay";
+    reverb_dry = 1.0 in 0.0, 1.0, "How much of the sound itself to keep. 0 leaves only the reverb";
 });
 settings!(WidthFx {
     ---
@@ -685,6 +716,48 @@ pub struct Slot {
 }
 /// The most effects on one insert.
 pub const MAX_SLOTS: usize = 32;
+
+/// Makes the effects of an opened file safe to run, and gives each a number of its own.
+pub fn tame_slots(fx: &mut Vec<Slot>) {
+    fx.truncate(MAX_SLOTS);
+    let mut seen = vec![];
+    for s in fx {
+        s.effect.tame();
+        if let Effect::Duck(d) = &mut s.effect {
+            d.duck_from = d.duck_from.min(crate::model::INSERTS - 1);
+        }
+        if seen.contains(&s.id) || s.id > 1 << 30 {
+            s.id = (1..).find(|n| !seen.contains(n)).unwrap_or(0);
+        }
+        seen.push(s.id);
+    }
+}
+
+/// What to call an effect: its kind, with a number if there are several of that kind.
+pub fn slot_name(fx: &[Slot], at: usize) -> String {
+    let k = fx[at].effect.kind();
+    let same = |s: &&Slot| s.effect.kind() == k;
+    match fx[..at].iter().filter(same).count() {
+        0 if fx.iter().filter(same).count() < 2 => k.label().into(),
+        n => format!("{} {}", k.label(), n + 1),
+    }
+}
+/// The first effect of a kind. If there is none, puts one where it usually belongs, switched off.
+pub fn slot_of(fx: &mut Vec<Slot>, k: FxKind) -> &mut Slot {
+    if let Some(i) = fx.iter().position(|s| s.effect.kind() == k) {
+        return &mut fx[i];
+    }
+    let at = fx.iter().position(|s| s.effect.kind() as usize > k as usize).unwrap_or(fx.len());
+    let s = put_slot(fx, at, k);
+    s.on = false;
+    s
+}
+/// Adds an effect, switched on, with a number of its own.
+pub fn put_slot(fx: &mut Vec<Slot>, at: usize, k: FxKind) -> &mut Slot {
+    let id = fx.iter().map(|s| s.id).max().unwrap_or(0) + 1;
+    fx.insert(at, Slot { id, on: true, effect: Effect::new(k) });
+    &mut fx[at]
+}
 
 /// The effect that has a setting or switch of this name.
 pub fn effect_with(name: &str) -> Option<FxKind> {
