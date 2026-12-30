@@ -18,6 +18,7 @@ mod presets;
 mod record;
 mod sampling;
 mod sections;
+mod skills;
 mod sounds;
 mod stretch;
 mod styles;

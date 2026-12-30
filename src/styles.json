@@ -54,6 +54,53 @@
    [[0, "maj"], [5, "maj"], [9, "min"], [7, "maj"]],
    [[9, "min"], [7, "maj"], [5, "maj"], [7, "maj"]],
    [[2, "min7"], [7, "maj"], [0, "maj"], [9, "min"]]
+  ],
+  "major_jazz": [
+   [[2, "min9"], [7, "9"], [0, "maj9"], [9, "7"]],
+   [[0, "maj7"], [9, "min7"], [2, "min7"], [7, "7"]],
+   [[0, "6"], [5, "9"], [2, "min9"], [7, "9"]]
+  ],
+  "minor_jazz": [
+   [[2, "min7b5"], [7, "7#9"], [0, "min9"], [0, "min6"]],
+   [[0, "min6"], [5, "min7"], [7, "7#9"], [0, "min6"]],
+   [[0, "min9"], [0, "min9"], [5, "min9"], [7, "7#9"]]
+  ],
+  "major_blues": [
+   [[0, "7"], [0, "7"], [5, "7"], [0, "7"], [7, "7"], [0, "7"]],
+   [[0, "7"], [0, "7"], [5, "9"], [0, "7"], [7, "9"], [0, "7"]]
+  ],
+  "minor_blues": [
+   [[0, "min7"], [0, "min7"], [5, "min7"], [0, "min7"], [7, "7"], [0, "min7"]]
+  ],
+  "major_country": [
+   [[0, "maj"], [5, "maj"], [0, "maj"], [7, "maj"]],
+   [[0, "maj"], [0, "maj"], [5, "maj"], [7, "maj"]],
+   [[0, "maj"], [9, "min"], [5, "maj"], [7, "maj"]]
+  ],
+  "major_bossa": [
+   [[0, "maj9"], [2, "9"], [2, "min9"], [7, "9"]],
+   [[0, "maj7"], [9, "min9"], [2, "min9"], [7, "9"]]
+  ],
+  "minor_latin": [
+   [[0, "min"], [5, "min"], [7, "7"], [0, "min"]],
+   [[0, "min7"], [5, "min7"], [7, "7"], [7, "7"]],
+   [[0, "min"], [10, "maj"], [8, "maj"], [7, "7"]]
+  ],
+  "major_reggae": [
+   [[0, "maj"], [5, "maj"], [0, "maj"], [5, "maj"]],
+   [[0, "maj"], [7, "maj"], [2, "min"], [5, "maj"]]
+  ],
+  "minor_reggae": [
+   [[0, "min"], [5, "min"], [0, "min"], [5, "min"]],
+   [[0, "min"], [10, "maj"], [0, "min"], [10, "maj"]]
+  ],
+  "major_hijaz": [
+   [[0, "maj"], [1, "maj"], [0, "maj"], [10, "min"]],
+   [[0, "maj"], [0, "maj"], [1, "maj"], [0, "maj"]]
+  ],
+  "minor_open": [
+   [[0, "5"], [0, "5"], [10, "5"], [0, "5"]],
+   [[0, "5"], [7, "5"], [5, "5"], [0, "5"]]
   ]
  },
  "forms": {
@@ -118,6 +165,30 @@
    ["Turn", 8, "none", "pad pluck", ""],
    ["Last part", 24, "light", "pad chords strings bass pluck lead", ""],
    ["Ending", 16, "none", "pad chords", ""]
+  ],
+  "jazz": [
+   ["Theme", 8, "full", "bass chords lead", ""],
+   ["Theme again", 8, "full", "bass chords lead", ""],
+   ["Solo", 16, "full", "bass chords lead", "pluck"],
+   ["Bass and drums", 8, "full", "bass", ""],
+   ["Theme out", 8, "full", "bass chords lead", ""],
+   ["Ending", 4, "light", "chords", ""]
+  ],
+  "twelve_bar": [
+   ["Intro", 12, "light", "bass chords", ""],
+   ["Verse 1", 12, "full", "bass chords", "lead"],
+   ["Verse 2", 12, "full", "bass chords lead", ""],
+   ["Solo", 12, "full", "bass chords lead pluck", ""],
+   ["Last verse", 12, "full", "bass chords lead", ""]
+  ],
+  "score": [
+   ["Opening", 8, "none", "pad", "pluck"],
+   ["Theme", 16, "none", "pad strings chords", "lead"],
+   ["Rising", 16, "light", "bass strings pluck", "chords"],
+   ["Full orchestra", 16, "full", "bass chords pad strings pluck lead", ""],
+   ["Quiet", 8, "none", "pad chords", ""],
+   ["Last climax", 16, "full", "bass chords pad strings pluck lead", ""],
+   ["Ending", 8, "none", "pad strings", ""]
   ]
  },
  "levels": {"Kick": -16.5, "Snare": -18, "Clap": -19, "Ghost snare": -29, "Hat": -27.5, "Open hat": -29, "Ride": -34, "Shaker": -31, "Rim": -27, "Conga": -27, "Perc": -28, "Snap": -22, "Tom": -24, "Cowbell": -23, "Timbale": -24, "Vinyl": -42, "Crash": -30, "Riser": -29, "Impact": -30, "Reverb": -29, "bass": -17, "chords": -21, "pad": -25, "strings": -26.5, "pluck": -25.5, "lead": -21.5},
@@ -613,7 +684,7 @@
   },
   {
    "name": "Amapiano",
-   "also": ["amapiano", "piano", "south african", "log drum"],
+   "also": ["amapiano", "south african", "log drum"],
    "about": "Slow-burning South African house with a knocking log drum",
    "bpm": [110, 113, 115],
    "swing": [0.15, 0.3],
@@ -756,7 +827,7 @@
   },
   {
    "name": "Ambient",
-   "also": ["ambient", "drone", "meditation", "sleep", "soundscape", "cinematic", "film", "relaxing", "space"],
+   "also": ["ambient", "drone", "meditation", "sleep", "soundscape", "relaxing", "space"],
    "about": "Slow and spacious, with few or no drums",
    "bpm": [60, 70, 90],
    "swing": [0, 0],
@@ -817,7 +888,7 @@
   },
   {
    "name": "Hardstyle",
-   "also": ["hardstyle", "hardcore", "gabber", "rawstyle", "happy hardcore", "rave"],
+   "also": ["hardstyle", "hardcore", "gabber", "rawstyle", "happy hardcore"],
    "about": "Distorted kicks and an anthem melody",
    "bpm": [150, 155, 170],
    "swing": [0, 0],
@@ -905,6 +976,420 @@
    },
    "levels": {"lead": -19.5},
    "duck": ["bass", "pad", "chords"]
+  },
+  {
+   "name": "Reggae and dub",
+   "also": ["reggae", "dub", "roots", "roots reggae", "one drop", "ska", "rocksteady", "dub reggae"],
+   "about": "Bass melody in front, chords between the beats, an empty first beat",
+   "bpm": [68, 76, 86],
+   "swing": [0.1, 0.25],
+   "progressions": ["minor_reggae", "major_reggae"],
+   "bars_per_chord": 1,
+   "scales": ["minor", "major"],
+   "kit": "Studio drums",
+   "beats": [
+    {"Kick": "----X-------X---", "Rim": "----X-------X---", "Hat": "x-x-x-x-x-x-x-xo"},
+    {"Kick": "--------X-------", "Rim": "--------X-----o-", "Hat": "x-xox-x-x-xox-x-"},
+    {"Kick": "X---X---X---X---", "Rim": "----X-------X---", "Hat": "--x---x---x---x-"}
+   ],
+   "light": ["Hat"],
+   "forms": ["song", "club_slow_burn"],
+   "loudness": -12,
+   "tips": "The first beat stays empty. The bass is a tune with rests, never steady notes. Dub: mute parts suddenly and leave their echo behind.",
+   "parts": {
+    "bass": {"sounds": ["Muted bass", "Sub bass", "Fretless bass"], "rows": ["1==1--5=8==5----", "--1=3==5----1=5=", "1==-5==-3=1---5-"], "low": 28, "mono": true},
+    "chords": {"sounds": ["Clean electric guitar", "Muted guitar", "Upright piano"], "rows": ["--x---x---x---x-", "--x---xx--x---x-"], "center": 66, "fx": {"low": -12, "mid": 2}},
+    "pluck": {"sounds": ["Reggae organ", "Melodica", "Clavinet"], "rows": ["-1-2-1-2-1-2-1-2", "--12--13--12--14"], "center": 62},
+    "lead": {"sounds": ["Melodica", "Trumpet", "Trombone"], "rows": ["x==-x=x=----x===x==-x=x=x=======", "----x=x=x===x=------x==-x======="], "center": 68}
+   },
+   "fills": [
+    {"Snare": "----X---x-xxX-X-"},
+    {"Snare": "X-xxX-xx--------", "Tom": "--------X-xxX-x-"}
+   ],
+   "levels": {"bass": -15, "Kick": -18, "chords": -23, "Rim": -20, "pluck": -26}
+  },
+  {
+   "name": "Salsa and Latin",
+   "also": ["salsa", "son", "mambo", "latin jazz", "cuban", "timba", "cha cha", "bachata", "cumbia", "merengue", "mariachi", "mexican", "bolero"],
+   "about": "Congas, bells and piano locked to the clave, with horns on top",
+   "bpm": [88, 96, 108],
+   "swing": [0, 0.05],
+   "progressions": ["minor_latin", "minor_jazz", "major_country"],
+   "bars_per_chord": 1,
+   "scales": ["minor", "major"],
+   "kit": "Latin percussion",
+   "beats": [
+    {"Claves": "x--x--x---x-x---", "Conga": "------xx------xx", "Muted conga": "x-xox-x-x-xox-x-", "Maracas": "x-xxx-xxx-xxx-xx", "Cowbell": "x-x-x-x-x-x-x-x-"},
+    {"Claves": "--x-x---x--x--x-", "Conga": "------xx------xx", "Tumba": "---o-------x----", "Muted conga": "x-x-x-x-x-x-x-x-", "Guiro": "x-xxx-xxx-xxx-xx", "High bongo": "xoxoxoxoxoxoxoxo"}
+   ],
+   "light": ["Maracas", "Guiro", "Claves"],
+   "forms": ["song", "song_hook_first"],
+   "loudness": -11,
+   "tips": "The tempo here is half of what dancers count: 96 is felt as 192. No drum kit. The clave never changes within a song.",
+   "parts": {
+    "bass": {"sounds": ["Upright bass", "Finger bass"], "rows": ["---5==n=---5==n=", "1--5==n=---5==n="], "low": 31, "mono": true},
+    "chords": {"sounds": ["Upright piano", "Bright grand"], "rows": ["x-xx-xx-xx-xx-x-", "x--x-xx-x-xx-xx-"], "center": 70, "fx": {"mid": 2}},
+    "strings": {"sounds": ["Brass", "Pop horns"], "rows": ["X--x----------x-", "----------x-X==="], "center": 68},
+    "pluck": {"sounds": ["Tres", "Nylon guitar"], "rows": ["1-2-3-2-1-3-2-3-"], "center": 68},
+    "lead": {"sounds": ["Trumpet", "Flute"], "rows": ["--x=x=x=x===----x=x=--x=x=======", "x===--x=x=x=x=--x===x===x======="], "center": 74}
+   },
+   "fills": [
+    {"High bongo": "x-xxx-xxxxxxX---", "Low bongo": "------------X---"},
+    {"Tumba": "X---x-x-X-xx----", "High bongo": "--xx----xx------"}
+   ],
+   "without": ["effects"],
+   "levels": {"Claves": -24, "Maracas": -30, "Guiro": -30, "Conga": -20, "Cowbell": -25, "chords": -19, "bass": -17}
+  },
+  {
+   "name": "Bossa nova",
+   "also": ["bossa", "bossa nova", "samba", "brazilian jazz", "lounge", "mpb"],
+   "about": "Whispering nylon guitar over a soft rim pattern",
+   "bpm": [60, 66, 74],
+   "swing": [0, 0.08],
+   "progressions": ["major_bossa", "minor_jazz"],
+   "bars_per_chord": 1,
+   "scales": ["major", "minor"],
+   "kit": "Jazz drums",
+   "add": {"Shaker": "Shaker"},
+   "beats": [
+    {"Kick": "x--xx--xx--xx--x", "Rim": "x--x--x---x--x--", "Hat": "oooooooooooooooo"},
+    {"Kick": "x--xx--xx--xx--x", "Rim": "--x--x--x--x--x-", "Hat": "xoxoxoxoxoxoxoxo", "Shaker": "o-ooo-ooo-ooo-oo"}
+   ],
+   "light": ["Hat", "Shaker"],
+   "forms": ["jazz"],
+   "loudness": -15,
+   "tips": "The tempo here is half of the usual count: 66 is felt as 132. Everything is played softly. Samba: 50 here, much louder percussion.",
+   "parts": {
+    "bass": {"sounds": ["Upright bass", "Fretless bass"], "rows": ["1==55==11==55==1"], "low": 31, "mono": true},
+    "chords": {"sounds": ["Nylon guitar", "Jazz guitar"], "rows": ["x--x--x---x--x--", "x--x-x----x--x--"], "center": 62, "strum": 0.08},
+    "strings": {"sounds": ["Slow strings", "Flugelhorn"], "rows": ["X==============="], "center": 66},
+    "pluck": {"sounds": ["Vibraphone", "Soft piano"], "rows": ["--1---3---2-----", "----2--3--1-----"], "center": 74},
+    "lead": {"sounds": ["Flute", "Flugelhorn", "Tenor sax"], "rows": ["x===--x=x=====--x=x=x=======----", "----x=x=x=====x=x===------------"], "center": 72}
+   },
+   "without": ["effects"],
+   "levels": {"Kick": -26, "Rim": -24, "Hat": -31, "Shaker": -34, "chords": -18, "lead": -19, "bass": -19}
+  },
+  {
+   "name": "Jazz",
+   "also": ["jazz", "swing", "bebop", "big band", "jazz trio", "cool jazz", "swing jazz", "jazz club"],
+   "about": "Walking bass, swinging ride cymbal and rich, moving chords",
+   "bpm": [54, 68, 96],
+   "swing": [0.55, 0.67],
+   "progressions": ["major_jazz", "minor_jazz"],
+   "bars_per_chord": 1,
+   "scales": ["major", "dorian"],
+   "kit": "Jazz drums",
+   "beats": [
+    {"Ride": "x-xxx-xxx-xxx-xx", "Pedal hat": "--x---x---x---x-", "Kick": "o-------o-------"},
+    {"Ride": "x-xxx-xxx-x-x-xx", "Pedal hat": "--x---x---x---x-", "Kick": "o-----o---o-----", "Ghost snare": "---o-----o----o-"},
+    {"Ride": "x-xxx-xxx-xxx-xx", "Pedal hat": "--x---x---x---x-", "Snare": "-----x-----o---x"}
+   ],
+   "light": ["Ride", "Pedal hat"],
+   "forms": ["jazz"],
+   "loudness": -17,
+   "tips": "The tempo here is half of the usual count: 68 is felt as 136, so that the swing falls on the right notes. The bass plays one new note on each felt beat.",
+   "parts": {
+    "bass": {"sounds": ["Upright bass"], "rows": ["1=3=5=n=1=5=3=n=", "1=5=8=5=1=3=5=n="], "low": 28},
+    "chords": {"sounds": ["Grand piano", "Jazz guitar", "Suitcase piano"], "rows": ["---x=-----x=----", "x=-----x=-------", "-x=---x-----x=--"], "center": 64, "strum": 0.05},
+    "strings": {"sounds": ["Sax section", "Flugelhorn"], "rows": ["X=====----------"], "center": 66},
+    "pluck": {"sounds": ["Vibraphone"], "rows": ["----3-2-1-------"], "center": 74},
+    "lead": {"sounds": ["Tenor sax", "Trumpet", "Jazz mute trumpet", "Vibraphone"], "rows": ["x-xx=-x=x-x=----x-x-xx=-x=====--", "--x=x-xx=-x=x===--xx=-x-x===----"], "center": 70}
+   },
+   "fills": [
+    {"Snare": "--x--xx-x-xx-xX-", "Ride": "x-xxx-xxx-------"},
+    {"Tom": "--------x-xxx-x-", "Snare": "x-xx-xx---------"}
+   ],
+   "without": ["effects"],
+   "levels": {"Ride": -25, "Pedal hat": -31, "Kick": -31, "Snare": -29, "Ghost snare": -34, "bass": -18, "chords": -20, "lead": -18}
+  },
+  {
+   "name": "Blues",
+   "also": ["blues", "blues rock", "12 bar", "twelve bar", "shuffle", "delta blues", "chicago blues", "rock and roll", "rockabilly"],
+   "about": "Twelve bars, three chords, a shuffle, and a guitar that answers",
+   "bpm": [42, 58, 76],
+   "swing": [0.6, 0.67],
+   "progressions": ["major_blues", "major_blues", "minor_blues"],
+   "bars_per_chord": 1,
+   "scales": ["mixolydian", "dorian"],
+   "kit": "Studio drums",
+   "beats": [
+    {"Kick": "X---x---X---x---", "Snare": "--X---X---X---X-", "Hat": "x-xxx-xxx-xxx-xx"},
+    {"Kick": "X---x--xX---x---", "Snare": "--X---X---X---X-", "Ride": "xxxxxxxxxxxxxxxx"}
+   ],
+   "light": ["Hat", "Ride"],
+   "forms": ["twelve_bar"],
+   "loudness": -13,
+   "tips": "The tempo here is half of the usual count: 58 is felt as 116, so that the shuffle falls right. Keep sections at 12 bars. Melodies use the blues scale.",
+   "parts": {
+    "bass": {"sounds": ["Upright bass", "Finger bass"], "rows": ["1=3=5=7=8=7=5=3=", "1-11-15-55-15-55"], "low": 28, "mono": true},
+    "chords": {"sounds": ["Crunch guitar", "Upright piano", "Organ"], "rows": ["x-xxx-xxx-xxx-xx", "--x---x---x---x-"], "center": 57},
+    "strings": {"sounds": ["Organ", "Ballad organ"], "rows": ["X==============="], "center": 64},
+    "pluck": {"sounds": ["Upright piano"], "rows": ["1-23--21--3-2-1-"], "center": 72},
+    "lead": {"sounds": ["Blues harp", "Lead guitar", "Slide guitar"], "rows": ["x=x-x===--------x-x=x=x=x===----", "----------------x=xxx=x-x======="], "center": 67}
+   },
+   "fills": [
+    {"Snare": "--X---X-xxxxXxXx"},
+    {"Tom": "--------xxxxxxx-", "Snare": "--X-xxxx--------"}
+   ],
+   "without": ["effects"],
+   "levels": {"lead": -18.5, "chords": -21, "Ride": -31}
+  },
+  {
+   "name": "Country and folk",
+   "also": ["country", "folk", "bluegrass", "americana", "celtic", "irish", "singer songwriter", "acoustic guitar", "campfire", "western"],
+   "about": "Acoustic strings and a plain story, with bass on one and three",
+   "bpm": [76, 98, 126],
+   "swing": [0, 0.15],
+   "progressions": ["major_country", "major_pop"],
+   "bars_per_chord": 1,
+   "scales": ["major", "mixolydian"],
+   "kit": "Studio drums",
+   "add": {"Shaker": "Shaker", "Rim": "Side stick"},
+   "beats": [
+    {"Kick": "X-------X-------", "Snare": "----X-------X---", "Hat": "x-x-x-x-x-x-x-x-"},
+    {"Kick": "X-------X-------", "Snare": "ooooXoooooooXooo"},
+    {"Kick": "X-------X-X-----", "Rim": "----X-------X---", "Shaker": "xoxoxoxoxoxoxoxo"}
+   ],
+   "light": ["Hat", "Shaker"],
+   "forms": ["song"],
+   "loudness": -13,
+   "tips": "The bass plays the root on beat 1 and the fifth on beat 3. Train beat: soft snare on every step, loud on 2 and 4.",
+   "parts": {
+    "bass": {"sounds": ["Upright bass", "Finger bass"], "rows": ["1=====--5=====--", "1===--1=5===--n="], "low": 28, "mono": true},
+    "chords": {"sounds": ["Steel guitar", "Nylon guitar", "Twelve-string guitar"], "rows": ["x---x-xx-xx-x-x-", "X---x-x---xxx-x-"], "center": 60, "strum": 0.12},
+    "strings": {"sounds": ["Fiddle", "Ballad organ"], "rows": ["X==============="], "center": 70},
+    "pluck": {"sounds": ["Banjo", "Mandolin"], "rows": ["1-3-2-4-1-3-2-4-", "12341234-2341234"], "center": 70},
+    "lead": {"sounds": ["Slide guitar", "Fiddle", "Blues harp"], "rows": ["x===x=x=x=======x=x=x===x=======", "--x=x===x=x=x===x===x==========="], "center": 70}
+   },
+   "fills": [
+    {"Snare": "----X---x-xxX-xx"},
+    {"Snare": "----X-xx--------", "Tom": "--------x-x-xx--"}
+   ],
+   "without": ["effects"],
+   "levels": {"chords": -18, "Snare": -20, "pluck": -23}
+  },
+  {
+   "name": "Orchestral",
+   "also": ["orchestra", "orchestral", "classical", "symphony", "symphonic", "film score", "film music", "soundtrack", "score", "cinematic", "film", "trailer", "string quartet", "fantasy"],
+   "about": "Strings, brass and percussion that grow from one line to everything",
+   "bpm": [60, 84, 120],
+   "swing": [0, 0],
+   "progressions": ["minor_dark", "minor_pop", "major_soul"],
+   "bars_per_chord": 2,
+   "scales": ["minor", "harmonic minor", "major"],
+   "kit": "Orchestral percussion",
+   "add": {"Taiko": "Taiko", "Timpani": "Timpani", "Bass drum": "Orchestral bass drum"},
+   "beats": [
+    {"Timpani": "X-------X-----x-", "Bass drum": "X---------------"},
+    {"Timpani": "X-----x-X-----xx", "Bass drum": "X-------x-------", "Taiko": "X--x--x-X--x--x-"}
+   ],
+   "light": ["Timpani"],
+   "forms": ["score", "drift"],
+   "loudness": -16,
+   "tips": "No steady drum beat. Loudness is the arrangement: automate it so that phrases swell and fade. Give each family its own range, with basses low and flutes high.",
+   "parts": {
+    "bass": {"sounds": ["Double basses", "Cellos", "Cello"], "rows": ["1===============", "1=======5======="], "low": 29},
+    "chords": {"sounds": ["French horns", "Soft brass", "Epic brass"], "rows": ["X===============", "X=======x======="], "center": 58},
+    "pad": {"sounds": ["Slow strings", "Choir oohs"], "rows": ["X==============="], "center": 62},
+    "strings": {"sounds": ["Marcato strings", "Violas"], "rows": ["x-xxx-xxx-xxx-xx", "xxxxxxxxxxxxxxxx"], "center": 62},
+    "pluck": {"sounds": ["Harp", "Pizzicato strings", "Celesta"], "rows": ["1-2-3-4-5-4-3-2-", "1---3---2---4---"], "center": 72},
+    "lead": {"sounds": ["Violins", "French horns", "Flute", "Trumpet"], "rows": ["x=======x===x===x===============", "x===x===x=======x===x==========="], "center": 74}
+   },
+   "duck": [],
+   "without": ["effects"],
+   "send": {"chords": 0.6, "pad": 0.6, "strings": 0.55, "pluck": 0.7, "lead": 0.6},
+   "levels": {"Timpani": -22, "Bass drum": -22, "Taiko": -21, "strings": -21, "pad": -22, "chords": -21, "lead": -19, "bass": -21}
+  },
+  {
+   "name": "Trip-hop",
+   "also": ["trip hop", "trip-hop", "triphop", "downtempo", "bristol", "chillout", "downbeat"],
+   "about": "Slow, dusty drums under a smoky, cinematic mood",
+   "bpm": [72, 84, 96],
+   "swing": [0.2, 0.4],
+   "progressions": ["minor_dark", "minor_vamp"],
+   "bars_per_chord": 2,
+   "scales": ["minor", "dorian"],
+   "kit": "Boom bap",
+   "beats": [
+    {"Kick": "X-----X---X-----", "Snare": "----X-------X---", "Hat": "x-x-x-xox-x-x-x-"},
+    {"Kick": "X--x------X--x--", "Snare": "----X--o-o--X---", "Hat": "xox-xox-xox-xox-", "Ride": "x-------x-------"},
+    {"Kick": "X-------X-X-----", "Snare": "----X-------X--o", "Hat": "x-xxx-x-x-xxx-x-"}
+   ],
+   "light": ["Hat"],
+   "forms": ["song", "song_hook_first"],
+   "loudness": -12,
+   "tips": "Slower and darker than boom bap, with film strings and one lonely sound. Leave long gaps.",
+   "parts": {
+    "bass": {"sounds": ["Upright bass", "Sub bass", "Muted bass"], "rows": ["1=====--5=1=----", "1==-1=------3=5="], "low": 28, "mono": true, "glide": 0.05},
+    "chords": {"sounds": ["Reed electric piano", "Suitcase piano", "Dark piano"], "rows": ["X=======x=======", "--x=====----x==="], "center": 62, "strum": 0.2},
+    "pad": {"sounds": ["Dark pad", "Choir pad"], "rows": ["X==============="], "center": 60},
+    "strings": {"sounds": ["Strings", "Tremolo strings"], "rows": ["X=======x======="], "center": 68},
+    "pluck": {"sounds": ["Vibraphone", "Celesta"], "rows": ["1-------3---2---", "----1-----4-----"], "center": 74},
+    "lead": {"sounds": ["Jazz mute trumpet", "Cello", "Slide guitar"], "rows": ["x=====--x===x===--------x=======", "--------x=x=x===x=========------"], "center": 67}
+   },
+   "fills": [
+    {"Snare": "----X--o-oxoX-x-"},
+    {"Kick": "X---------------", "Snare": "----X-----------"}
+   ],
+   "levels": {"Snare": -17, "bass": -16.5}
+  },
+  {
+   "name": "Breakbeat",
+   "also": ["breakbeat", "breaks", "big beat", "breakbeats", "nu skool breaks", "rave breaks", "hardcore breaks", "electro breaks"],
+   "about": "Broken funk drums at house speed",
+   "bpm": [120, 130, 138],
+   "swing": [0.05, 0.15],
+   "progressions": ["minor_drone", "minor_dark"],
+   "bars_per_chord": 2,
+   "scales": ["minor", "dorian"],
+   "kit": "Drum and bass",
+   "beats": [
+    {"Kick": "X-X-------X-----", "Snare": "----X--o-o--X---", "Hat": "x-x-x-x-x-x-x-x-"},
+    {"Kick": "X-----X---XX----", "Snare": "----X--o-o--X--o", "Hat": "xox-xoxoxox-xox-", "Open hat": "--------------x-"},
+    {"Kick": "X--X------X--X--", "Snare": "----X-------X-o-", "Ride": "x-x-x-x-x-x-x-x-"}
+   ],
+   "light": ["Hat", "Ride"],
+   "forms": ["club", "drop_early"],
+   "loudness": -9,
+   "tips": "The drums are the hook. Stop everything for one bar before a drop. Big beat: 110 to 125 with a guitar riff.",
+   "parts": {
+    "bass": {"sounds": ["Acid bass", "Funk bass", "Reese bass"], "rows": ["1-1--1-31-1--5-n", "1--1--1---8-1-1-"], "low": 29, "mono": true, "glide": 0.05},
+    "chords": {"sounds": ["Organ", "House piano", "Hoover"], "rows": ["X-----x---------", "--x--x----x--x--"], "center": 62},
+    "pad": {"sounds": ["Dark pad"], "rows": ["X==============="], "center": 60},
+    "pluck": {"sounds": ["Synth pluck", "Clavinet"], "rows": ["1--2--1-3--2--1-"], "center": 70},
+    "lead": {"sounds": ["Vocal chops", "Crunch guitar", "Siren"], "rows": ["x-x---x=--------x-x---x=x-x-----", "x=--x-x-x===----x=--x-x-x======="], "center": 68}
+   },
+   "fills": [
+    {"Snare": "----X-xxX-xxXxxx"},
+    {"Kick": "X-X-X-X---------", "Snare": "----X---XxXxXXXX"}
+   ],
+   "levels": {"Snare": -16, "bass": -18}
+  },
+  {
+   "name": "Jersey club",
+   "also": ["jersey", "jersey club", "baltimore club", "philly club", "club rap"],
+   "about": "Five kicks in a bouncing pattern, chopped voices and a bed squeak",
+   "bpm": [132, 138, 144],
+   "swing": [0, 0.05],
+   "progressions": ["minor_pop", "minor_soul"],
+   "bars_per_chord": 1,
+   "scales": ["minor"],
+   "kit": "Trap",
+   "beats": [
+    {"Kick": "X---X---X--X--X-", "Clap": "----x-------x---", "Hat": "--x---x---x---x-"},
+    {"Kick": "X---X---X--X--X-", "Clap": "----x--x----x--x", "Hat": "x-x-x-x-x-x-xxxx", "Perc": "--x--x----x--x--"}
+   ],
+   "light": ["Hat", "Clap"],
+   "forms": ["song_hook_first", "drop_early"],
+   "loudness": -8.5,
+   "tips": "The kick pattern is the genre: beats 1, 2 and 3, then two quick ones. Never replace it. Chop a voice into the gaps.",
+   "parts": {
+    "bass": {"sounds": ["808", "Sub bass"], "rows": ["1---1---1--1--1-", "1===----1--1--n-"], "low": 28, "mono": true, "use": "808"},
+    "chords": {"sounds": ["Suitcase piano", "Supersaw chords", "Bright grand"], "rows": ["X=====--x=====--", "X==-X==-X=-X=-X-"], "center": 64},
+    "pad": {"sounds": ["Warm pad", "Glass pad"], "rows": ["X==============="], "center": 62},
+    "pluck": {"sounds": ["Bell", "Music box"], "rows": ["1--3--2-1--3--4-"], "center": 76},
+    "lead": {"sounds": ["Vocal chops", "Synth pluck"], "rows": ["x-x-x--x--x-x---x-x-x--x--x-----", "--x-x-x---xxx---x-x-x-x-x-x-----"], "center": 72}
+   },
+   "fills": [
+    {"Kick": "X-X-X-X-X-X-XXXX"},
+    {"Clap": "x-x-x-x-xxxxxxxx", "Kick": "X---X---X-------"}
+   ],
+   "levels": {"Kick": -15}
+  },
+  {
+   "name": "Grime",
+   "also": ["grime", "eskibeat", "eski", "uk rap beat", "sublow"],
+   "about": "Cold square-wave bass and sparse, sharp drums at 140",
+   "bpm": [138, 140, 144],
+   "swing": [0, 0.08],
+   "progressions": ["minor_drone", "minor_cold"],
+   "bars_per_chord": 2,
+   "scales": ["phrygian", "minor"],
+   "kit": "Drill",
+   "beats": [
+    {"Kick": "X-----X---X-----", "Snare": "--------X-------", "Hat": "x-----x---x-x---"},
+    {"Kick": "X--X------X--X--", "Snare": "----X-------X---", "Hat": "--x---x---x---x-", "Perc": "------x-------x-"}
+   ],
+   "light": ["Hat", "Perc"],
+   "forms": ["song_hook_first", "song"],
+   "loudness": -9,
+   "tips": "Eight-bar sections that switch the riff. Leave the middle empty for a rapper.",
+   "parts": {
+    "bass": {"sounds": ["Square lead", "Growl bass", "Reese bass"], "rows": ["1=--1=--3=1=--5=", "1--1--1=----8=n=", "1===--1-1=3=1---"], "low": 31, "mono": true, "glide": 0.04, "sub": true, "fx": {"high": -4}},
+    "chords": {"sounds": ["Synth brass", "Strings"], "rows": ["X--X------------", "X-----x-----x---"], "center": 60},
+    "strings": {"sounds": ["Pizzicato strings", "Synth strings"], "rows": ["x--x--x---x-x---"], "center": 68},
+    "pluck": {"sounds": ["Koto", "Bell", "Synth pluck"], "rows": ["1--2--1---3-2---", "1-1---3-1-------"], "center": 74},
+    "lead": {"sounds": ["Thin pulse lead", "Shakuhachi"], "rows": ["x-x---x-x-------x-x---x-x===----", "x===x---x-x-----x-x-x-----------"], "center": 72}
+   },
+   "fills": [
+    {"Snare": "----X---X-X-XXXX"},
+    {"Kick": "X-X-X-----------"}
+   ],
+   "levels": {"bass": -16.5}
+  },
+  {
+   "name": "Chiptune",
+   "also": ["chiptune", "8-bit", "8 bit", "8bit", "video game", "game music", "game boy", "retro game", "arcade", "nes", "pixel"],
+   "about": "Music made of four plain waves, as on old game consoles",
+   "bpm": [120, 144, 172],
+   "swing": [0, 0],
+   "progressions": ["major_pop", "minor_pop", "major_groove"],
+   "bars_per_chord": 1,
+   "scales": ["major", "minor"],
+   "kit": "Electro 808",
+   "beats": [
+    {"Kick": "X---X---X---X---", "Snare": "----X-------X---", "Hat": "x-x-x-x-x-x-x-x-"},
+    {"Kick": "X-----X-X-----X-", "Snare": "----X-------X--x", "Hat": "xxx-xxx-xxx-xxx-"}
+   ],
+   "light": ["Hat"],
+   "forms": ["song_hook_first", "song"],
+   "loudness": -11,
+   "tips": "Fast broken chords replace held chords. No reverb on the original machines; a little echo is enough. It must loop cleanly.",
+   "parts": {
+    "bass": {"sounds": ["Square lead", "Sub bass"], "rows": ["1-1-8-1-1-1-8-1-", "1-1-1-1-5-5-n-n-"], "low": 36, "mono": true},
+    "chords": {"sounds": ["Thin pulse lead"], "rows": ["x-x---x-x---x---", "x---x---x---x-x-"], "center": 64},
+    "pluck": {"sounds": ["Thin pulse lead", "Square lead"], "rows": ["1231231231231231", "1234123412341234"], "center": 72, "fx": {"delay_mix": 0.15}},
+    "lead": {"sounds": ["Square lead"], "rows": ["x-x-x=x=x===x-x-x-x-x=x=x=======", "x=x=x-x-x===x===x=x=x-x-x======="], "center": 79, "mono": true}
+   },
+   "fills": [
+    {"Snare": "----X---X-X-XxXx"},
+    {"Snare": "X-X-XxXxXXXX----"}
+   ],
+   "without": ["effects"],
+   "send": {"chords": 0.08, "pluck": 0.12, "lead": 0.12, "Snare": 0.05},
+   "duck": [],
+   "levels": {"lead": -19, "pluck": -24}
+  },
+  {
+   "name": "World",
+   "also": ["world", "world music", "arabic", "middle eastern", "turkish", "indian", "bollywood", "bhangra", "asian", "japanese", "chinese", "oriental", "tribal", "ethnic", "flamenco", "balkan"],
+   "about": "Traditional instruments over hand drums and a held drone",
+   "bpm": [76, 94, 112],
+   "swing": [0, 0.1],
+   "progressions": ["major_hijaz", "minor_open"],
+   "bars_per_chord": 2,
+   "scales": ["phrygian dominant", "minor pentatonic", "dorian"],
+   "kit": "World percussion",
+   "add": {"Djembe low": "Djembe low", "Djembe slap": "Djembe slap", "Tabla high": "Tabla high"},
+   "beats": [
+    {"Djembe low": "X-------X-------", "Djembe slap": "--x---x-----x---", "Tabla high": "o-o-o-o-o-o-o-o-"},
+    {"Djembe low": "X-----x-X-------", "Djembe slap": "--x-x-----x-x-x-", "Tabla high": "xoxxoxxoxoxxoxxo"}
+   ],
+   "light": ["Tabla high"],
+   "forms": ["drift", "song"],
+   "loudness": -12,
+   "tips": "One melody with ornaments over a drone, not chord changes. Pick the instruments of one place and stay there.",
+   "parts": {
+    "bass": {"sounds": ["Sub bass", "Cello"], "rows": ["1=======1=======", "1=====--1=1====="], "low": 29, "mono": true},
+    "chords": {"sounds": ["Oud", "Nylon guitar", "Koto"], "rows": ["x---x-x---x-x---", "x-----x-x-------"], "center": 60, "power": true},
+    "pad": {"sounds": ["Tanpura", "Low string drone", "Warm pad"], "rows": ["X==============="], "center": 55, "power": true},
+    "strings": {"sounds": ["Strings", "Harmonium"], "rows": ["X=======x======="], "center": 64, "power": true},
+    "pluck": {"sounds": ["Qanun", "Kora", "Koto"], "rows": ["1-2-3-2-1-3-2-3-"], "center": 70},
+    "lead": {"sounds": ["Ney", "Duduk", "Oud"], "rows": ["x===x-x-x=x=x===x-x-x===x=======", "x=======x-xxx===x=x=x-x-x======="], "center": 69, "mono": true, "glide": 0.06}
+   },
+   "without": ["effects"],
+   "duck": [],
+   "levels": {"Djembe low": -19, "Djembe slap": -22, "Tabla high": -27, "lead": -18.5, "pad": -26, "chords": -22}
   }
  ]
 }

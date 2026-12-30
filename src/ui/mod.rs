@@ -570,8 +570,8 @@ impl App {
             }
             // A new song still needs its levels set, which takes some listening.
             if let (Ok(v), "start_song") = (&r, c.tool.as_str()) {
-                let args = serde_json::json!({"style": v["style"]});
-                let energy = c.args["energy"].as_f64().unwrap_or(0.5);
+                let args = serde_json::json!({"style": v["style"], "levels": v["levels"]});
+                let energy = v["energy"].as_f64().unwrap_or(0.5);
                 let goal =
                     crate::styles::find(v["style"].as_str().unwrap_or("")).map_or(-11.0, crate::styles::loudness);
                 let goal = goal + (energy - 0.5) * 2.0;
