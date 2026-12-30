@@ -10,18 +10,22 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 const GRID: f64 = 0.05;
 
 /// Which second of the file sounds at each step of `GRID`, and how long the clip lasts in seconds.
+/// To raise the pitch, the sound is first made that much too long and then played that much faster.
 pub struct Plan {
     at: Vec<f64>,
     secs: f64,
+    faster: f64,
+    reverse: bool,
 }
 impl Plan {
     pub fn new(c: &AudioClip, tempo: &Tempo) -> Plan {
         let begin = tempo.secs(c.start as f64);
-        let secs = tempo.secs((c.start + c.len) as f64) - begin;
+        let faster = 2f64.powf(c.pitch as f64 / 12.0);
+        let secs = (tempo.secs((c.start + c.len) as f64) - begin) * faster;
         let at = (0..(secs / GRID) as usize + 2)
-            .map(|i| c.file_secs(tempo.tick(begin + i as f64 * GRID) - c.start as f64))
+            .map(|i| c.file_secs(tempo.tick(begin + i as f64 * GRID / faster) - c.start as f64, tempo))
             .collect();
-        Plan { at, secs }
+        Plan { at, secs, faster, reverse: c.reverse }
     }
     fn source(&self, secs: f64) -> f64 {
         let i = ((secs / GRID) as usize).min(self.at.len() - 2);
@@ -36,6 +40,7 @@ impl Plan {
     pub fn key(&self, path: &str) -> u64 {
         let mut h = DefaultHasher::new();
         path.hash(&mut h);
+        ((self.faster * 1e6).round() as i64, self.reverse).hash(&mut h);
         ((self.secs * 1e4).round() as i64).hash(&mut h);
         self.at.iter().for_each(|t| ((t * 1e4).round() as i64).hash(&mut h));
         h.finish()
@@ -43,6 +48,17 @@ impl Plan {
 
     /// The clip's sound, from the clip's start to its end.
     pub fn run(&self, s: &Sample) -> Sample {
+        let turned;
+        let s = if self.reverse {
+            turned = Sample { rate: s.rate, frames: s.frames.iter().rev().copied().collect() };
+            &turned
+        } else {
+            s
+        };
+        let long = self.stretch(s);
+        if self.faster == 1.0 { long } else { faster(&long, self.faster) }
+    }
+    fn stretch(&self, s: &Sample) -> Sample {
         let rate = s.rate as f64;
         let hop = (rate * 0.02) as usize;
         let reach = (rate * 0.012) as i64;
@@ -85,6 +101,41 @@ impl Plan {
         out.truncate(total);
         Sample { rate: s.rate, frames: out }
     }
+}
+
+/// Plays a sound faster or slower, which moves its pitch as well. Leaves out what would end up too high to exist.
+fn faster(s: &Sample, by: f64) -> Sample {
+    const HALF: f64 = 24.0;
+    // The finest detail that survives, as a part of what the file can hold.
+    let keep = (1.0 / by).min(1.0) * 0.96;
+    let reach = HALF / keep;
+    // Working out sines for every sample would take long, so read them from a list.
+    const FINE: f64 = 256.0;
+    let list: Vec<f32> = (0..=(HALF * FINE) as usize + 1)
+        .map(|i| {
+            let x = i as f64 / FINE;
+            let window = (0.5 + 0.5 * (std::f64::consts::PI * (x / HALF).min(1.0)).cos()) * keep;
+            let y = x * std::f64::consts::PI;
+            (if i == 0 { window } else { window * y.sin() / y }) as f32
+        })
+        .collect();
+    let n = (s.frames.len() as f64 / by) as usize;
+    let frames = (0..n).map(|i| {
+        let at = i as f64 * by;
+        let from = (at - reach).ceil().max(0.0) as usize;
+        let to = ((at + reach) as usize + 1).min(s.frames.len());
+        let mut y = [0.0f32; 2];
+        for (j, f) in s.frames[from..to].iter().enumerate() {
+            let x = ((from + j) as f64 - at).abs() * keep * FINE;
+            let k = x as usize;
+            let Some([a, b]) = list.get(k..k + 2) else { continue };
+            let w = a + (b - a) * (x - k as f64) as f32;
+            y[0] += f[0] * w;
+            y[1] += f[1] * w;
+        }
+        y
+    });
+    Sample { rate: s.rate, frames: frames.collect() }
 }
 
 /// Finds where drums and other sudden sounds begin.
@@ -209,7 +260,7 @@ mod tests {
 
     fn clip(bpm: f32, len: u32) -> AudioClip {
         let (path, name) = (String::new(), String::new());
-        AudioClip { path, name, lane: 0, start: BAR, len, offset: 0.0, volume: 1.0, insert: 0, bpm }
+        AudioClip { bpm, ..AudioClip::new(path, name, 0, BAR, len) }
     }
     fn tone(secs: usize) -> Sample {
         let wave = |i: usize| (i as f32 * std::f32::consts::TAU * 440.0 / 48000.0).sin() * 0.5;
