@@ -1,10 +1,11 @@
 //! The ready-made settings of the large effects, and the drawn patterns they share. They are written in
 //! `effects.json` with the names an assistant uses, so each of them could also be made by hand.
 
-use crate::moves::Drawn;
-use crate::sounds::{Effect, FxKind};
+use crate::bass::Character;
+use crate::moves::{Drawn, Moves};
+use crate::sounds::{Effect, FxKind, Settings, round};
 use serde::Deserialize;
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 use std::sync::LazyLock;
 
 #[derive(Deserialize)]
@@ -83,6 +84,52 @@ pub fn patterns() -> &'static [Movement] {
 }
 pub fn pattern(name: &str) -> Option<&'static Drawn> {
     patterns().iter().find(|p| p.name.eq_ignore_ascii_case(name.trim())).map(|p| &p.drawn)
+}
+
+/// What every large effect has, so that they can share their screen and how an assistant sets them.
+pub trait Large: Settings + 'static {
+    const KIND: FxKind;
+    /// Itself, if the effect is one.
+    fn of(e: &Effect) -> Option<&Self>;
+    fn whole(&self) -> Effect;
+    fn motion(&mut self) -> &mut Moves;
+    /// The one character of all its parts, if they agree.
+    fn character(&self) -> Option<Character>;
+    fn set_character(&mut self, c: Character);
+    /// Sets what is not a number. `None` if there is no such setting.
+    fn put(&mut self, name: &str, v: &Value) -> Option<Result<(), String>>;
+    /// Names that change several things at once. They come first, so that the rest can change them again.
+    const EARLY: &[&str] = &["character"];
+}
+/// Changes the settings of a large effect by name, beginning with a ready-made sound if one is named.
+pub fn turn<T: Large>(x: &mut T, patch: &Map<String, Value>) -> Result<(), String> {
+    let kind = T::KIND;
+    let rank = |k: &str| if k == "preset" { 0 } else { T::EARLY.iter().position(|e| *e == k).unwrap_or(T::EARLY.len()) + 1 };
+    let mut keys: Vec<_> = patch.keys().collect();
+    keys.sort_by_key(|k| rank(k));
+    for k in keys {
+        let v = &patch[k];
+        if k == "preset" {
+            let name = v.as_str().unwrap_or("");
+            let found = find(kind, name).and_then(|r| T::of(&r.effect));
+            *x = found.ok_or_else(|| format!("There is no ready-made '{name}'. get_sounds lists them with settings '{kind:?}'."))?.clone();
+        } else if let Some((to, r)) = x.knob(k) {
+            let n = v.as_f64().ok_or_else(|| format!("'{k}' must be a number"))?;
+            if !(r.lo as f64 - 1e-6..=r.hi as f64 + 1e-6).contains(&n) {
+                return Err(format!("'{k}' must be from {} to {}", round(r.lo), round(r.hi)));
+            }
+            *to = n as f32;
+        } else {
+            x.put(k, v).unwrap_or_else(|| Err(format!("There is no setting '{k}'. get_sounds lists them with settings '{kind:?}'.")))?;
+        }
+    }
+    Ok(())
+}
+/// Adds the ready-made sounds and patterns to what an assistant reads about an effect.
+pub fn describe_ready(m: &mut Map<String, Value>, kind: FxKind) {
+    let ready: Map<_, _> = of(kind).map(|r| (r.name.clone(), json!(format!("{}: {}", r.group, r.about)))).collect();
+    m.insert("preset".into(), json!({"about": "Starts from a ready-made sound. What else is given in the same call changes it", "names": ready}));
+    m.insert("ready_patterns".into(), patterns().iter().map(|p| (p.name.clone(), json!(p.about))).collect::<Map<_, _>>().into());
 }
 
 #[cfg(test)]

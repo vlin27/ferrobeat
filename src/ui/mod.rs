@@ -6,6 +6,7 @@ mod easy;
 mod eqfilter;
 mod heads;
 mod icons;
+mod large;
 mod mixer;
 mod moves;
 mod panels;
@@ -763,7 +764,7 @@ impl App {
         self.pattern = self.pattern.min(self.project.patterns.len() - 1);
     }
     fn replace(&mut self, p: Project, path: Option<PathBuf>) {
-        eqfilter::forget(&self.ctx);
+        large::forget(&self.ctx);
         self.set_playing_quiet();
         self.retire_plugins();
         self.forget_backup();

@@ -114,7 +114,7 @@ impl Drawn {
             _ => a.to,
         }
     }
-    fn tame(&mut self) {
+    pub fn tame(&mut self) {
         self.dots.truncate(MAX_POINTS);
         for d in &mut self.dots {
             tame(&mut d.at, 0.0, 1.0);
@@ -217,6 +217,11 @@ pub fn put_changed<T: Settings>(m: &mut Map<String, Value>, head: &str, t: &T, b
 }
 
 impl Moves {
+    /// Whether a name belongs to a movement, and not to the effect itself.
+    pub fn owns(name: &str) -> bool {
+        let head = name.split('.').next().unwrap_or("");
+        ["lfo", "lane", "follow", "macro", "pad"].iter().any(|m| head.starts_with(m))
+    }
     /// A number by its name, such as `lfo1.rate`, `lane2.steps`, `follow.attack`, `macro3` or `pad.x`. Runs on
     /// the audio thread, so it must not allocate.
     pub fn knob(&mut self, name: &str) -> Option<(&mut f32, Range)> {

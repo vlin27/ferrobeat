@@ -1,5 +1,6 @@
 //! EQ and filters on the screen, one tab at a time.
 
+use super::large::{header, level_db, signed_pct, take_link, turn, window_button};
 use super::moves::{Named, block, group, macros, movement, numbers};
 use super::widgets::*;
 use super::*;
@@ -7,9 +8,8 @@ use crate::bass::Character;
 use crate::dsp::eqfilter::{band_gain, drawn, unit_gain};
 use crate::engine::{Scope, Shared};
 use crate::eqfilter::{
-    BANDS, BANKS, Bank, CurveBand, CurveKind, EqFilter, EqSound, Listen, POINTS, Route, SILENT, Side, Slope, UNITS, UnitKind, point_hz,
+    BANDS, BANKS, Bank, CurveBand, CurveKind, EqFilter, EqSound, Listen, POINTS, Route, Side, Slope, UNITS, UnitKind, point_hz,
 };
-use crate::moves::{From, MAX_LINKS, Tie};
 use std::sync::LazyLock;
 use std::sync::atomic::Ordering::Relaxed;
 
@@ -70,14 +70,8 @@ static KNOBS: LazyLock<Vec<Named>> = LazyLock::new(|| {
     out
 });
 
-fn level_db(v: f32) -> String {
-    if v <= SILENT { "off".into() } else { dbs(v) }
-}
 fn thirds(v: f32) -> String {
     format!("{:+.1} oct", v / 3.0)
-}
-fn signed_pct(v: f32) -> String {
-    format!("{:+.0}%", v * 100.0)
 }
 fn narrow(v: f32) -> String {
     format!("Q {v:.2}")
@@ -91,22 +85,14 @@ fn vowel(v: f32) -> String {
 fn knob(ui: &mut Ui, owner: Owner, x: &mut EqFilter, name: &str, label: &str, fmt: fn(f32) -> String) -> Response {
     // Cuts and notches have no gain.
     let used = name.strip_prefix("curve").and_then(|n| n.strip_suffix(".gain")?.parse::<usize>().ok()).is_none_or(|n| x.sound.curve[n - 1].kind.has_gain());
-    let start = EqSound::default().knob(name).map_or(0.0, |k| *k.0);
-    let linked = x.motion.links.iter().any(|l| l.to == name);
-    let Some((v, r)) = x.sound.knob(name) else { return ui.label(name) };
-    let k = Knob::new(v, r.lo..=r.hi, start, label).auto(owner, name).fmt(fmt).ties(linked);
-    ui.add_enabled(used, if r.log { k.log() } else { k })
+    turn(ui, owner, x, name, label, fmt, used)
 }
 
 pub fn show(ui: &mut Ui, owner: Owner, x: &mut EqFilter) {
     // By its place in the song, so that the panel and its own window show the same.
     let id = Id::unique("look").with(format!("{owner:?}"));
     let mut look = ui.data(|d| d.get_temp::<Look>(id)).unwrap_or(Look { band: 2, bank: 1, ..Look::default() });
-    if let Some((to, from)) = take_tie(ui.ctx(), owner)
-        && x.motion.links.len() < MAX_LINKS
-    {
-        x.motion.links.push(Tie { from, by: From::Always, to, amount: 0.2 });
-    }
+    take_link(ui, owner, &mut x.motion);
     ui.vertical(|ui| {
         ui.spacing_mut().item_spacing = vec2(6.0, 5.0);
         top(ui, owner, x, id);
@@ -134,70 +120,9 @@ pub fn show(ui: &mut Ui, owner: Owner, x: &mut EqFilter) {
     ui.data_mut(|d| d.insert_temp(id, look));
 }
 
-/// The large effect that has a window of its own, by insert and slot.
-pub fn apart(ctx: &Context) -> Option<(usize, u32)> {
-    ctx.data(|d| d.get_temp(Id::unique("apart")))
-}
-pub fn set_apart(ctx: &Context, to: Option<(usize, u32)>) {
-    ctx.data_mut(|d| match to {
-        Some(v) => _ = d.insert_temp(Id::unique("apart"), v),
-        None => _ = d.remove_temp::<(usize, u32)>(Id::unique("apart")),
-    });
-}
-/// Forgets the versions to compare, which belong to the song that was open.
-pub fn forget(ctx: &Context) {
-    set_apart(ctx, None);
-    ctx.data_mut(|d| d.remove_by_type::<(bool, EqFilter)>());
-}
-
 /// What concerns the whole effect.
 fn top(ui: &mut Ui, owner: Owner, x: &mut EqFilter, id: Id) {
-    ui.horizontal_wrapped(|ui| {
-        ui.menu_button("Ready-made", |ui| {
-            ScrollArea::vertical().max_height(380.0).show(ui, |ui| {
-                let mut last = "";
-                for r in crate::effects::of(FxKind::EqFilter) {
-                    if r.group != last {
-                        last = &r.group;
-                        ui.label(RichText::new(last).size(11.0).color(DIM));
-                    }
-                    if ui.button(&r.name).on_hover_text(&r.about).clicked() {
-                        if let Effect::EqFilter(e) = &r.effect {
-                            *x = (**e).clone();
-                        }
-                        ui.close();
-                    }
-                }
-                ui.separator();
-                if ui.button("Start again, changing nothing").clicked() {
-                    *x = EqFilter::default();
-                    ui.close();
-                }
-            });
-        });
-        let now = x.character();
-        ComboBox::from_id_salt("character").width(84.0).selected_text(now.map_or("Mixed", Character::label)).show_ui(ui, |ui| {
-            for c in Character::ALL {
-                if ui.selectable_label(now == Some(*c), c.label()).clicked() {
-                    x.set_character(*c);
-                }
-            }
-        }).response.on_hover_text("Character: the kind of maths behind the sound. The knobs stay where they are and it stays as loud.\nClean is exact, Warm is round like a valve amplifier, Vintage holds loud parts back like old machines, Aggressive is hard and bright");
-        // Two versions to switch between, to hear which is better.
-        let mut other = ui.data(|d| d.get_temp::<(bool, EqFilter)>(id.with("ab"))).unwrap_or_else(|| (false, x.clone()));
-        let (mut second, before) = (other.0, other.0);
-        ui.spacing_mut().item_spacing.x = 2.0;
-        ui.selectable_value(&mut second, false, "A").on_hover_text("Two versions to compare. Change one of them and switch between A and B");
-        ui.selectable_value(&mut second, true, "B").on_hover_text("Two versions to compare. Change one of them and switch between A and B");
-        if second != before {
-            std::mem::swap(&mut other.1, x);
-        }
-        if ui.button("Copy").on_hover_text("Makes the other version the same as this one").clicked() {
-            other.1 = x.clone();
-        }
-        other.0 = second;
-        ui.data_mut(|d| d.insert_temp(id.with("ab"), other));
-    });
+    header(ui, x, id);
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing.x = 1.0;
         knob(ui, owner, x, "input", "Volume in", dbs);
@@ -210,12 +135,7 @@ fn top(ui: &mut Ui, owner: Owner, x: &mut EqFilter, id: Id) {
                 ui.checkbox(&mut x.sound.whole.linear, "Linear").on_hover_text("Shifts no frequency in time, for a finished mix. The sound comes about 0.09 seconds later, which the app evens out while the song plays. Leave it off while you play live");
             });
         }
-        if let Owner::Effect(insert, slot) = owner
-            && apart(ui.ctx()) != Some((insert, slot))
-            && ui.button("Window").on_hover_text("Opens it in a larger window of its own").clicked()
-        {
-            set_apart(ui.ctx(), Some((insert, slot)));
-        }
+        window_button(ui, owner);
         macros(ui, owner, &mut x.motion, false);
     });
 }

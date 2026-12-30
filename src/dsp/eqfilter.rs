@@ -18,7 +18,7 @@ use std::f64::consts::PI as PI64;
 pub const LINEAR: usize = 4096;
 pub const FINE: usize = 31;
 /// The most sections in one band.
-const CHAIN: usize = 4;
+pub(super) const CHAIN: usize = 4;
 
 /// (b2 s² + b1 s + b0) / (s² + a1 s + a0), where 1 is the frequency of the band.
 #[derive(Clone, Copy, Default, PartialEq, Debug)]
@@ -29,8 +29,8 @@ pub struct Section {
 /// The whole shape of a band.
 #[derive(Clone, Copy, Default)]
 pub struct Form {
-    list: [Section; CHAIN],
-    n: usize,
+    pub(super) list: [Section; CHAIN],
+    pub(super) n: usize,
 }
 impl Form {
     fn add(&mut self, b: [f64; 3], a: [f64; 2]) {
@@ -123,7 +123,7 @@ fn band_form(b: &CurveBand) -> Form {
     form(b.kind, b.slope, b.gain as f64, b.q as f64)
 }
 /// Where a frequency lies in the analog shape once the shape runs at this rate.
-fn warp(hz: f64, rate: f64) -> f64 {
+pub(super) fn warp(hz: f64, rate: f64) -> f64 {
     (PI64 * (hz / rate).min(0.495)).tan()
 }
 
@@ -171,7 +171,7 @@ pub fn unit_gain(u: &Unit, hz: f32, rate: f32) -> f32 {
 
 /// A section as it runs.
 #[derive(Clone, Copy, Default)]
-struct Cell {
+pub(super) struct Cell {
     g: f64,
     k: f64,
     hi: f64,
@@ -180,13 +180,13 @@ struct Cell {
     a1: f64,
 }
 impl Cell {
-    fn new(s: &Section, w: f64) -> Cell {
+    pub(super) fn new(s: &Section, w: f64) -> Cell {
         let r = s.a[1].sqrt();
         let (g, k) = (w * r, s.a[0] / r);
         Cell { g, k, hi: s.b[0], band: s.b[1] / r, lo: s.b[2] / s.a[1], a1: 1.0 / (1.0 + g * (g + k)) }
     }
     /// Both sides at once.
-    fn run(&self, z: &mut [[f64; 2]; 2], x: [f64; 2]) -> [f64; 2] {
+    pub(super) fn run(&self, z: &mut [[f64; 2]; 2], x: [f64; 2]) -> [f64; 2] {
         let mut y = [0.0; 2];
         for c in 0..2 {
             let v3 = x[c] - z[1][c];
@@ -199,7 +199,7 @@ impl Cell {
         y
     }
 }
-fn cells(f: &Form, w: f64) -> [Cell; CHAIN] {
+pub(super) fn cells(f: &Form, w: f64) -> [Cell; CHAIN] {
     let mut out = [Cell::default(); CHAIN];
     for (c, s) in out.iter_mut().zip(&f.list[..f.n]) {
         *c = Cell::new(s, w);
@@ -220,7 +220,7 @@ fn tint(c: Character, d: f64) -> f64 {
 }
 
 /// Moves towards a value so that turning a knob does not crackle. About two milliseconds.
-fn ease(now: &mut f64, to: f64, by: f64) -> bool {
+pub(super) fn ease(now: &mut f64, to: f64, by: f64) -> bool {
     if *now == to {
         return false;
     }
@@ -288,12 +288,12 @@ impl Strip {
 }
 
 /// The next step of a volume, which takes about a millisecond to arrive.
-fn toward(now: f64, to: f64, secs: f64) -> f64 {
+pub(super) fn toward(now: f64, to: f64, secs: f64) -> f64 {
     let v = now + (to - now) * (1.0 - (-secs / 0.001).exp());
     if (v - to).abs() < 1e-6 { to } else { v }
 }
 
-fn level(v: f32) -> f64 {
+pub(super) fn level(v: f32) -> f64 {
     if v <= SILENT { 0.0 } else { db(v) as f64 }
 }
 /// How loud each of the three parts of the split is to be.
@@ -576,7 +576,7 @@ fn formants(u: &Unit) -> [(f32, f32, f32); 3] {
     })
 }
 /// The resonance knob as a Q.
-fn unit_q(resonance: f32) -> f64 {
+pub(super) fn unit_q(resonance: f32) -> f64 {
     std::f64::consts::FRAC_1_SQRT_2 * 25f64.powf(resonance as f64)
 }
 fn unit_form(u: &Unit) -> Form {
@@ -811,14 +811,14 @@ impl Part {
 }
 
 /// Twice the rate and back, by a filter that keeps everything up to 20 kHz.
-struct Twice {
+pub(super) struct Twice {
     even: [f64; 32],
     up: [[f64; 2]; 64],
     down: [[[f64; 2]; 64]; 2],
     i: usize,
 }
 impl Twice {
-    fn new() -> Twice {
+    pub(super) fn new() -> Twice {
         // 63 points, every other of which is zero but for the middle.
         let bessel = |x: f64| (1..30).fold((1.0, 1.0), |(sum, t), k| {
             let t: f64 = t * (x / 2.0 / k as f64).powi(2);
@@ -833,7 +833,7 @@ impl Twice {
         even.iter_mut().for_each(|v| *v *= 0.5 / sum);
         Twice { even, up: [[0.0; 2]; 64], down: [[[0.0; 2]; 64]; 2], i: 0 }
     }
-    fn clear(&mut self) {
+    pub(super) fn clear(&mut self) {
         (self.up, self.down) = ([[0.0; 2]; 64], [[[0.0; 2]; 64]; 2]);
     }
     /// The last 32 values of a memory that keeps everything twice, oldest first.
@@ -852,7 +852,7 @@ impl Twice {
     fn put(b: &mut [[f64; 2]; 64], i: usize, v: [f64; 2]) {
         (b[i], b[(i + 32) % 64]) = (v, v);
     }
-    fn run(&mut self, x: &mut [[f64; 2]], f: impl FnOnce(&mut [[f64; 2]])) {
+    pub(super) fn run(&mut self, x: &mut [[f64; 2]], f: impl FnOnce(&mut [[f64; 2]])) {
         let mut hi = [[0.0; 2]; SLICE * 2];
         let start = self.i;
         for (n, v) in x.iter().enumerate() {
@@ -1266,6 +1266,7 @@ fn filters(parts: &mut [Part], x: &mut [[f64; 2]], s: &EqSound, rate: f32, by: f
 
 #[cfg(test)]
 mod tests {
+    use crate::effects::Large;
     use super::*;
     use crate::sounds::Settings;
 

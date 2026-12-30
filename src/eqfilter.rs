@@ -2,8 +2,9 @@
 //! hand, eight filters to connect, and movement for all of it.
 
 use crate::bass::Character;
+use crate::effects::Large;
 use crate::moves::{Moves, numbered, put_changed, put_field};
-use crate::sounds::{Range, Settings, changed, choices, round, settings, short, tame};
+use crate::sounds::{Effect, FxKind, Range, Settings, changed, choices, round, settings, short, tame};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
@@ -201,37 +202,38 @@ impl Bank {
         self.volume.iter_mut().for_each(|v| tame(v, -24.0, 24.0));
         self.pan.iter_mut().for_each(|v| tame(v, -1.0, 1.0));
     }
-    /// Reads a list of 31 numbers, or some frequencies with a number each and straight lines between them.
-    fn read(v: &Value, lo: f32, hi: f32) -> Result<[f32; POINTS], String> {
-        let bad = || format!("A drawn curve is a list of {POINTS} numbers from {lo} to {hi}, or frequencies with a number each, such as {{\"100\": 2, \"1000\": -3}}");
-        let fine = |v: &Value| v.as_f64().map(|v| v as f32).filter(|v| (lo..=hi).contains(v)).ok_or_else(bad);
-        if let Some(l) = v.as_array() {
-            let l = l.iter().map(fine).collect::<Result<Vec<_>, _>>()?;
-            return l.try_into().map_err(|_| bad());
-        }
-        let mut at = vec![];
-        for (k, v) in v.as_object().ok_or_else(bad)? {
-            let hz = k.trim().parse::<f32>().ok().filter(|h| (10.0..=24000.0).contains(h)).ok_or_else(bad)?;
-            at.push((point_at(hz), fine(v)?));
-        }
-        at.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let (first, last) = (*at.first().ok_or_else(bad)?, *at.last().ok_or_else(bad)?);
-        Ok(std::array::from_fn(|i| {
-            let x = i as f32;
-            let n = at.partition_point(|p| p.0 <= x);
-            match (n.checked_sub(1).map(|n| at[n]), at.get(n)) {
-                (None, _) => first.1,
-                (_, None) => last.1,
-                (Some(a), Some(b)) => a.1 + (b.1 - a.1) * (x - a.0) / (b.0 - a.0),
-            }
-        }))
-    }
     /// Changes every point that is not locked.
     pub fn redraw(&mut self, f: impl Fn(usize) -> f32) {
         for i in (0..POINTS).filter(|i| !self.lock[*i]).collect::<Vec<_>>() {
             self.volume[i] = f(i).clamp(-24.0, 24.0);
         }
     }
+}
+
+/// Reads a list of 31 numbers, or some frequencies with a number each and straight lines between them.
+pub fn read_curve(v: &Value, lo: f32, hi: f32) -> Result<[f32; POINTS], String> {
+    let bad = || format!("A drawn curve is a list of {POINTS} numbers from {lo} to {hi}, or frequencies with a number each, such as {{\"100\": 2, \"1000\": -3}}");
+    let fine = |v: &Value| v.as_f64().map(|v| v as f32).filter(|v| (lo..=hi).contains(v)).ok_or_else(bad);
+    if let Some(l) = v.as_array() {
+        let l = l.iter().map(fine).collect::<Result<Vec<_>, _>>()?;
+        return l.try_into().map_err(|_| bad());
+    }
+    let mut at = vec![];
+    for (k, v) in v.as_object().ok_or_else(bad)? {
+        let hz = k.trim().parse::<f32>().ok().filter(|h| (10.0..=24000.0).contains(h)).ok_or_else(bad)?;
+        at.push((point_at(hz), fine(v)?));
+    }
+    at.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let (first, last) = (*at.first().ok_or_else(bad)?, *at.last().ok_or_else(bad)?);
+    Ok(std::array::from_fn(|i| {
+        let x = i as f32;
+        let n = at.partition_point(|p| p.0 <= x);
+        match (n.checked_sub(1).map(|n| at[n]), at.get(n)) {
+            (None, _) => first.1,
+            (_, None) => last.1,
+            (Some(a), Some(b)) => a.1 + (b.1 - a.1) * (x - a.0) / (b.0 - a.0),
+        }
+    }))
 }
 
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
@@ -258,19 +260,31 @@ impl EqFilter {
         }
         &mut self.banks[i]
     }
-    pub fn set_character(&mut self, c: Character) {
-        self.sound.whole.curve_character = c;
-        self.sound.filter.iter_mut().for_each(|u| u.character = c);
-    }
-    /// The one character of everything that is in use, if they agree.
-    pub fn character(&self) -> Option<Character> {
-        let c = self.sound.whole.curve_character;
-        self.sound.filter.iter().all(|u| u.character == c).then_some(c)
-    }
     /// How many frames late the sound comes out.
     pub fn lateness(&self) -> usize {
         let w = &self.sound.whole;
         w.linear as usize * crate::dsp::eqfilter::LINEAR + w.fine as usize * crate::dsp::eqfilter::FINE
+    }
+}
+
+impl Large for EqFilter {
+    const KIND: FxKind = FxKind::EqFilter;
+    fn of(e: &Effect) -> Option<&Self> {
+        if let Effect::EqFilter(x) = e { Some(x) } else { None }
+    }
+    fn whole(&self) -> Effect {
+        Effect::EqFilter(Box::new(self.clone()))
+    }
+    fn motion(&mut self) -> &mut Moves {
+        &mut self.motion
+    }
+    fn set_character(&mut self, c: Character) {
+        self.sound.whole.curve_character = c;
+        self.sound.filter.iter_mut().for_each(|u| u.character = c);
+    }
+    fn character(&self) -> Option<Character> {
+        let c = self.sound.whole.curve_character;
+        self.sound.filter.iter().all(|u| u.character == c).then_some(c)
     }
     fn put(&mut self, name: &str, v: &Value) -> Option<Result<(), String>> {
         let read = |k: &str| k.strip_prefix("bank").and_then(|n| n.parse::<usize>().ok()).filter(|n| (1..=BANKS).contains(n));
@@ -278,8 +292,8 @@ impl EqFilter {
         if head == "base" || read(head).is_some() {
             let to = if let Some(n) = read(head) { self.bank_mut(n - 1) } else { &mut self.base };
             return Some(match rest {
-                None => Bank::read(v, -24.0, 24.0).map(|x| to.volume = x),
-                Some("pan") => Bank::read(v, -1.0, 1.0).map(|x| to.pan = x),
+                None => read_curve(v, -24.0, 24.0).map(|x| to.volume = x),
+                Some("pan") => read_curve(v, -1.0, 1.0).map(|x| to.pan = x),
                 Some("lock") => {
                     let l: Option<Vec<bool>> = serde_json::from_value(v.clone()).ok();
                     let l = l.and_then(|l| l.try_into().ok());
@@ -305,9 +319,7 @@ impl EqFilter {
 
 impl Settings for EqFilter {
     fn knob(&mut self, name: &str) -> Option<(&mut f32, Range)> {
-        let head = name.split('.').next().unwrap_or("");
-        let moves = ["lfo", "lane", "follow", "macro", "pad"].iter().any(|m| head.starts_with(m));
-        if moves { self.motion.knob(name) } else { self.sound.knob(name) }
+        if Moves::owns(name) { self.motion.knob(name) } else { self.sound.knob(name) }
     }
     fn tame(&mut self) {
         let s = &mut self.sound;
@@ -359,44 +371,7 @@ impl Settings for EqFilter {
         short(Value::Object(m))
     }
     fn turn(&mut self, patch: &Map<String, Value>) -> Option<Result<(), String>> {
-        // A ready-made sound comes first and the character before a single filter's, so that the rest can
-        // change them.
-        let rank = |k: &str| match k {
-            "preset" => 0,
-            "character" => 1,
-            _ => 2,
-        };
-        let mut keys: Vec<_> = patch.keys().collect();
-        keys.sort_by_key(|k| rank(k));
-        for k in keys {
-            let v = &patch[k];
-            let done = if k == "preset" {
-                let name = v.as_str().unwrap_or("");
-                let found = crate::effects::find(crate::sounds::FxKind::EqFilter, name);
-                match found.map(|r| &r.effect) {
-                    Some(crate::sounds::Effect::EqFilter(x)) => {
-                        *self = (**x).clone();
-                        Ok(())
-                    }
-                    _ => Err(format!("There is no ready-made '{name}'. get_sounds lists them with settings 'EqFilter'.")),
-                }
-            } else if let Some((x, r)) = self.knob(k) {
-                match v.as_f64() {
-                    Some(n) if (r.lo as f64 - 1e-6..=r.hi as f64 + 1e-6).contains(&n) => {
-                        *x = n as f32;
-                        Ok(())
-                    }
-                    Some(_) => Err(format!("'{k}' must be from {} to {}", round(r.lo), round(r.hi))),
-                    None => Err(format!("'{k}' must be a number")),
-                }
-            } else {
-                self.put(k, v).unwrap_or_else(|| Err(format!("There is no setting '{k}'. get_sounds lists them with settings 'EqFilter'.")))
-            };
-            if done.is_err() {
-                return Some(done);
-            }
-        }
-        Some(Ok(()))
+        Some(crate::effects::turn(self, patch))
     }
     fn describe() -> Value {
         let mut m = Whole::describe().as_object().cloned().unwrap_or_default();
@@ -412,9 +387,7 @@ impl Settings for EqFilter {
         more("bank1.lock", format!("{POINTS} times true or false: points that stay when the curve is changed as a whole"));
         more("base", "A drawn curve that is always added to the bank in use, also with base.pan and base.lock".into());
         m.append(&mut Moves::describe());
-        let ready: Map<_, _> = crate::effects::of(crate::sounds::FxKind::EqFilter).map(|r| (r.name.clone(), json!(format!("{}: {}", r.group, r.about)))).collect();
-        m.insert("preset".into(), json!({"about": "Starts from a ready-made sound. What else is given in the same call changes it", "names": ready}));
-        m.insert("ready_patterns".into(), crate::effects::patterns().iter().map(|p| (p.name.clone(), json!(p.about))).collect::<Map<_, _>>().into());
+        crate::effects::describe_ready(&mut m, FxKind::EqFilter);
         Value::Object(m)
     }
 }
