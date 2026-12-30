@@ -14,6 +14,8 @@ const CHUNK: usize = crate::plugins::BLOCK;
 const VOICES: usize = 512;
 /// The most frames a sound can be held back, about a third of a second.
 const LONGEST: usize = 16384;
+/// How many connections between inserts can be held back at once.
+const LINES: usize = 64;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Event {
@@ -22,6 +24,8 @@ pub struct Event {
     pub channel: usize,
     pub key: u8,
     pub vel: f32,
+    /// Bends the notes already sounding instead of starting one.
+    pub slide: bool,
 }
 
 /// A project flattened into sorted events for the audio thread.
@@ -36,7 +40,7 @@ pub struct Song {
     autos: Vec<Auto>,
     /// The sound of each audio clip.
     audio: Vec<Option<Arc<Sample>>>,
-    waits: Waits,
+    graph: Graph,
     /// For playing a pattern, and for playing the song.
     tempo: [Tempo; 2],
 }
@@ -51,25 +55,104 @@ struct Auto {
     last: f32,
 }
 
-/// Some plugins need a moment before their sound comes out. Everything else is held back by as much,
-/// in frames, so that all tracks stay in time.
-struct Waits {
-    channels: Vec<usize>,
-    clips: usize,
-    inserts: Vec<usize>,
-    total: usize,
+/// Where an insert's sound goes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Edge {
+    to: usize,
+    /// Which send this is, or none for the insert's main output.
+    send: Option<usize>,
+    /// Frames to hold the sound back, and the line that does it.
+    wait: usize,
+    line: usize,
 }
-impl Waits {
-    /// Takes how late each channel's instrument and each insert's effects are. Insert 0 is the master,
-    /// which everything passes through.
-    fn new(channels: &[usize], inserts: &[usize]) -> Waits {
-        let a = channels.iter().copied().max().unwrap_or(0).min(LONGEST);
-        let b = inserts.iter().skip(1).copied().max().unwrap_or(0).min(LONGEST);
-        Waits {
-            channels: channels.iter().map(|l| a.saturating_sub(*l)).collect(),
-            clips: a,
-            inserts: inserts.iter().enumerate().map(|(i, l)| if i == 0 { 0 } else { b.saturating_sub(*l) }).collect(),
-            total: a + b + inserts.first().copied().unwrap_or(0),
+
+/// How sound flows through the mixer. Some plugins need a moment before their sound comes out, so
+/// everything else is held back by as much, in frames, and all tracks stay in time.
+struct Graph {
+    /// Every insert after the ones that feed it or duck it. The master comes last.
+    order: Vec<usize>,
+    edges: Vec<Vec<Edge>>,
+    /// Inserts that are heard, given which are soloed.
+    heard: Vec<bool>,
+    channels: Vec<usize>,
+    clips: Vec<usize>,
+    total: usize,
+    /// The share of that which the master's own effects cause.
+    master: usize,
+}
+impl Graph {
+    /// Takes how late each channel's instrument and each insert's effects are.
+    fn new(p: &Project, channels: &[usize], inserts: &[usize]) -> Graph {
+        let mut edges: Vec<Vec<Edge>> = vec![vec![]; INSERTS];
+        for (i, ins) in p.inserts.iter().enumerate().skip(1) {
+            edges[i].push(Edge { to: ins.output, send: None, wait: 0, line: 0 });
+            let sends = ins.sends.iter().enumerate();
+            edges[i].extend(sends.map(|(n, s)| Edge { to: s.to, send: Some(n), wait: 0, line: 0 }));
+        }
+        fn visit(i: usize, before: &[Vec<usize>], seen: &mut [bool], order: &mut Vec<usize>) {
+            if !std::mem::replace(&mut seen[i], true) {
+                before[i].iter().for_each(|b| visit(*b, before, seen, order));
+                order.push(i);
+            }
+        }
+        let mut before: Vec<Vec<usize>> = vec![vec![]; INSERTS];
+        for (i, v) in edges.iter().enumerate() {
+            v.iter().for_each(|e| before[e.to].push(i));
+        }
+        let feeds = before.clone();
+        fn above(feeds: &[Vec<usize>], i: usize, of: usize) -> bool {
+            i == of || feeds[i].iter().any(|f| above(feeds, *f, of))
+        }
+        // An insert that ducks another is best worked out first. If it cannot be, because it also
+        // receives that sound, its previous few frames do instead.
+        for (i, ins) in p.inserts.iter().enumerate() {
+            if ins.fx.duck_on && !above(&before, ins.fx.duck_from, i) {
+                before[i].push(ins.fx.duck_from);
+            }
+        }
+        let mut order = vec![];
+        let mut seen = vec![false; INSERTS];
+        for i in (1..INSERTS).chain([0]) {
+            visit(i, &before, &mut seen, &mut order);
+        }
+        if let Some(m) = order.iter().position(|i| *i == 0) {
+            order.remove(m);
+        }
+        order.push(0);
+
+        // When the sound reaches each insert: as late as the latest thing that feeds it.
+        let start = channels.iter().copied().max().unwrap_or(0).min(LONGEST);
+        let fx = |i: usize| inserts.get(i).copied().unwrap_or(0);
+        let mut at = vec![start; INSERTS];
+        let mut line = 0;
+        for &i in &order {
+            at[i] = feeds[i].iter().map(|f| at[*f] + fx(*f)).max().unwrap_or(0).max(start);
+        }
+        for &i in &order {
+            for e in &mut edges[i] {
+                e.wait = (at[e.to] - at[i] - fx(i)).min(LONGEST);
+                e.line = line;
+                line += (e.wait > 0) as usize;
+                if line > LINES {
+                    (e.wait, line) = (0, LINES);
+                }
+            }
+        }
+        let solo: Vec<_> = (1..INSERTS).filter(|i| p.inserts.get(*i).is_some_and(|x| x.solo)).collect();
+        let heard = (0..INSERTS)
+            .map(|i| i == 0 || solo.is_empty() || solo.iter().any(|s| above(&feeds, i, *s) || above(&feeds, *s, i)))
+            .collect();
+        Graph {
+            order,
+            heard,
+            channels: (p.channels.iter().enumerate())
+                .map(|(c, x)| at[x.insert.min(INSERTS - 1)] - channels.get(c).copied().unwrap_or(0).min(start))
+                .map(|w| w.min(LONGEST))
+                .collect(),
+            clips: at.iter().map(|w| (*w).min(LONGEST)).collect(),
+            total: at[0] + fx(0),
+            master: fx(0),
+            edges,
         }
     }
 }
@@ -111,13 +194,15 @@ fn push_pattern(out: &mut Vec<Event>, p: &Project, pattern: usize, at: u32, span
                     continue;
                 }
                 let odd = (n.start / STEP) % 2 == 1;
-                let shift = if odd { p.swing as f64 * STEP as f64 * 0.5 } else { 0.0 };
+                let shift =
+                    if odd { p.swing as f64 * p.channels[channel].swing as f64 * STEP as f64 * 0.5 } else { 0.0 };
                 out.push(Event {
                     tick: (at + local) as f64 + shift,
                     len: n.len.min(span - local) as f64,
                     channel,
                     key: n.key,
                     vel: n.vel,
+                    slide: n.slide,
                 });
             }
         }
@@ -156,7 +241,7 @@ impl Song {
             autos,
             audio: vec![None; project.audio.len()],
             tempo: [Tempo::flat(project.bpm), Tempo::new(project)],
-            waits: Waits::new(&vec![0; project.channels.len()], &[0; INSERTS]),
+            graph: Graph::new(project, &[], &[]),
             nodes: vec![None; project.channels.len()],
             fx_nodes: vec![vec![]; project.inserts.len()],
             pattern: (pe, plen as f64),
@@ -190,12 +275,12 @@ impl Song {
         let late = |n: &Arc<Node>| n.late.load(Relaxed) as usize;
         let channels: Vec<_> = self.nodes.iter().map(|n| n.as_ref().map_or(0, late)).collect();
         let inserts: Vec<_> = self.fx_nodes.iter().map(|v| v.iter().map(late).sum()).collect();
-        self.waits = Waits::new(&channels, &inserts);
+        self.graph = Graph::new(&self.project, &channels, &inserts);
         self
     }
     /// How many frames after its place in the song a note is heard.
     pub fn late(&self) -> usize {
-        self.waits.total
+        self.graph.total
     }
     fn all_nodes(&self) -> impl Iterator<Item = &Arc<Node>> {
         self.nodes.iter().flatten().chain(self.fx_nodes.iter().flatten())
@@ -237,7 +322,6 @@ pub struct Recorded {
 }
 
 /// Values the audio thread publishes for the UI, plus the MIDI routing target.
-#[derive(Default)]
 pub struct Shared {
     pos: AtomicU64,
     pub playing: AtomicBool,
@@ -247,6 +331,19 @@ pub struct Shared {
     pub midi_channel: AtomicUsize,
     /// When the first sound after the last Play reaches the speakers, on the clock of `record::clock`.
     pub started: AtomicU64,
+}
+impl Default for Shared {
+    fn default() -> Self {
+        Shared {
+            pos: Default::default(),
+            playing: Default::default(),
+            peaks: std::array::from_fn(|_| Default::default()),
+            load: Default::default(),
+            voices: Default::default(),
+            midi_channel: Default::default(),
+            started: Default::default(),
+        }
+    }
 }
 impl Shared {
     pub fn pos(&self) -> f64 {
@@ -269,6 +366,13 @@ pub struct Remote {
     pub recorded: Consumer<Recorded>,
 }
 
+/// Sound by channel, and by insert after its fader.
+#[derive(Default)]
+pub struct Taps {
+    pub channels: Vec<Vec<[f32; 2]>>,
+    pub inserts: Vec<Vec<[f32; 2]>>,
+}
+
 pub struct Engine {
     rate: f32,
     song: Box<Song>,
@@ -278,6 +382,8 @@ pub struct Engine {
     recorded: Producer<Recorded>,
     shared: Arc<Shared>,
     voices: Vec<Voice>,
+    /// Ticks per frame, as of the last chunk.
+    tick_frames: f64,
     born: u64,
     playing: bool,
     looping: bool,
@@ -289,6 +395,9 @@ pub struct Engine {
     pub just_started: bool,
     click: (f32, f32), // seconds since the click, pitch
     pos: f64,
+    /// Where the present chunk began.
+    at: f64,
+    tapped: usize,
     /// The last loop wrap overshot zero by a fraction of a sample; scan from zero next time.
     wrapped: bool,
     start: f64,
@@ -296,10 +405,15 @@ pub struct Engine {
     in_gain: [[f32; 2]; INSERTS],
     fx: Vec<FxState>,
     buses: Vec<[[f32; 2]; CHUNK]>,
+    /// The last sound of each insert before its fader, for others to duck to.
+    keys: Vec<[[f32; 2]; CHUNK]>,
+    send_gain: Vec<[f32; INSERTS]>,
+    /// Keeps the sound of every channel and insert, when rendering to look at them one by one.
+    pub taps: Option<Taps>,
     limiter: Limiter,
     ch_lines: Vec<Line>,
     clip_lines: Vec<Line>,
-    in_lines: Vec<Line>,
+    lines: Vec<Line>,
     click_line: Line,
     /// Rendering to a file: wait for plugins rather than skip them.
     offline: bool,
@@ -356,11 +470,13 @@ impl Engine {
         let mut ch_gain = vec![[0.0; 2]; MAX_CHANNELS];
         let mut in_gain = [[0.0; 2]; INSERTS];
         let p = &song.project;
-        if !p.channels.iter().any(|c| c.solo) && !p.inserts.iter().any(|i| i.solo) {
+        if !p.channels.iter().any(|c| c.solo) {
             for (g, c) in ch_gain.iter_mut().zip(&p.channels).filter(|(_, c)| !c.mute) {
                 *g = pan_gain(c.volume, c.pan);
             }
-            for (g, i) in in_gain.iter_mut().zip(&p.inserts).filter(|(_, i)| !i.mute) {
+            for ((g, i), _) in
+                in_gain.iter_mut().zip(&p.inserts).zip(&song.graph.heard).filter(|((_, i), h)| !i.mute && **h)
+            {
                 *g = pan_gain(i.volume, i.pan);
             }
         }
@@ -372,7 +488,8 @@ impl Engine {
             trash: trash_tx,
             recorded: rec_tx,
             shared,
-            voices: vec![Voice::idle(); VOICES],
+            voices: (0..VOICES).map(|_| Voice::ready()).collect(),
+            tick_frames: 0.004,
             born: 0,
             playing: false,
             looping: true,
@@ -383,16 +500,21 @@ impl Engine {
             just_started: false,
             click: (1.0, 0.0),
             pos: 0.0,
+            at: 0.0,
+            tapped: 0,
             wrapped: false,
             start: 0.0,
             ch_gain,
             in_gain,
             fx: (0..INSERTS).map(|_| FxState::new(rate)).collect(),
             buses: vec![[[0.0; 2]; CHUNK]; INSERTS],
+            keys: vec![[[0.0; 2]; CHUNK]; INSERTS],
+            send_gain: vec![[0.0; INSERTS]; INSERTS],
+            taps: None,
             limiter: Limiter::new(),
             ch_lines: (0..MAX_CHANNELS).map(|_| Line::new()).collect(),
             clip_lines: (0..INSERTS).map(|_| Line::new()).collect(),
-            in_lines: (0..INSERTS).map(|_| Line::new()).collect(),
+            lines: (0..LINES).map(|_| Line::new()).collect(),
             click_line: Line::new(),
             offline: false,
             reset_plugins: false,
@@ -412,6 +534,31 @@ impl Engine {
         if ev.channel >= self.song.project.channels.len() {
             return;
         }
+        let c = &self.song.project.channels[ev.channel];
+        let frame = self.tick_frames;
+        if ev.slide {
+            for v in self.voices.iter_mut().filter(|v| v.channel == ev.channel && v.held()) {
+                v.slide_to(ev.key as f32, (ev.len / frame) as f32);
+            }
+            return;
+        }
+        let mut from = None;
+        if c.mono || c.cut > 0 {
+            let chs = &self.song.project.channels;
+            for v in self.voices.iter_mut().filter(|v| v.active) {
+                let same = v.channel == ev.channel;
+                // Notes that begin together are a chord, or two hats that belong together.
+                if (same && c.mono || !same && c.cut > 0 && chs.get(v.channel).is_some_and(|o| o.cut == c.cut))
+                    && !v.begins_at(delay)
+                {
+                    if same && v.held() {
+                        from = Some(v.pitch());
+                    }
+                    v.cut_at(delay);
+                }
+            }
+        }
+        let glide = c.glide * self.rate;
         self.born += 1;
         let slot = self
             .voices
@@ -424,6 +571,9 @@ impl Engine {
             });
         let Some(slot) = slot else { return };
         self.voices[slot].start(ev.channel, ev.key, ev.vel, ev.len, delay, self.born);
+        if let Some(p) = from.filter(|_| glide > 0.0) {
+            self.voices[slot].from(p, glide);
+        }
     }
 
     fn release_all(&mut self) {
@@ -491,7 +641,7 @@ impl Engine {
             Cmd::Metronome(on) => self.metronome = on,
             Cmd::Endless(on) => self.endless = on,
             Cmd::NoteOn { channel, key, vel } => {
-                self.note_on(Event { tick: 0.0, len: f64::INFINITY, channel, key, vel }, 0);
+                self.note_on(Event { tick: 0.0, len: f64::INFINITY, channel, key, vel, slide: false }, 0);
                 self.record(true, channel, key, vel);
             }
             Cmd::NoteOff { channel, key } => {
@@ -610,7 +760,7 @@ impl Engine {
                 }
                 _ => {
                     if let Some(s) = auto::setting(&mut song.project, &a.target) {
-                        *s.value = h.map_or(a.knob, |h| s.real(h));
+                        *s.value = h.map_or(a.knob, |h| s.range.real(h));
                     }
                 }
             }
@@ -625,6 +775,7 @@ impl Engine {
         let tempo = &self.song.tempo[self.song_mode as usize];
         let secs = tempo.secs(self.pos);
         let tps = (tempo.tick(secs + n as f64 / rate as f64) - self.pos) / n as f64;
+        self.tick_frames = tps;
         let now = Moment { playing: self.playing, bpm: bpm as f64, ticks: self.pos, secs, rate: rate as f64 };
         let reset = std::mem::take(&mut self.reset_plugins);
         let wait = self.offline;
@@ -634,6 +785,7 @@ impl Engine {
         if let Some(at) = self.cut.take() {
             play_audio(&self.song, &mut self.buses, at, 0, n, rate, [1.0, 0.0]);
         }
+        self.at = self.pos;
         if self.playing {
             self.schedule(n);
         }
@@ -641,8 +793,8 @@ impl Engine {
         let song = &*self.song;
         let p = &song.project;
         // So far the mixer inputs hold only audio clips.
-        for (b, l) in self.buses.iter_mut().zip(&mut self.clip_lines) {
-            l.run(&mut b[..n], song.waits.clips);
+        for ((b, l), w) in self.buses.iter_mut().zip(&mut self.clip_lines).zip(&song.graph.clips) {
+            l.run(&mut b[..n], *w);
         }
         // Most channels have few voices, so count first and stop looking once all are found.
         let mut sounding = [0usize; MAX_CHANNELS];
@@ -661,44 +813,79 @@ impl Engine {
                 let mine = self.voices.iter_mut().filter(|v| v.active && v.channel == ci).take(sounding[ci]);
                 node.play(wait, &mut tmp[..n], now, tps, mine, reset);
             } else {
+                let sample = song.samples.get(ci).and_then(|s| s.as_ref());
+                let play = Play { ins: &c.instrument, sample, rate, ticks: tps, pitch: c.pitch };
                 for v in self.voices.iter_mut().filter(|v| v.active && v.channel == ci).take(sounding[ci]) {
                     any = true;
-                    v.render(&mut tmp[..n], &c.instrument, song.samples.get(ci).and_then(|s| s.as_ref()), rate, tps);
+                    v.render(&mut tmp[..n], &play);
                 }
             }
-            let wait = song.waits.channels.get(ci).copied().unwrap_or(0);
+            let wait = song.graph.channels.get(ci).copied().unwrap_or(0);
             self.ch_lines[ci].run(&mut tmp[..n], wait);
             if any || wait > 0 {
                 mix(&mut self.buses[c.insert.min(INSERTS - 1)][..n], &tmp[..n], from, to);
+                if let Some(t) = &mut self.taps {
+                    let v = &mut t.channels[ci];
+                    let at = v.len();
+                    v.resize(at + n, [0.0; 2]);
+                    mix(&mut v[at..], &tmp[..n], from, to);
+                }
+            } else if let Some(t) = &mut self.taps {
+                let v = &mut t.channels[ci];
+                v.resize(v.len() + n, [0.0; 2]);
             }
         }
 
-        let in_solo = p.inserts[1..].iter().any(|i| i.solo);
-        let (master, rest) = self.buses.split_at_mut(1);
-        let master = &mut master[0][..n];
-        for i in (1..INSERTS).chain([0]) {
+        let pos = self.playing.then_some(self.at);
+        for &i in &song.graph.order {
             let ins = &p.inserts[i];
-            let audible = !ins.mute && (i == 0 || !in_solo || ins.solo);
-            let to = if audible { pan_gain(ins.volume, ins.pan) } else { [0.0; 2] };
+            let to = if !ins.mute && song.graph.heard[i] { pan_gain(ins.volume, ins.pan) } else { [0.0; 2] };
             let from = std::mem::replace(&mut self.in_gain[i], to);
-            let mut post = [[0.0f32; 2]; CHUNK];
-            let bus = if i == 0 { &mut *master } else { &mut rest[i - 1][..n] };
-            self.fx[i].run(bus, &ins.fx, rate, bpm);
+            let mut bus = self.buses[i];
+            let bus = &mut bus[..n];
+            let scene = Scene { rate, bpm, pos, ticks: tps, key: &self.keys[ins.fx.duck_from][..n] };
+            self.fx[i].run(bus, &ins.fx, &scene);
             for node in song.fx_nodes.get(i).into_iter().flatten() {
                 node.effect(wait, bus, now, reset);
             }
-            self.in_lines[i].run(bus, song.waits.inserts.get(i).copied().unwrap_or(0));
+            self.keys[i][..n].copy_from_slice(bus);
+            let mut post = [[0.0f32; 2]; CHUNK];
             mix(&mut post[..n], bus, from, to);
             for side in 0..2 {
                 let pk = post[..n].iter().fold(0.0f32, |m, f| m.max(f[side].abs()));
                 self.shared.put_peak(i, side, pk);
             }
             if i == 0 {
-                master.copy_from_slice(&post[..n]);
-            } else {
-                mix(master, &post[..n], [1.0; 2], [1.0; 2]);
+                self.buses[0][..n].copy_from_slice(&post[..n]);
+                continue;
+            }
+            for e in &song.graph.edges[i] {
+                let (from, to) = match e.send {
+                    None => (1.0, 1.0),
+                    Some(s) => {
+                        let v = ins.sends[s].amount;
+                        (std::mem::replace(&mut self.send_gain[i][e.to], v * v), v * v)
+                    }
+                };
+                let mut out = [[0.0f32; 2]; CHUNK];
+                mix(&mut out[..n], &post[..n], [from; 2], [to; 2]);
+                if e.wait > 0 {
+                    self.lines[e.line].run(&mut out[..n], e.wait);
+                }
+                if e.to == 0
+                    && let Some(t) = &mut self.taps
+                {
+                    let v = &mut t.inserts[i];
+                    v.resize(self.tapped + n, [0.0; 2]);
+                    mix(&mut v[self.tapped..], &out[..n], [1.0; 2], [1.0; 2]);
+                }
+                mix(&mut self.buses[e.to][..n], &out[..n], [1.0; 2], [1.0; 2]);
             }
         }
+        if self.taps.is_some() {
+            self.tapped += n;
+        }
+        let master = &mut self.buses[0][..n];
         let mut click = [[0.0f32; 2]; CHUNK];
         if self.click.0 < 0.06 {
             for f in &mut click[..n] {
@@ -709,7 +896,7 @@ impl Engine {
                 f[1] += y;
             }
         }
-        self.click_line.run(&mut click[..n], song.waits.total.min(LONGEST));
+        self.click_line.run(&mut click[..n], song.graph.total.min(LONGEST));
         mix(master, &click[..n], [1.0; 2], [1.0; 2]);
         if let Some(s) = &self.preview {
             let step = (s.rate / rate) as f64;
@@ -807,25 +994,53 @@ pub fn bench(song: Song, rate: u32, block: usize) -> (Vec<f32>, usize) {
     (times, most)
 }
 
+/// A rendered song, or part of one.
+pub struct Rendered {
+    pub master: Vec<[f32; 2]>,
+    /// Every channel and insert by itself, if asked for.
+    pub taps: Taps,
+    /// The least gain the safety limiter let through, 1 if it had nothing to do.
+    pub squeeze: f32,
+}
+
 /// Renders a song faster than real time, using the same engine the speakers use.
 pub fn render(song: Song, song_mode: bool, rate: u32) -> Vec<[f32; 2]> {
-    let ticks = if song_mode { song.song.1 } else { song.pattern.1 };
-    let secs = song.tempo[song_mode as usize].secs(ticks);
+    render_part(song, song_mode, rate, None, false).master
+}
+
+/// Renders the ticks of `part`, or all of it with its echoes. `taps` also keeps each track apart.
+pub fn render_part(song: Song, song_mode: bool, rate: u32, part: Option<(f64, f64)>, taps: bool) -> Rendered {
+    let tempo = &song.tempo[song_mode as usize];
+    let end = if song_mode { song.song.1 } else { song.pattern.1 };
+    let (from, to) = part.unwrap_or((0.0, end));
+    // Begin a little early, so notes and echoes from before the part are there.
+    let begin = if song_mode { (from - 2.0 * BAR as f64).max(0.0) } else { 0.0 };
+    let frames = |a: f64, b: f64| ((tempo.secs(b) - tempo.secs(a)) * rate as f64).round() as usize;
+    let (lead, len) = (frames(begin, from), frames(from, to));
     let late = song.late();
+    let tracks_late = late - song.graph.master;
     let nodes: Vec<_> = song.all_nodes().cloned().collect();
     nodes.iter().for_each(|n| n.exporting.store(true, Relaxed));
     let (mut e, _remote, _midi) = Engine::new(rate as f32, song, Arc::default());
+    if taps {
+        e.taps = Some(Taps { channels: vec![vec![]; e.song.project.channels.len()], inserts: vec![vec![]; INSERTS] });
+    }
     e.offline = true;
     e.reset_plugins = true;
-    e.looping = false;
+    // A pattern that is heard in part keeps looping, as it does in the app.
+    e.looping = !song_mode && part.is_some();
     e.song_mode = song_mode;
     e.playing = true;
-    let body = (secs * rate as f64).round() as usize + late;
-    let mut out = vec![[0.0; 2]; body];
+    e.start = begin;
+    e.pos = begin;
+    let mut out = vec![[0.0; 2]; lead];
+    e.process(&mut out);
+    e.limiter.least = 1.0;
+    let mut out = vec![[0.0; 2]; len + late];
     e.process(&mut out);
     // Let echoes ring out: stop at half a second of near silence, or after ten seconds.
     let half = rate as usize / 2;
-    for _ in 0..20 {
+    for _ in 0..if part.is_some() { 0 } else { 20 } {
         let mut tail = vec![[0.0; 2]; half];
         e.process(&mut tail);
         let loud = tail.iter().flatten().any(|s| s.abs() > 0.0005);
@@ -836,7 +1051,13 @@ pub fn render(song: Song, song_mode: bool, rate: u32) -> Vec<[f32; 2]> {
     }
     nodes.iter().for_each(|n| n.exporting.store(false, Relaxed));
     out.drain(..late);
-    out
+    let mut taps = e.taps.take().unwrap_or_default();
+    for v in taps.channels.iter_mut().chain(&mut taps.inserts).filter(|v| !v.is_empty()) {
+        v.resize(e.tapped, [0.0; 2]);
+        v.drain(..(lead + tracks_late).min(v.len()));
+        v.truncate(out.len());
+    }
+    Rendered { master: out, taps, squeeze: e.limiter.least }
 }
 
 #[cfg(test)]
@@ -848,7 +1069,7 @@ mod tests {
     }
     fn one_kick(step: u32) -> Project {
         let mut p = Project::empty();
-        p.patterns[0].notes[0].push(Note { start: step * STEP, len: STEP, key: STEP_KEY, vel: 1.0 });
+        p.patterns[0].notes[0].push(Note::new(step * STEP, STEP, STEP_KEY, 1.0));
         p
     }
     fn onset(b: &[[f32; 2]]) -> Option<usize> {
@@ -867,7 +1088,7 @@ mod tests {
     fn automation_turns_a_knob_in_the_song_only() {
         let mut p = Project::empty();
         let i = p.add_channel("S", Instrument::Synth(Synth { sustain: 1.0, ..Synth::default() }));
-        p.patterns[0].notes[i].push(Note { start: 0, len: BAR, key: 60, vel: 1.0 });
+        p.patterns[0].notes[i].push(Note::new(0, BAR, 60, 1.0));
         p.clips.push(Clip { pattern: 0, lane: 0, start: 0, len: BAR });
         let c = p.add_curve(auto::Owner::Channel(i).target("volume"), 0.6);
         p.curves[c].points[0].value = 0.0;
@@ -1042,8 +1263,13 @@ mod tests {
     }
     #[test]
     fn tracks_line_up_when_plugins_are_late() {
-        let w = Waits::new(&[0, 300, 100], &[50, 0, 1000, 200]);
-        assert_eq!((w.channels, w.clips, w.inserts, w.total), (vec![300, 0, 200], 300, vec![0, 1000, 0, 800], 1350));
+        let mut p = Project::demo();
+        p.channels.truncate(3);
+        p.inserts[2].output = 3;
+        let g = Graph::new(&p, &[0, 300, 100], &[50, 0, 1000, 200]);
+        let waits = |i: usize| g.edges[i].iter().map(|e| e.wait).collect::<Vec<_>>();
+        assert_eq!((g.channels.clone(), g.total, g.clips[3]), (vec![300, 0, 1200], 1550, 1300));
+        assert_eq!((waits(1), waits(2), waits(3)), (vec![1200], vec![0], vec![0]));
         // A real kick, held back at each stage by a different line. The export starts where it should.
         let p = one_kick(0);
         let plain = onset(&render(song(&p), false, 48000)).unwrap();
@@ -1053,7 +1279,7 @@ mod tests {
             fx[INSERTS - 1] = late.1;
             let mut ch = vec![0; p.channels.len() + 1];
             ch[p.channels.len()] = late.0;
-            s.waits = Waits::new(&ch, &fx);
+            s.graph = Graph::new(&p, &ch, &fx);
             assert_eq!(s.late(), want);
             assert_eq!(onset(&render(s, false, 48000)), Some(plain));
         }
@@ -1065,7 +1291,7 @@ mod tests {
         p.channels.truncate(1);
         for i in 1..30 {
             p.add_channel(&format!("Synth {i}"), Instrument::Synth(Synth::default()));
-            p.patterns[0].notes[i] = (0..8).map(|k| Note { start: 0, len: BAR, key: 40 + k, vel: 0.5 }).collect();
+            p.patterns[0].notes[i] = (0..8).map(|k| Note::new(0, BAR, 40 + k, 0.5)).collect();
         }
         p.clips.push(Clip { pattern: 0, lane: 0, start: 0, len: BAR });
         p.sanitize();
@@ -1089,11 +1315,8 @@ mod tests {
     #[test]
     fn sampler_pitch_and_missing_file() {
         let mut p = Project::empty();
-        let c = p.add_channel(
-            "S",
-            Instrument::Sampler(Sampler { path: "x".into(), root: 60, one_shot: true, attack: 0.0, release: 0.05 }),
-        );
-        p.patterns[0].notes[c].push(Note { start: 0, len: STEP, key: 72, vel: 1.0 });
+        let c = p.add_channel("S", Instrument::Sampler(Sampler { path: "x".into(), ..Sampler::default() }));
+        p.patterns[0].notes[c].push(Note::new(0, STEP, 72, 1.0));
         let smp = Arc::new(Sample { rate: 48000.0, frames: vec![[0.5; 2]; 24000] });
         let mut v = vec![None; c + 1];
         v[c] = Some(smp);

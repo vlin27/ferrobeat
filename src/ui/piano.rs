@@ -110,7 +110,7 @@ impl App {
                 } else {
                     let i = hit(&notes, p).unwrap_or_else(|| {
                         let start = ((tick_at(p.x) / snap as f32).floor() * snap as f32).max(0.0) as u32;
-                        notes.push(Note { start, len: self.piano.last_len, key: key_at(p.y) as u8, vel: 0.8 });
+                        notes.push(Note::new(start, self.piano.last_len, key_at(p.y) as u8, 0.8));
                         sel.clear();
                         notes.len() - 1
                     });

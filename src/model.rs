@@ -1,109 +1,19 @@
 //! The song document. Plain data: no audio state, no UI state.
 
 use crate::auto::Target;
+pub use crate::sounds::*;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::sync::Arc;
 
 pub const PPQ: u32 = 96;
 pub const STEP: u32 = PPQ / 4;
 pub const BAR: u32 = PPQ * 4;
-pub const INSERTS: usize = 9; // 0 is the master
-pub const LANES: usize = 12;
+pub const INSERTS: usize = 33; // 0 is the master
+pub const LANES: usize = 24;
 pub const STEP_KEY: u8 = 60;
 pub const MAX_CHANNELS: usize = 128;
-pub const FORMAT_VERSION: u32 = 5;
+pub const FORMAT_VERSION: u32 = 6;
 pub const MAX_TICK: u32 = BAR * 2000;
-
-#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
-pub enum Wave {
-    Sine,
-    Triangle,
-    Saw,
-    Square,
-}
-impl Wave {
-    pub const ALL: [Wave; 4] = [Wave::Sine, Wave::Triangle, Wave::Saw, Wave::Square];
-}
-
-#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
-#[serde(default)]
-pub struct Synth {
-    pub wave_a: Wave,
-    pub wave_b: Wave,
-    pub mix: f32,
-    pub semi_b: f32,
-    pub detune: f32, // cents
-    pub noise: f32,
-    pub attack: f32,
-    pub decay: f32,
-    pub sustain: f32,
-    pub release: f32,
-    pub cutoff: f32,
-    pub resonance: f32,
-    pub env_amount: f32, // octaves
-    pub env_decay: f32,
-}
-impl Default for Synth {
-    fn default() -> Self {
-        Self {
-            wave_a: Wave::Saw,
-            wave_b: Wave::Saw,
-            mix: 0.5,
-            semi_b: 0.0,
-            detune: 9.0,
-            noise: 0.0,
-            attack: 0.004,
-            decay: 0.25,
-            sustain: 0.6,
-            release: 0.15,
-            cutoff: 2500.0,
-            resonance: 0.2,
-            env_amount: 1.5,
-            env_decay: 0.25,
-        }
-    }
-}
-
-#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
-pub enum DrumKind {
-    Kick,
-    Snare,
-    Clap,
-    Hat,
-}
-impl DrumKind {
-    pub const ALL: [DrumKind; 4] = [DrumKind::Kick, DrumKind::Snare, DrumKind::Clap, DrumKind::Hat];
-}
-
-#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
-pub struct Drum {
-    pub kind: DrumKind,
-    /// Semitones.
-    pub tune: f32,
-    pub decay: f32,
-    pub tone: f32,
-}
-impl Drum {
-    pub fn new(kind: DrumKind) -> Self {
-        let decay = match kind {
-            DrumKind::Kick => 0.35,
-            DrumKind::Snare => 0.18,
-            DrumKind::Clap => 0.2,
-            DrumKind::Hat => 0.05,
-        };
-        Self { kind, tune: 0.0, decay, tone: 0.5 }
-    }
-}
-
-#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
-pub struct Sampler {
-    pub path: String,
-    pub root: u8,
-    /// Play the whole sample even if the note is shorter.
-    pub one_shot: bool,
-    pub attack: f32,
-    pub release: f32,
-}
 
 /// A plugin's own settings, as the plugin wrote them. Shared, so copies of a project stay cheap.
 #[derive(Clone, PartialEq, Debug, Default)]
@@ -133,6 +43,9 @@ pub struct PluginRef {
     pub class_id: String,
     #[serde(default)]
     pub state: Blob,
+    /// Counts changes an assistant made, so that undo knows when to load older settings.
+    #[serde(skip)]
+    pub edits: u32,
 }
 pub fn new_id() -> u64 {
     getrandom::u64().unwrap_or_else(|_| {
@@ -150,6 +63,8 @@ pub struct PluginSlot {
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub enum Instrument {
     Synth(Synth),
+    Fm(Fm),
+    Pluck(Pluck),
     Drum(Drum),
     Sampler(Sampler),
     Plugin(PluginRef),
@@ -165,6 +80,24 @@ pub struct Channel {
     pub mute: bool,
     pub solo: bool,
     pub insert: usize,
+    /// Semitones added to every note.
+    #[serde(default)]
+    pub pitch: f32,
+    /// One note at a time: a new note cuts the last one off.
+    #[serde(default)]
+    pub mono: bool,
+    /// Seconds to slide from the last note, for a channel that is mono.
+    #[serde(default)]
+    pub glide: f32,
+    /// Channels with the same number cut each other off, such as open and closed hats. 0 is none.
+    #[serde(default)]
+    pub cut: u8,
+    /// How much of the song's swing this channel follows.
+    #[serde(default = "one")]
+    pub swing: f32,
+}
+fn one() -> f32 {
+    1.0
 }
 
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
@@ -173,6 +106,14 @@ pub struct Note {
     pub len: u32,
     pub key: u8,
     pub vel: f32,
+    /// Makes no sound of its own: it bends the notes already sounding to its key, over its length.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub slide: bool,
+}
+impl Note {
+    pub fn new(start: u32, len: u32, key: u8, vel: f32) -> Note {
+        Note { start, len, key, vel, slide: false }
+    }
 }
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
@@ -193,7 +134,7 @@ impl Pattern {
 
 /// A lane of simple hits is shown as step buttons; anything else as a note preview.
 pub fn is_steps(notes: &[Note]) -> bool {
-    notes.iter().all(|n| n.key == STEP_KEY && n.start % STEP == 0 && n.len == STEP)
+    notes.iter().all(|n| n.key == STEP_KEY && !n.slide && n.start % STEP == 0 && n.len == STEP)
 }
 
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
@@ -240,55 +181,6 @@ impl AudioClip {
 }
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
-#[serde(default)]
-pub struct Fx {
-    pub drive_on: bool,
-    pub drive: f32,
-    pub eq_on: bool,
-    pub low: f32,
-    pub mid: f32,
-    pub mid_freq: f32,
-    pub high: f32,
-    pub comp_on: bool,
-    pub threshold: f32,
-    pub ratio: f32,
-    pub makeup: f32,
-    pub delay_on: bool,
-    pub delay_steps: f32,
-    pub feedback: f32,
-    pub delay_mix: f32,
-    pub reverb_on: bool,
-    pub size: f32,
-    pub damp: f32,
-    pub reverb_mix: f32,
-}
-impl Default for Fx {
-    fn default() -> Self {
-        Self {
-            drive_on: false,
-            drive: 6.0,
-            eq_on: false,
-            low: 0.0,
-            mid: 0.0,
-            mid_freq: 1000.0,
-            high: 0.0,
-            comp_on: false,
-            threshold: -18.0,
-            ratio: 4.0,
-            makeup: 0.0,
-            delay_on: false,
-            delay_steps: 3.0,
-            feedback: 0.35,
-            delay_mix: 0.25,
-            reverb_on: false,
-            size: 0.6,
-            damp: 0.4,
-            reverb_mix: 0.25,
-        }
-    }
-}
-
-#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Insert {
     pub name: String,
     pub volume: f32,
@@ -299,6 +191,33 @@ pub struct Insert {
     /// Effect plugins, run in order after the built-in effects.
     #[serde(default)]
     pub plugins: Vec<PluginSlot>,
+    /// Where the sound goes: the master, or another insert to group them.
+    #[serde(default)]
+    pub output: usize,
+    /// Copies of the sound for other inserts, such as one shared reverb.
+    #[serde(default)]
+    pub sends: Vec<Feed>,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+pub struct Feed {
+    pub to: usize,
+    pub amount: f32,
+}
+impl Insert {
+    pub fn new(i: usize) -> Insert {
+        Insert {
+            name: if i == 0 { "Master".into() } else { format!("Insert {i}") },
+            volume: 0.8,
+            pan: 0.0,
+            mute: false,
+            solo: false,
+            fx: Fx::default(),
+            plugins: vec![],
+            output: 0,
+            sends: vec![],
+        }
+    }
 }
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
@@ -329,17 +248,7 @@ pub const PALETTE: [[u8; 3]; 8] = [
 
 impl Project {
     pub fn empty() -> Self {
-        let inserts = (0..INSERTS)
-            .map(|i| Insert {
-                name: if i == 0 { "Master".into() } else { format!("Insert {i}") },
-                volume: 0.8,
-                pan: 0.0,
-                mute: false,
-                solo: false,
-                fx: Fx::default(),
-                plugins: vec![],
-            })
-            .collect();
+        let inserts = (0..INSERTS).map(Insert::new).collect();
         let mut p = Self {
             version: FORMAT_VERSION,
             bpm: 120.0,
@@ -351,7 +260,7 @@ impl Project {
             audio: vec![],
             inserts,
         };
-        for k in DrumKind::ALL {
+        for &k in &DrumKind::ALL[..4] {
             p.add_channel(&format!("{k:?}"), Instrument::Drum(Drum::new(k)));
         }
         p
@@ -368,6 +277,11 @@ impl Project {
             mute: false,
             solo: false,
             insert: (i + 1).min(INSERTS - 1),
+            pitch: 0.0,
+            mono: false,
+            glide: 0.0,
+            cut: 0,
+            swing: 1.0,
         });
         for p in &mut self.patterns {
             p.notes.push(vec![]);
@@ -442,9 +356,7 @@ impl Project {
 
     /// Makes a project loaded from disk safe to play: every index in range, every number finite.
     pub fn sanitize(&mut self) {
-        fn fix(v: &mut f32, lo: f32, hi: f32) {
-            *v = if v.is_finite() { v.clamp(lo, hi) } else { lo };
-        }
+        use crate::sounds::tame as fix;
         fix(&mut self.bpm, 20.0, 400.0);
         fix(&mut self.swing, 0.0, 1.0);
         let base = Project::empty().inserts;
@@ -454,49 +366,31 @@ impl Project {
         for i in &mut self.inserts {
             fix(&mut i.volume, 0.0, 1.25);
             fix(&mut i.pan, -1.0, 1.0);
-            let f = &mut i.fx;
-            fix(&mut f.drive, 0.0, 36.0);
-            for g in [&mut f.low, &mut f.mid, &mut f.high] {
-                fix(g, -18.0, 18.0);
-            }
-            fix(&mut f.mid_freq, 100.0, 10000.0);
-            fix(&mut f.threshold, -60.0, 0.0);
-            fix(&mut f.ratio, 1.0, 20.0);
-            fix(&mut f.makeup, 0.0, 24.0);
-            fix(&mut f.delay_steps, 1.0, 16.0);
-            fix(&mut f.feedback, 0.0, 0.95);
-            for v in [&mut f.delay_mix, &mut f.size, &mut f.damp, &mut f.reverb_mix] {
-                fix(v, 0.0, 1.0);
-            }
+            i.fx.tame();
+            i.fx.fix_order();
+            i.fx.duck_from = i.fx.duck_from.min(INSERTS - 1);
+            i.sends.iter_mut().for_each(|s| fix(&mut s.amount, 0.0, 1.25));
         }
+        self.fix_routes();
         self.channels.truncate(MAX_CHANNELS);
         for c in &mut self.channels {
             c.insert = c.insert.min(INSERTS - 1);
             fix(&mut c.volume, 0.0, 1.25);
             fix(&mut c.pan, -1.0, 1.0);
+            fix(&mut c.pitch, -24.0, 24.0);
+            fix(&mut c.glide, 0.0, 2.0);
+            fix(&mut c.swing, 0.0, 1.0);
             match &mut c.instrument {
-                Instrument::Synth(s) => {
-                    fix(&mut s.mix, 0.0, 1.0);
-                    fix(&mut s.semi_b, -24.0, 24.0);
-                    fix(&mut s.detune, 0.0, 100.0);
-                    fix(&mut s.noise, 0.0, 1.0);
-                    fix(&mut s.sustain, 0.0, 1.0);
-                    fix(&mut s.resonance, 0.0, 1.0);
-                    fix(&mut s.cutoff, 30.0, 18000.0);
-                    fix(&mut s.env_amount, 0.0, 6.0);
-                    for t in [&mut s.attack, &mut s.decay, &mut s.release, &mut s.env_decay] {
-                        fix(t, 0.001, 8.0);
-                    }
-                }
-                Instrument::Drum(d) => {
-                    fix(&mut d.tune, -24.0, 24.0);
-                    fix(&mut d.decay, 0.01, 3.0);
-                    fix(&mut d.tone, 0.0, 1.0);
-                }
+                Instrument::Synth(s) => s.tame(),
+                Instrument::Fm(s) => s.tame(),
+                Instrument::Pluck(s) => s.tame(),
+                Instrument::Drum(s) => s.tame(),
                 Instrument::Sampler(s) => {
                     s.root = s.root.min(127);
-                    fix(&mut s.attack, 0.0, 8.0);
-                    fix(&mut s.release, 0.001, 8.0);
+                    s.tame();
+                    s.slices.retain(|t| t.is_finite() && *t >= 0.0);
+                    s.slices.sort_by(f32::total_cmp);
+                    s.slices.truncate(128);
                 }
                 Instrument::Plugin(_) => {}
             }
@@ -544,6 +438,31 @@ impl Project {
             real && c.sanitize()
         });
         self.curves = curves;
+    }
+
+    /// Sound may not go round in circles, so takes out any connection that would close a loop.
+    fn fix_routes(&mut self) {
+        let mut next: Vec<Vec<usize>> = vec![vec![]; INSERTS];
+        fn reaches(next: &[Vec<usize>], from: usize, to: usize) -> bool {
+            from == to || next[from].iter().any(|n| reaches(next, *n, to))
+        }
+        for i in 1..INSERTS {
+            let ins = &mut self.inserts[i];
+            if ins.output >= INSERTS || reaches(&next, ins.output, i) {
+                ins.output = 0;
+            }
+            next[i].push(ins.output);
+            let out = ins.output;
+            ins.sends.retain(|s| {
+                let fine = s.to < INSERTS && s.to != out && !next[i].contains(&s.to) && !reaches(&next, s.to, i);
+                if fine {
+                    next[i].push(s.to);
+                }
+                fine
+            });
+        }
+        self.inserts[0].output = 0;
+        self.inserts[0].sends.clear();
     }
 
     pub fn demo() -> Self {
@@ -604,7 +523,7 @@ impl Project {
         for (ch, steps) in [(0, vec![0, 6, 8, 14]), (2, vec![4, 12]), (3, vec![0, 2, 4, 6, 8, 10, 12, 14, 15])] {
             for s in steps {
                 let vel = if ch == 3 && s % 4 == 0 { 0.55 } else { 0.8 };
-                p.patterns[0].notes[ch].push(Note { start: s * STEP, len: STEP, key: STEP_KEY, vel });
+                p.patterns[0].notes[ch].push(Note::new(s * STEP, STEP, STEP_KEY, vel));
             }
         }
         let m = p.add_pattern();
@@ -617,14 +536,14 @@ impl Project {
         for (i, (root, chord)) in bars.into_iter().enumerate() {
             let at = i as u32 * BAR;
             for (s, up) in [(0, 0), (3, 0), (6, 12), (8, 0), (11, 0), (14, 7)] {
-                p.patterns[m].notes[bass].push(Note { start: at + s * STEP, len: STEP * 2, key: root + up, vel: 0.8 });
+                p.patterns[m].notes[bass].push(Note::new(at + s * STEP, STEP * 2, root + up, 0.8));
             }
             for key in chord {
-                p.patterns[m].notes[keys].push(Note { start: at, len: BAR - STEP * 2, key, vel: 0.7 });
+                p.patterns[m].notes[keys].push(Note::new(at, BAR - STEP * 2, key, 0.7));
             }
             for (j, s) in [0u32, 3, 6, 10, 12].into_iter().enumerate() {
                 let key = chord[[2, 1, 2, 0, 1][j]] + 12;
-                p.patterns[l].notes[lead].push(Note { start: at + s * STEP, len: STEP * 2, key, vel: 0.75 });
+                p.patterns[l].notes[lead].push(Note::new(at + s * STEP, STEP * 2, key, 0.75));
             }
         }
         for bar in 0..12 {

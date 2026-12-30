@@ -155,6 +155,46 @@ pub fn guess(name: &str, secs: f64, bpm: f32) -> f32 {
     })
 }
 
+impl Project {
+    /// Cuts a channel's sample at its hits, or into equal parts. Returns how many slices it has.
+    pub fn slice(&mut self, channel: usize, sound: &Sample, parts: Option<usize>) -> usize {
+        let Some(Instrument::Sampler(s)) = self.channels.get_mut(channel).map(|c| &mut c.instrument) else { return 0 };
+        let secs = sound.frames.len() as f32 / sound.rate;
+        let (from, to) = (s.start * secs, s.end * secs);
+        s.slices = match parts {
+            Some(n) => (0..n).map(|i| from + (to - from) * i as f32 / n as f32).collect(),
+            None => {
+                let mono: Vec<f32> = sound.frames.iter().map(|f| f[0] + f[1]).collect();
+                let mut v = vec![from];
+                for t in hits(&mono, sound.rate).into_iter().map(|h| h as f32 / sound.rate) {
+                    if t > v[v.len() - 1] + 0.04 && t < to {
+                        v.push(t);
+                    }
+                }
+                v.truncate((128 - STEP_KEY) as usize);
+                v
+            }
+        };
+        (s.root, s.one_shot, s.looped) = (STEP_KEY, true, false);
+        s.slices.len()
+    }
+
+    /// Writes notes that play the slices in their old order, stretched to whole bars.
+    pub fn play_slices(&mut self, channel: usize, pattern: usize, sound: &Sample) {
+        let Some(Instrument::Sampler(s)) = self.channels.get(channel).map(|c| &c.instrument) else { return };
+        let Some(first) = s.slices.first() else { return };
+        let secs = (sound.frames.len() as f32 / sound.rate - first).max(0.01);
+        let bpm = guess(&self.channels[channel].name, secs as f64, self.bpm);
+        let tick = |t: f32| ((t - first) * bpm / 60.0 * PPQ as f32).round() as u32;
+        let marks: Vec<u32> = s.slices.iter().map(|t| tick(*t)).chain([tick(first + secs)]).collect();
+        let pat = &mut self.patterns[pattern];
+        pat.notes[channel] = (marks.windows(2).enumerate())
+            .map(|(i, w)| Note::new(w[0], (w[1] - w[0]).max(1), STEP_KEY + i as u8, 0.8))
+            .collect();
+        pat.steps = pat.steps.max((marks[marks.len() - 1].saturating_sub(STEP).div_ceil(BAR) * 16).clamp(16, 256));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

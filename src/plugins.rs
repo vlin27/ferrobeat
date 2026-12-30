@@ -32,6 +32,7 @@ pub struct Found {
 impl Found {
     pub fn make(&self) -> PluginRef {
         PluginRef {
+            edits: 0,
             id: new_id(),
             name: self.name.clone(),
             path: self.path.clone(),
@@ -405,6 +406,7 @@ mod tests {
     #[test]
     fn a_song_cannot_name_any_file_as_a_plugin() {
         let mut r = PluginRef {
+            edits: 0,
             id: 1,
             name: "Evil".into(),
             path: "/tmp/evil.vst3".into(),
@@ -424,6 +426,7 @@ mod tests {
         };
         let class_id = vst3_host::list_plugin_classes(&path).unwrap().classes[0].class_id.clone();
         Some(PluginRef {
+            edits: 0,
             id: 7,
             name: file.into(),
             path: path.to_string_lossy().into(),
@@ -455,7 +458,7 @@ mod tests {
         p.channels.truncate(1);
         p.channels[0].instrument = Instrument::Plugin(r);
         p.patterns = vec![Pattern::new("P".into(), 1)];
-        p.patterns[0].notes[0].push(Note { start: 0, len: PPQ, key: 69, vel: 1.0 });
+        p.patterns[0].notes[0].push(Note::new(0, PPQ, 69, 1.0));
         p.clips.clear();
         p.sanitize();
         p.bpm = 120.0;

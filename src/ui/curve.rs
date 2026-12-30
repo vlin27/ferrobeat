@@ -36,7 +36,7 @@ impl App {
                 Some(i) => i,
                 None => {
                     // Plugins report their own value; the rest is looked up.
-                    let v = v.or_else(|| auto::setting(&mut self.project, &t).map(|s| s.height(*s.value)));
+                    let v = v.or_else(|| auto::setting(&mut self.project, &t).map(|s| s.range.height(*s.value)));
                     self.project.add_curve(t, v.unwrap_or(0.5))
                 }
             };
@@ -86,7 +86,7 @@ impl App {
         let target = self.project.curves[self.curve.shown].target.clone();
         let label = |app: &mut App, v: f32| match auto::setting(&mut app.project, &target) {
             Some(s) => {
-                let v = s.real(v);
+                let v = s.range.real(v);
                 if v.abs() < 100.0 { format!("{}", (v * 100.0).round() / 100.0) } else { format!("{v:.0}") }
             }
             None => app.param_text(&target, v),
