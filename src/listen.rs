@@ -213,7 +213,7 @@ pub fn report(p: &Project, r: &Rendered, rate: u32, bars: &[usize], from: u32) -
     match whole {
         None => say("This part is silent.".into()),
         Some(l) if l > -7.0 => say(format!("Very loud at {l} LUFS. Most beats sit between -14 and -8.")),
-        Some(l) if l < -18.0 => say(format!(
+        Some(l) if l < -20.0 => say(format!(
             "Quiet at {l} LUFS. Most beats sit between -14 and -8. Jazz, film music and ambient belong near this, as their skill says. Otherwise raise the master."
         )),
         _ => {}

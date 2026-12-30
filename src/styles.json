@@ -115,7 +115,7 @@
   "drop_early": [
    ["Intro", 16, "light", "pad pluck", "chords"],
    ["Drop 1", 16, "full", "bass chords", "pluck"],
-   ["Drop 1 with lead", 16, "full", "bass chords pad lead", ""],
+   ["Drop 1, second half", 16, "full", "bass chords pad lead", ""],
    ["Breakdown", 8, "none", "pad chords strings", ""],
    ["Build", 8, "light", "pad chords strings lead", ""],
    ["Drop 2", 32, "full", "bass chords pad strings lead", "pluck"],
@@ -287,12 +287,13 @@
     {"Kick": "X---------X-----", "Snare": "----X-------X---", "Ghost snare": "---------o-------------o-o------", "Hat": "x-o-x-o-x-o-x-o-"},
     {"Kick": "X---------X-----", "Snare": "----X-------X---", "Hat": "x-o-x-o-x-o-x-oo", "Rim": "--------------------------x-----"}
    ],
+   "without": ["riser"],
    "light": ["Hat"],
    "forms": ["drop", "drop_early"],
    "loudness": -11,
    "tips": "Darkness comes from what is left out. One long sub note per chord, about 35 to 60 Hz, dipping at every kick and snare, and little between 120 and 500 Hz to hide it. Minor chords that change slowly, low piano notes with space between them. No shaker, ride, harp, riser or busy fills. For more movement in the bass use Reese bass, or Wobble bass with lfo_steps 8.",
    "parts": {
-    "bass": {"sounds": ["Sub bass"], "rows": ["1===============1===============", "1=======================1=======", "1=========1=====1=========1====="], "low": 29, "mono": true, "glide": 0.05, "fx": {"drive": 2.5}},
+    "bass": {"sounds": ["Sub bass"], "rows": ["1===============1===============", "1=======================1=======", "1=========1=====1=========1====="], "low": 25, "mono": true, "glide": 0.05, "fx": {"drive": 2.5}},
     "chords": {"sounds": ["Dark piano", "Soft piano", "Upright piano"], "rows": ["--x=========----", "x=============------x=======----", "----x=======----------x=====----"], "center": 58, "strum": 0.4, "fx": {"filter_freq": 2600}},
     "pad": {"sounds": ["Dark pad", "Choir pad"], "rows": ["X==============="], "center": 56, "fx": {"filter": "Low", "filter_freq": 800}},
     "strings": {"sounds": ["Slow strings"], "rows": ["X==============="], "center": 62},
@@ -400,7 +401,7 @@
   },
   {
    "name": "Boom bap",
-   "also": ["boom bap", "hip hop", "hip-hop", "hiphop", "90s", "old school rap", "east coast"],
+   "also": ["boom bap", "hip hop", "hip-hop", "hiphop", "old school rap", "east coast"],
    "about": "Dusty swinging drums with a jazzy loop",
    "bpm": [84, 90, 96],
    "swing": [0.35, 0.55],
@@ -651,7 +652,7 @@
   },
   {
    "name": "Synthwave",
-   "also": ["synthwave", "retrowave", "80s", "eighties", "outrun", "vaporwave", "new wave"],
+   "also": ["synthwave", "retrowave", "outrun", "vaporwave", "new wave"],
    "about": "Eighties neon: steady bass, big snare, bright lead",
    "bpm": [84, 100, 118],
    "swing": [0, 0],

@@ -264,6 +264,19 @@ pub fn turn(p: &mut Project, r: &Recipe, only: Option<&[String]>, own: &[Preset]
                     skipped.push(format!("{name}, {k}: automation moves this knob, so change its curve instead"));
                     continue;
                 }
+                // Two recipes in a row, such as a dull song type and then "dark": the stronger cut stays.
+                let now = fx_now(p, insert, k);
+                let weaker =
+                    match (k.strip_suffix("_freq").map(|band| fx_now(p, insert, band)), now.as_f64(), v.as_f64()) {
+                        (Some(cut), Some(is), Some(new)) => {
+                            (cut == "HighCut" && new > is) || (cut == "LowCut" && new < is)
+                        }
+                        (None, Some(is), Some(new)) => k == "width" && new > 1.0 && new < is,
+                        _ => false,
+                    };
+                if weaker {
+                    continue;
+                }
                 let mut args = json!({"insert": insert, "fx": {k: v}});
                 // A knob does nothing while its effect is off.
                 if let Some(kind) = effect_with(k).filter(|x| x.switch() != k) {
@@ -543,8 +556,22 @@ pub fn get(a: &Value) -> Result<Value, String> {
         let name = genre_name(&s.name);
         let found = SKILLS.iter().find(|x| x.name == name).ok_or("That genre has no skill yet. Use get_style.")?;
         let mut v = json!({"name": name, "skill": found.body()});
+        let mut note = vec![];
         if let Some((k, _)) = best(kinds(s).iter(), &asked) {
-            v["song_type"] = json!(format!("'{asked}' is the song type {}. Use it as 'kind'.", k.name));
+            note.push(format!("'{asked}' is the song type {}. Use it as 'kind'.", k.name));
+        }
+        // What is left of the request once the genre is known, such as 90s or dark.
+        let text = styles::words(&asked);
+        let has = |r: &&Recipe| r.also.iter().chain([&r.name]).any(|n| text.contains(&styles::words(n)));
+        let more: Vec<_> = BOOK.words.iter().filter(has).map(|r| format!("\"{}\"", r.name)).collect();
+        if !more.is_empty() {
+            note.push(format!(
+                "Give start_song 'words': [{}] too. The skill sound-words says what they do.",
+                more.join(", ")
+            ));
+        }
+        if !note.is_empty() {
+            v["song_type"] = json!(note.join(" "));
         }
         return Ok(v);
     }
@@ -724,10 +751,14 @@ mod tests {
             ("neurofunk", "genre-drum-and-bass"),
             ("R&B", "genre-r-b"),
             ("punchy", "sound-words"),
+            ("sad late night jazzy with a sax", "genre-jazz"),
+            ("a sad song for my son", "sound-words"),
         ] {
             assert_eq!(get(&json!({"name": asked})).unwrap()["name"], name, "{asked}");
         }
         assert!(get(&json!({"name": "neurofunk"})).unwrap()["song_type"].as_str().unwrap().contains("Neurofunk"));
+        let lost = get(&json!({"name": "a sad song for my son"})).unwrap();
+        assert!(lost["song_type"].as_str().unwrap().contains("No genre"));
         assert!(get(&json!({"name": "gargling"})).unwrap_err().contains("genre-house"));
         // Tools and skills that the texts point to exist.
         let tools: Vec<String> =
@@ -735,8 +766,8 @@ mod tests {
         for s in SKILLS.iter() {
             for t in s.text.split('`').skip(1).step_by(2).filter(|t| t.contains('_') && !t.contains(' ')) {
                 let known = tools.iter().any(|n| n == t) || effect_with(t).is_some() || t.ends_with("_db");
-                let elsewhere =
-                    ["by_hand", "swing", "file_bpm"].contains(&t) || s.text.contains(&format!("sound: `{t}`"));
+                let elsewhere = ["by_hand", "swing", "file_bpm", "stereo_width"].contains(&t)
+                    || s.text.contains(&format!("sound: `{t}`"));
                 let knob = BOOK
                     .words
                     .iter()

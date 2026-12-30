@@ -67,8 +67,7 @@
    "start": {"energy": 1},
    "turn": [
     {"track": "bass", "fx": {"drive": 15, "drive_hard": true}, "why": "Hard distortion"},
-    {"track": "Snare", "fx": {"shaper_attack": 0.5, "drive": 5}, "why": "A crack"},
-    {"track": "master", "fx": {"multi_lift": 0.25, "multi_mix": 0.4}, "why": "Dense"}
+    {"track": "Snare", "fx": {"shaper_attack": 0.5, "drive": 5}, "why": "A crack"}
    ],
    "levels": {"bass": 1.5, "Snare": 1}
   },
@@ -252,6 +251,86 @@
    "levels": {"pad": -2, "Hat": -2}
   },
   {
+   "name": "60s sound",
+   "also": ["60s", "1960s", "sixties"],
+   "means": "Recorded by a band in one room: narrow, warm, little deep bass",
+   "start": {"brightness": 0.4},
+   "turn": [
+    {"track": "music", "fx": {"width": 0.6, "bands_on": true, "band7": "HighCut", "band7_freq": 8000}, "why": "Nearly mono, no hiss of modern highs"},
+    {"track": "bass", "fx": {"bands_on": true, "band1": "LowCut", "band1_freq": 50, "drive_on": true, "drive": 4}, "why": "No modern sub"},
+    {"track": "drums", "fx": {"drive_on": true, "drive": 3}, "why": "In a room, slightly overloaded"}
+   ],
+   "levels": {"Kick": -3},
+   "then": "Use real instruments: Muted bass, Upright piano, Organ, Clean electric guitar, Tambourine, and the Studio drums or Jazz drums kit. No risers."
+  },
+  {
+   "name": "70s sound",
+   "also": ["70s", "1970s", "seventies"],
+   "means": "Dry drums close to the ear, warm tape",
+   "start": {"brightness": 0.45},
+   "turn": [
+    {
+     "track": "music",
+     "fx": {"bands_on": true, "band7": "HighCut", "band7_freq": 11000, "drive_on": true, "drive": 2},
+     "why": "Tape takes the edge off"
+    },
+    {"track": "reverb", "fx": {"size": 0.4}, "why": "Smaller"},
+    {"track": "bass", "fx": {"bands_on": true, "band7": "HighCut", "band7_freq": 2500}, "why": "Round"}
+   ],
+   "then": "Studio drums, Finger bass, Clavinet, Suitcase piano, Muted guitar, Strings and Brass. No synth bass drops."
+  },
+  {
+   "name": "80s sound",
+   "also": ["80s", "1980s", "eighties", "80 s"],
+   "means": "Large snare, shimmering chorus, digital keys",
+   "start": {"brightness": 0.65},
+   "turn": [
+    {"track": "Snare", "fx": {"reverb_on": true, "reverb_mix": 0.3, "size": 0.7}, "why": "A big room around the snare"},
+    {"track": "chords", "fx": {"chorus_on": true, "chorus_mix": 0.4}, "why": "Shimmer"},
+    {"track": "bass", "fx": {"width": 0.3}, "why": "Shimmer, kept in the middle"}
+   ],
+   "levels": {"Snare": 1.5},
+   "then": "Synthwave bass, Glassy electric piano, Synth brass, Synth strings and the Electro 808 or Rock kit. Every beat straight."
+  },
+  {
+   "name": "90s sound",
+   "also": ["90s", "1990s", "nineties", "90 s"],
+   "means": "Samplers with few bits: rough drums, a little dull, punch instead of loudness",
+   "start": {"brightness": 0.5},
+   "turn": [
+    {"track": "drums", "fx": {"crush_on": true, "crush_bits": 12, "crush_mix": 0.4}, "why": "The grain of an old sampler"},
+    {"track": "music", "fx": {"bands_on": true, "band7": "HighCut", "band7_freq": 13000}, "why": "Little above 14 kHz"},
+    {"track": "bass", "fx": {"width": 0}, "why": "Mono"}
+   ],
+   "levels": {"Kick": 1, "Reverb": -1.5},
+   "then": "Dance music: House piano, House organ, Hoover, Acid bass, and a break under the kick. Hip-hop: Boom bap kit, Upright bass, one looped phrase. R&B: Electric piano. Ask which if the genre leaves it open."
+  },
+  {
+   "name": "2000s sound",
+   "also": ["2000s", "noughties", "y2k"],
+   "means": "Bright, loud and glossy",
+   "start": {"brightness": 0.7},
+   "turn": [
+    {"track": "music", "fx": {"bands_on": true, "band7": "HighShelf", "band7_freq": 9000, "band7_gain": 2}, "why": "Gloss"},
+    {"track": "drums", "fx": {"clipper_on": true, "clipper_gain": 2}, "why": "Hard edges"}
+   ],
+   "levels": {"lead": 1},
+   "then": "Supersaw, Synth pluck, Muted guitar and Pizzicato strings. Trance: seven-voice leads. Rap and R&B: few notes, Crisp snare."
+  },
+  {
+   "name": "Modern sound",
+   "also": ["modern", "contemporary", "current", "2020s"],
+   "means": "Deep clean sub, dry voices up front, wide sides",
+   "start": {"brightness": 0.6},
+   "turn": [
+    {"track": "bass", "fx": {"width": 0}, "why": "Clean and in the middle"},
+    {"track": "music", "fx": {"bands_on": true, "band1": "LowCut", "band1_freq": 160, "width": 1.5}, "why": "Leaves the lows to the bass"},
+    {"track": "reverb", "fx": {"reverb_low_cut": 400}, "why": "Out of the way"}
+   ],
+   "levels": {"Kick": 1, "bass": 1},
+   "then": "Fewer parts than you think. One sound should be unusual."
+  },
+  {
    "name": "Tense",
    "also": ["suspenseful", "nervous", "ominous", "uneasy"],
    "means": "Waiting for something to happen",
@@ -412,10 +491,13 @@
        "fx": {"drive": 14, "drive_hard": true, "phaser_rate": 0.12, "phaser_feedback": 0.6, "phaser_mix": 0.35, "multi_lift": 0.4, "multi_mix": 0.6},
        "why": "Movement and grit in the middle layer, held together by compression"
       },
-      {"track": "Snare", "fx": {"shaper_attack": 0.4, "shaper_sustain": -0.2}, "why": "A hard, short crack"},
-      {"track": "master", "fx": {"multi_lift": 0.2, "multi_mix": 0.4}, "why": "Dense and loud"}
+      {
+       "track": "Snare",
+       "fx": {"shaper_attack": 0.4, "shaper_sustain": -0.2, "clipper_on": true, "clipper_gain": 3, "clipper_ceiling": -6},
+       "why": "A hard, short crack"
+      }
      ],
-     "levels": {"bass": 1.5, "pad": -4, "chords": -3},
+     "levels": {"bass": 4, "Sub": -2, "pad": -4, "chords": -3},
      "then": "Automate the bass's cutoff or lfo_steps so no two bars growl the same way. Leave short holes before the snare."
     },
     {
@@ -947,11 +1029,33 @@
     },
     {
      "name": "Piano house beat",
-     "also": ["piano house", "90s house", "classic house"],
+     "also": ["piano house", "classic house"],
      "means": "Bright, joyful piano chords in the lead",
      "start": {"bpm": 125, "scale": "major", "energy": 0.8, "brightness": 0.7, "sounds": {"chords": "Bright grand"}},
      "turn": [{"track": "chords", "fx": {"mid": 2, "mid_freq": 2500}, "why": "Cuts through a club mix"}],
      "levels": {"chords": 2.5}
+    },
+    {
+     "name": "Hard house",
+     "also": ["uk hard house", "donk", "scouse house", "bouncy house", "nrg", "hard nrg"],
+     "means": "Pounding kick, a bass that jumps between the kicks, hoovers and rolling snares",
+     "start": {
+      "bpm": 150,
+      "scale": "minor",
+      "energy": 1,
+      "brightness": 0.65,
+      "sounds": {"bass": "House bass", "lead": "Hoover", "chords": "House piano"},
+      "without": ["pad", "strings"]
+     },
+     "drums": {"Kick": "X---X---X---X---", "Clap": "----X-------X---", "Open hat": "--X---X---X---X-"},
+     "rows": {"bass": ["--1---1---1---1-", "--1---1---1--11-"]},
+     "turn": [
+      {"track": "Kick", "fx": {"clipper_on": true, "clipper_gain": 4, "drive_on": true, "drive": 4}, "why": "Hard and overdriven"},
+      {"track": "bass", "fx": {"drive": 8, "shaper_on": true, "shaper_sustain": -0.5}, "why": "Short and hollow"},
+      {"track": "lead", "fx": {"width": 1.4}, "why": "Rave hoover, wide"}
+     ],
+     "levels": {"bass": 2, "lead": 2, "Kick": 1},
+     "then": "Add a snare roll of 2 bars before each main part and one shouted sample. Original tracks run 145 to 155 BPM and last 6 minutes or more."
     },
     {
      "name": "Tech house",
@@ -1351,7 +1455,7 @@
      "also": ["private school piano", "soulful amapiano", "jazzy amapiano"],
      "means": "Elegant and jazzy, with real keys and horns",
      "start": {"bpm": 112, "energy": 0.35, "brightness": 0.5, "sounds": {"chords": "Grand piano", "lead": "Alto sax"}},
-     "turn": [{"track": "chords", "fx": {"width": 1.3}, "why": "Natural"}],
+     "turn": [{"track": "chords", "fx": {"mid": 1.5, "mid_freq": 900}, "why": "Natural, with body"}],
      "levels": {"bass": -1.5, "chords": 2}
     },
     {

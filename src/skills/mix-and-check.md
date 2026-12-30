@@ -26,7 +26,7 @@ You cannot hear the song. Say so when you judge a sound, and rely on `listen`. I
 | `limiter_reduction_db` over 3 | Lower the loudest tracks or the master |
 | Kick and bass fight | Duck the bass: fx {"duck_on": true, "duck_from": the kick's insert, "duck": 0.6} |
 | Every bar equally loud in `level_by_bar_db` | Take parts out of the verse or the intro, or play the first section softer with `change_notes` |
-| `stereo_width` under 0.1 | Fine for a small jazz or lo-fi band. Otherwise use `apply_recipe` "wide" on the music |
+| `stereo_width` near 0 | The number is small in most songs, since the bass is in the middle. Under 0.02 with synths: `apply_recipe` "wide" on the music |
 
 Loudness is measured in LUFS. A finished song is usually between -14 and -8. The genre's skill gives its own number.
 

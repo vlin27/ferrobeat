@@ -14,18 +14,18 @@ use serde_json::{Map, Value, json};
 
 /// The first thing an AI reads. Some clients cut this off after about 2000 characters and some never
 /// show it, so it only points to the skills, which any client can read with get_skill.
-pub const INSTRUCTIONS: &str = "Ferrobeat is a music studio. These tools make and change the song that is open in it, in any genre, with no other files needed. \
-Its knowledge is in skills: call get_skill before you do anything else. \
-A request for new music: get_skill with name make-a-song, then get_skill with the genre in the person's words, such as 'neurofunk' or 'sad piano beat'. \
-The genre's skill says what defines it, its song types with ready knob settings, what to avoid, what to ask and how to check. \
-A change to the open song: get_skill with name change-a-song. \
-Four rules. \
-1. A loose request for a song needs questions first: send those the skill lists, in one short message with example answers, leaving out what the person already said, and wait. If they say to just make it, build at once. \
-2. An exact request, such as 'snare 2 dB quieter', changes that one setting and nothing else. Say what it was and what it is now. \
-3. You cannot hear. Measure with listen before you call something finished, and be honest about it. \
-4. The song on screen may be the person's own work: never replace it unless they want a new song. Every edit is one undo step (Ctrl+Z). Save, open files, export and change the app's settings only when they ask. Recording is left to them. \
-Usual path: get_skill, questions, start_song with style, kind, words and brief, then by hand with write_notes and set_mixer, then listen. \
-apply_recipe turns the right knobs for a word such as darker or punchy. get_sounds lists every sound and setting. batch puts many edits into one undo step. \
+pub const INSTRUCTIONS: &str = "Ferrobeat is a music studio. These tools make and change the song that is open in it, in any genre. \
+Its knowledge is in skills: call get_skill first. For new music, name make-a-song and then the genre in the person's words, such as '90s hard house'. For the open song, name change-a-song. \
+People ask in four ways, and may switch with every message. Tell from their words, never ask their level: \
+1. A song, with few or many details. What they gave is fixed. Ask for what is missing in one short message with example answers, or build at once if they say to just make it. \
+2. A change by feel or by imitation, such as 'darker' or 'ts, not tsu'. Turn it into settings. Ask one question only if it can mean two things. \
+3. An exact setting, such as 'cut the bass at 80 Hz'. Do only that, without questions, and say what it was and is. \
+4. A question. Answer it from the song and change nothing. \
+Speak as they do: plain words for plain words, technical for technical. \
+You cannot hear: measure with listen, and say so. \
+The song on screen may be the person's own work: replace it only when they want a new song. Every edit is one undo step (Ctrl+Z). Save, open, export and change the app's settings only when asked. Recording is left to them. \
+Usual path: get_skill, questions, start_song with style, kind, words and brief, then write_notes and set_mixer by hand, then listen. \
+apply_recipe turns the right knobs for a word such as darker or punchy. get_sounds lists every sound and setting. batch makes many edits one undo step. \
 Channels, patterns, inserts and clips count from 0. 16 steps are one bar.";
 
 fn tool(name: &str, about: &str, props: Value, required: &[&str]) -> Value {
