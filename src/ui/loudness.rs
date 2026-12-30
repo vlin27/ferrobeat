@@ -110,8 +110,8 @@ pub fn show(ui: &mut Ui, owner: Owner, x: &mut Loudness, names: &[String]) {
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = 1.0;
             knobs(ui, owner, x, &[("input", "Volume in", dbs), ("mix", "Mix", pct), ("level", "Volume out", dbs)]);
-            block(ui, 125.0, |ui| {
-                ui.checkbox(&mut x.sound.whole.even, "Same loudness").on_hover_text("Keeps the result as loud as the sound that comes in, so that you judge the tone and are not fooled by loudness. Switch it off when you are done");
+            block(ui, 100.0, |ui| {
+                ui.checkbox(&mut x.sound.whole.even, "Same level").on_hover_text("Keeps the result as loud as the sound that comes in, so that you judge the tone and are not fooled by loudness. Switch it off when you are done");
                 window_button(ui, owner);
             });
             macros(ui, owner, &mut x.motion, false);
