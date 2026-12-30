@@ -220,7 +220,7 @@ fn questions(s: &Style, own: &[Preset]) -> Value {
         .collect();
     let [slow, usual, fast] = s.bpm;
     json!({
-        "how": "Leave out whatever the person already said. Send the rest in one short message, in their language, and tell them they can skip any or say 'just make it'.",
+        "how": "If there is little detail, suggest once that the person describes more. Give the two or three of these that matter most as examples, in one short message in their language, and leave out what they already said. If they are happy with little, build from what there is.",
         "questions": [
             {"ask": "What mood?", "examples": ["dark and cold", "warm and hopeful", "sad", "aggressive"], "sets": "brightness, scale, chords, sounds"},
             {"ask": "Is there a song or artist it should feel like?", "examples": ["a title", "no"], "sets": "everything. You cannot hear it, so go by what you know and what they say about it"},

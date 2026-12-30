@@ -17,7 +17,7 @@ use serde_json::{Map, Value, json};
 pub const INSTRUCTIONS: &str = "Ferrobeat is a music studio. These tools make and change the song that is open in it, in any genre. \
 Its knowledge is in skills: call get_skill first. For new music, name make-a-song and then the genre in the person's words, such as '90s hard house'. For the open song, name change-a-song. \
 People ask in four ways, and may switch with every message. Tell from their words, never ask their level: \
-1. A song, with few or many details. What they gave is fixed. Ask for what is missing in one short message with example answers, or build at once if they say to just make it. \
+1. A song, with few or many details. What they gave is fixed. If there is little, suggest once that they describe it in more detail, with two or three examples. If they are happy with little, or say to just make it, build from what you have and tell them what you chose. \
 2. A change by feel or by imitation, such as 'darker' or 'ts, not tsu'. Turn it into settings. Ask one question only if it can mean two things. \
 3. An exact setting, such as 'cut the bass at 80 Hz'. Do only that, without questions, and say what it was and is. \
 4. A question. Answer it from the song and change nothing. \
@@ -140,7 +140,7 @@ pub fn list() -> Value {
         tool(
             "start_song",
             "Replaces the open song with a complete first version in a style: drums, bass, chords, melody, effects, arrangement and balanced levels. \
-             Read the genre's skill first with get_skill: it lists the song types and what to ask. Ask the person, unless they already said what they want or told you to just make it. \
+             Read the genre's skill first with get_skill: it lists the song types and what to ask. If the person said little, suggest once that they describe more, unless they told you to just make it. \
              What is not given stays typical for the style, and the notes come out different every time. \
              'kind' and 'words' turn many knobs at once, and the answer lists each one. Arguments you give yourself win over them. 'No drums' goes in without. \
              Then change what does not fit with the other tools. Undo brings the old song back.",

@@ -523,8 +523,8 @@ fn genre_skill(g: &Genre, s: &Style) -> Skill {
     }
     b += &format!("## Avoid\n{}\n## Check at the end\n{}", list(&g.avoid), list(&g.check));
     b += &format!("- Usual loudness: about {} LUFS.\n\n", s.loudness());
-    b += "## Ask first\nLeave out what the person already said. Send the rest in one short message, in their language, with a few example \
-          answers. They can skip any, or say \"just make it\".\n";
+    b += "## Details worth asking for\nIf the request says little, suggest once that the person describes more, with the two or three of these that matter most \
+          as examples. Leave out what they already said. If they are happy with little, build from what there is and tell them what you chose.\n\n";
     b += &format!("- Which kind? {}. Say in a few words how each sounds.\n{}", names(&g.kinds), s.questions_text());
     b += &format!(
         "\n## Then\n`start_song` with `style` \"{}\", the `kind`, `words` for the mood and the `brief`. Do what `by_hand` in its answer says, \
