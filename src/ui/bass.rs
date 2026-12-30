@@ -46,6 +46,7 @@ const KNOBS: &[(&str, &str)] = &[
     ("open_decay", "Filter: closes in"),
     ("sweep_filter", "Notes: sweep of the filter"),
     ("sweep_pitch", "Notes: sweep of the pitch"),
+    ("sweep_round", "Notes: sweeps open and close"),
     ("copies", "Body: copies"),
     ("fm_decay", "Body: FM decay"),
     ("fm_sustain", "Body: FM sustain"),
@@ -310,8 +311,10 @@ fn sound(ui: &mut Ui, ch: usize, b: &mut Bass, names: &[String], kick: Option<us
         knob(ui, ch, b, "accent_decay", "Accent fall", secs);
         knob(ui, ch, b, "sweep_filter", "Sweep filter", octaves);
         knob(ui, ch, b, "sweep_pitch", "Sweep pitch", semis);
+        knob(ui, ch, b, "sweep_round", "Open and close", pct);
         ui.vertical(|ui| {
             ui.checkbox(&mut b.sound.glide_always, "Always slide").on_hover_text("Also between notes that do not overlap");
+            ui.checkbox(&mut b.sound.sweep_low, "Low layer bends too").on_hover_text("Off, the low layer stays on its note while sweeps and bends move the rest");
             ui.checkbox(&mut b.sound.restart, "Start afresh").on_hover_text("Overlapping notes start over instead of flowing on");
         });
     });
