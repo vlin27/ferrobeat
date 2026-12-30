@@ -51,6 +51,11 @@ Ferrobeat has an MCP server. Turn it on under Options, AI control. That window a
 It only listens on this computer, starts switched off every time, and each edit is one undo step. The assistant can
 edit, play and export to new WAV files. It cannot open project files or save over them.
 
+## Add singing
+
+[Ferrovox](singer/README.md), in `singer/`, is a second MCP server that sings. The assistant writes lyrics and a melody
+for the open song, Ferrovox turns them into a vocal, and Ferrobeat places it on the playlist.
+
 ## Use VST3 plugins
 
 Install plugins in the usual folder: `C:\Program Files\Common Files\VST3` on Windows, `~/.vst3` or `/usr/lib/vst3` on
@@ -84,6 +89,7 @@ VST2 and CLAP plugins, hearing the microphone through the app, ASIO.
 | `src/tools.rs` | The edits an AI assistant can make |
 | `src/mcp.rs` | The MCP server and its link to the open app |
 | `src/ui/` | The window |
+| `singer/` | Ferrovox, the singer. Python, on its own |
 
 The one rule to keep: `Engine::process` runs on the audio thread and must never allocate, free, wait for a
 lock or touch files. The UI edits its own `Project`, compiles it into an immutable `Song`, and sends that

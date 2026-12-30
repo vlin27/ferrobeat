@@ -1,0 +1,37 @@
+[project]
+name = "ferrovox"
+version = "0.1.0"
+description = "Sings lyrics to a melody, for Ferrobeat"
+requires-python = ">=3.11,<3.13"
+dependencies = ["mcp>=2.4,<3", "numpy>=1.26", "scipy", "soundfile"]
+
+[project.optional-dependencies]
+# What SoulX-Singer needs to sing. Its model code breaks on transformers 5.
+model = [
+    "accelerate",
+    "huggingface_hub",
+    "librosa",
+    "numba>=0.61", # or the resolver picks one too old to install
+    "omegaconf",
+    "torch",
+    "torchaudio",
+    "tqdm",
+    "transformers==4.41.2",
+]
+
+[project.scripts]
+ferrovox = "ferrovox.cli:main"
+
+[dependency-groups]
+dev = ["pytest", "librosa", "numba>=0.61"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 120
+lint.ignore = ["E501"]

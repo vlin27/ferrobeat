@@ -10,7 +10,8 @@ pub const INSTRUCTIONS: &str = "Edits the song that is open in Ferrobeat, a patt
 Call get_song first. Channels, patterns, inserts and clips are numbered from 0. Time inside a pattern is in steps: \
 16 steps is one bar, a beat is 4 steps, and fractions such as 0.5 are fine. Middle C is key 60, written C5. \
 A song is patterns of notes placed as clips on the playlist. Volumes run from 0 to 1.25, where 1 is unity gain. \
-Every edit is one undo step, and the person can undo it with Ctrl+Z. Saving is left to the person.";
+Every edit is one undo step, and the person can undo it with Ctrl+Z. Saving is left to the person. \
+For singing, the separate Ferrovox server makes vocals to place with add_audio_clip.";
 
 fn tool(name: &str, about: &str, props: Value, required: &[&str]) -> Value {
     let read = name.starts_with("get_");
