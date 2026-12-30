@@ -338,6 +338,7 @@ settings!(Sampler {
     looped: bool = false, "Repeat the part between start and end while the note is held. Needs one_shot off";
     reverse: bool = false, "Play backwards";
     slices: Vec<f32> = vec![], "Where the file is cut, in seconds. Each key from root upwards plays one slice at its own pitch";
+    pads: Vec<Pad> = vec![], "What single slices have for themselves, in the order of the slices. set_slice changes them";
     filter_on: bool = false, "Switch for the filter";
     filter: Filter = Filter::Low, "Low, Band, High or Notch";
     steep: bool = false, "Filter twice as steeply, 24 dB per octave";
@@ -349,6 +350,11 @@ settings!(Sampler {
     ---
     start = 0.0 in 0.0, 1.0, "Where to start, as a part of the file";
     end = 1.0 in 0.0, 1.0, "Where to stop, as a part of the file";
+    loop_from = 0.0 in 0.0, 1.0, "Where the loop goes back to, as a part of the file. At or before start, the whole part repeats";
+    loop_fade = 0.01 in 0.0, 2.0, "Seconds over which the end of the loop blends into its beginning. Longer hides the seam of a held sound";
+    level = 1.0 in 0.0, 10.0, "Multiplies the loudness of the recording";
+    file_bpm = 0.0 in 0.0, 400.0, "The recording's own tempo, to stretch it to the song's without changing its pitch. 0 leaves its speed alone. Cannot be automated";
+    shift = 0.0 in -24.0, 24.0, "Pitch in semitones without changing the speed. Cannot be automated";
     tune = 0.0 in -24.0, 24.0, "Pitch in semitones, which also changes the speed";
     cutoff = 2500.0 in 30.0, 18000.0 log, "Filter frequency in Hz";
     resonance = 0.2 in 0.0, 1.0, "Emphasis at the filter frequency";
@@ -738,7 +744,103 @@ pub struct Motion {
     pub rise: f32,
     pub wave: Wave,
 }
+/// What one slice of a recording has for itself.
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Pad {
+    pub level: f32,
+    /// From -1, left, to 1, right.
+    pub pan: f32,
+    /// Semitones, which also change the speed.
+    pub tune: f32,
+    pub reverse: bool,
+}
+impl Default for Pad {
+    fn default() -> Self {
+        Pad { level: 1.0, pan: 0.0, tune: 0.0, reverse: false }
+    }
+}
+impl Pad {
+    pub const LEVEL: Range = Range { lo: 0.0, hi: 4.0, log: false };
+    pub const PAN: Range = Range { lo: -1.0, hi: 1.0, log: false };
+    pub const TUNE: Range = Range { lo: -24.0, hi: 24.0, log: false };
+}
+
+/// A slice needs a key of its own, and the first is on C5.
+pub const MAX_SLICES: usize = 68;
+/// Seconds. Shorter slices would only click.
+pub const SHORTEST: f32 = 0.01;
+
 impl Sampler {
+    /// These are worked out before the sound plays, so no curve can move them.
+    pub const FIXED: [&'static str; 2] = ["file_bpm", "shift"];
+
+    /// The recording's own tempo, if it follows the song's.
+    pub fn follows(&self) -> Option<f32> {
+        (self.file_bpm > 0.0).then_some(self.file_bpm.max(20.0))
+    }
+    pub fn pad(&self, slice: usize) -> Pad {
+        self.pads.get(slice).copied().unwrap_or_default()
+    }
+    pub fn pad_mut(&mut self, slice: usize) -> &mut Pad {
+        if self.pads.len() <= slice {
+            self.pads.resize(slice + 1, Pad::default());
+        }
+        &mut self.pads[slice]
+    }
+    /// Cuts at a second of the file. The new slice keeps the settings of the one it was part of.
+    /// None if another cut is too near, or there is no key left for it.
+    pub fn cut(&mut self, at: f32) -> Option<usize> {
+        let near = self.slices.iter().any(|t| (t - at).abs() < SHORTEST);
+        if near || at < 0.0 || !at.is_finite() || self.slices.len() >= MAX_SLICES {
+            return None;
+        }
+        let i = self.slices.partition_point(|t| *t < at);
+        self.slices.insert(i, at);
+        if i <= self.pads.len() {
+            let from = if i > 0 { self.pad(i - 1) } else { Pad::default() };
+            self.pads.insert(i, from);
+        }
+        Some(i)
+    }
+    /// Before a recording gets its first cut: makes what it plays now one slice, on C5.
+    pub fn cut_first(&mut self, x: &crate::dsp::Sample) {
+        if self.slices.is_empty() {
+            self.slices = vec![self.start * x.frames.len() as f32 / x.rate];
+            self.pads.clear();
+            (self.root, self.one_shot, self.looped) = (crate::model::STEP_KEY, true, false);
+        }
+    }
+    /// Takes a cut away, so its slice joins the one before.
+    pub fn join(&mut self, slice: usize) {
+        if slice < self.slices.len() {
+            self.slices.remove(slice);
+        }
+        if slice < self.pads.len() {
+            self.pads.remove(slice);
+        }
+    }
+    /// Moves a cut, but never past its neighbours.
+    pub fn move_cut(&mut self, slice: usize, to: f32) {
+        let lo = if slice > 0 { self.slices[slice - 1] + SHORTEST } else { 0.0 };
+        let hi = self.slices.get(slice + 1).map_or(f32::MAX, |t| t - SHORTEST);
+        self.slices[slice] = to.min(hi).max(lo);
+    }
+    /// Puts everything from a file in order.
+    pub fn tidy(&mut self) {
+        self.root = self.root.min(127);
+        self.tame();
+        self.slices.retain(|t| t.is_finite() && *t >= 0.0);
+        self.slices.sort_by(f32::total_cmp);
+        self.slices.truncate(128);
+        self.pads.truncate(self.slices.len());
+        for p in &mut self.pads {
+            for (v, r) in [(&mut p.level, Pad::LEVEL), (&mut p.pan, Pad::PAN), (&mut p.tune, Pad::TUNE)] {
+                tame(v, r.lo, r.hi);
+            }
+        }
+    }
+
     pub fn motion(&self, m: Moves) -> Motion {
         match m {
             Moves::Volume => Motion {

@@ -251,18 +251,26 @@ impl Song {
                 }),
             }
         }
+        // A recording that follows the tempo is longer or shorter by now, and so are its slices.
+        let mut project = project.clone();
+        for c in &mut project.channels {
+            if let Instrument::Sampler(s) = &mut c.instrument {
+                let by = crate::stretch::longer(s, project.bpm) as f32;
+                s.slices.iter_mut().for_each(|t| *t *= by);
+            }
+        }
         Song {
             samples,
             autos,
             audio: vec![None; project.audio.len()],
-            tempo: [Tempo::flat(project.bpm), Tempo::new(project)],
-            graph: Graph::new(project, &[], &[]),
+            tempo: [Tempo::flat(project.bpm), Tempo::new(&project)],
+            graph: Graph::new(&project, &[], &[]),
             nodes: vec![None; project.channels.len()],
             fx_nodes: vec![vec![]; project.inserts.len()],
             fx: vec![],
             pattern: (pe, plen as f64),
             song: (se, project.song_len() as f64),
-            project: project.clone(),
+            project,
         }
     }
 
@@ -1421,6 +1429,54 @@ mod tests {
         r.cmds.push(Cmd::NoteOff { channel: 4, key: 50 }).ok().unwrap();
         e.process(&mut b);
         assert_eq!(shared.voices.load(Relaxed), 0);
+    }
+
+    #[test]
+    fn samples_loop_and_slices_play_their_own_way() {
+        // Four seconds in which the loudness tells which second of the file is heard.
+        let file = |n: usize| Sample { rate: 48000.0, frames: (0..n).map(|i| [i as f32 / 480_000.0; 2]).collect() };
+        let play = |key: u8, bpm: f32, x: Sample, s: Sampler| {
+            let mut p = Project::empty();
+            p.bpm = bpm;
+            p.inserts.iter_mut().for_each(|i| i.volume = 1.0);
+            let ch = p.add_channel("s", Instrument::Sampler(s));
+            p.channels[ch].volume = 1.0;
+            p.patterns[0].notes[ch].push(Note::new(0, BAR, key, 1.0));
+            let mut v = vec![None; p.channels.len()];
+            v[ch] = Some(Arc::new(x));
+            let y = render(Song::compile(&p, v, 0), false, 48000);
+            move |secs: f32| y[(secs * 48000.0) as usize][0] * 10.0
+        };
+        let near = |a: f32, b: f32| assert!((a - b).abs() < 0.02, "{a} is not {b}");
+        // From second 1 to 3, then again and again from 2 to 3.
+        let s = Sampler { one_shot: false, looped: true, start: 0.25, end: 0.75, loop_from: 0.5, ..Sampler::default() };
+        let y = play(60, 60.0, file(192_000), s.clone());
+        [(0.5, 1.5), (1.5, 2.5), (2.5, 2.5), (3.75, 2.75)].iter().for_each(|(t, v)| near(y(*t), *v));
+        // Halfway through the blend it is halfway between the end and what comes before the loop.
+        let y = play(60, 60.0, file(192_000), Sampler { loop_fade: 0.4, ..s.clone() });
+        near(y(1.8), (2.8 + 1.8) / 2.0);
+        near(y(2.1), 2.1);
+        // Backwards from second 3 to 1, then again from 2 to 1.
+        let y = play(60, 60.0, file(192_000), Sampler { reverse: true, ..s });
+        [(0.5, 2.5), (1.5, 1.5), (2.5, 1.5), (3.25, 1.75)].iter().for_each(|(t, v)| near(y(*t), *v));
+
+        let cut = Sampler { slices: vec![0.0, 1.0, 2.0], end: 0.75, ..Sampler::default() };
+        let mut s = cut.clone();
+        *s.pad_mut(1) = Pad { reverse: true, level: 0.5, ..Pad::default() };
+        *s.pad_mut(2) = Pad { tune: 12.0, pan: 1.0, ..Pad::default() };
+        let y = play(61, 60.0, file(192_000), s.clone());
+        near(y(0.25), 1.75 / 2.0);
+        near(y(1.05), 0.0);
+        let y = play(62, 60.0, file(192_000), s);
+        near(y(0.25), 0.0); // it is on the right
+        // The last slice ends where the sampler does.
+        let y = play(62, 60.0, file(192_000), cut.clone());
+        near(y(0.9), 2.9);
+        near(y(1.05), 0.0);
+        // Stretched to half the tempo, the file is twice as long, and a slice still begins at the same sound.
+        let y = play(61, 60.0, file(384_000), Sampler { file_bpm: 120.0, ..cut });
+        near(y(0.5), 2.5);
+        near(y(2.1), 0.0);
     }
 
     #[test]

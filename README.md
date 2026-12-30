@@ -41,7 +41,10 @@ Press F1 in the app for the shortcuts.
 - Synth with unison, sub, noise, pitch drop, filter and wobble; FM synth; plucked strings; 14 synthesised drums; sampler
 - Samples have a filter, and an envelope and wobble each for volume, pan, filter and pitch
 - 808s with slide notes, mono channels with glide, cut groups for hats
-- Slice a loop at every hit and play the slices from the keys
+- Sampler: record or load a sound, trim it, loop it, and play it in tune from the keys. It can find the note by itself
+- Slice a recording at every hit, by beats or by hand, and give each slice its own loudness, panning, pitch and direction
+- Stretch a sample to the song's tempo, or move its pitch and leave its speed alone
+- Resample: turn a note, a pattern or part of the song into a new sample. Files go to `Music/Ferrobeat/Samples`
 - VST3 instruments and effects, with their own windows
 
 **Writing**
@@ -90,6 +93,9 @@ It knows how 24 styles are usually made: tempo, chords, drums, sounds, arrangeme
 different every time. The assistant can then change every part of it, and its `listen` and `balance` tools measure the
 result and set the levels.
 
+It can sample too. "Chop up the piano" makes a recording of the song's own piano, cuts it and plays the pieces in a new
+order. It measures a recording to know its note, tempo and hits.
+
 The server only listens on this computer and starts switched off every time. Each edit to the song is one undo step.
 The assistant can also save and open songs when you ask. It never opens one while you have unsaved changes, never
 saves over another file, and before it first saves over your file it keeps your version next to it. It cannot record.
@@ -123,7 +129,7 @@ measurements, so they are further from the real thing.
 ## Not there yet
 
 VST2 and CLAP plugins, ASIO, MP3 export, time signatures other than 4/4. Pan, fine tuning, filter and release for each
-note only reach the built-in instruments, not VST3 ones. VST3 effects always come after the built-in ones on a track.
+note only reach the built-in instruments, not VST3 ones. A sampler plays one recording, not a different one for each key. VST3 effects always come after the built-in ones on a track.
 
 ## How the code is laid out
 
@@ -145,11 +151,12 @@ note only reach the built-in instruments, not VST3 ones. VST3 effects always com
 | `src/files.rs` | Projects, reading and writing sound files |
 | `src/midi.rs` | MIDI files |
 | `src/stretch.rs` | Fitting recordings to the tempo, and slicing them |
+| `src/sampling.rs` | What is in a recording, and making samples of the song's own sounds |
 | `src/listen.rs` | Measuring a mix |
 | `src/tools.rs` | The edits an AI assistant can make |
 | `src/styles.rs`, `src/styles.json` | How styles of music are made, and the first version of a song |
 | `src/mcp.rs` | The MCP server and its link to the open app |
-| `src/ui/` | The window. `sound.rs` holds Easy and Advanced |
+| `src/ui/` | The window. `sound.rs` holds Easy and Advanced, `sampler.rs` the sampler |
 | `measure/` | Python that measured the real instruments. Not needed to build |
 
 The one rule to keep: `Engine::process` runs on the audio thread and must never allocate, free, wait for a
