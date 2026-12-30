@@ -31,3 +31,7 @@ You cannot hear the song. Say so when you judge a sound, and rely on `listen`. I
 Loudness is measured in LUFS. A finished song is usually between -14 and -8. The genre's skill gives its own number.
 
 Faders are not decibels: a change is 40*log10(new/old) dB, so multiply `volume` by 0.89 for 2 dB quieter, 0.84 for 3 and 0.71 for 6. A number closer to 0 is louder.
+
+## Keep the bass clean
+
+A new song starts with a clean bass, except in song types built on growl, such as neurofunk or bass house. Add distortion only when the person or the genre asks for it, and a little at a time: `drive` 2 to 4 gives warmth, over 8 is plain distortion. A bass that is hard to hear on small speakers needs a little drive, not a lot. If someone calls it noisy or buzzy, use the recipe "Too buzzy".

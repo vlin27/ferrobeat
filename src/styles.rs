@@ -72,6 +72,9 @@ pub struct Style {
     /// Parts and effects this style does not have.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     without: Vec<String>,
+    /// The bass is meant to growl.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    grit: bool,
     beats: Vec<Beat>,
     #[serde(default)]
     fills: Vec<Beat>,
@@ -99,10 +102,17 @@ struct Book {
     levels: BTreeMap<String, f64>,
     fx: BTreeMap<String, Map<String, Value>>,
     sends: BTreeMap<String, f64>,
+    /// Settings that take the buzz out of a synthetic bass, by its sound.
+    clean: BTreeMap<String, Map<String, Value>>,
     styles: Vec<Style>,
 }
 static BOOK: LazyLock<Book> =
     LazyLock::new(|| serde_json::from_str(include_str!("styles.json")).expect("the built-in styles are valid"));
+
+/// Settings that take the buzz out of a synthetic bass, if this sound has any.
+pub fn clean(sound: &str) -> Option<&'static Map<String, Value>> {
+    BOOK.clean.get(sound)
+}
 
 /// The parts a song can have, in the order they are added.
 const PARTS: [&str; 6] = ["bass", "chords", "pad", "strings", "pluck", "lead"];
@@ -685,6 +695,8 @@ pub fn start(p: &mut Project, a: &Value, own: &[Preset]) -> Result<Value, String
     tools::no_strangers(a, &START_ARGS)?;
     let style = need_style(a)?;
     let recipes = skills::asked(style, a)?;
+    // A bass sound that the caller names is taken as it is.
+    let own_bass = a["sounds"]["bass"].is_string();
     let a = &skills::fill(a, &recipes);
     if tools::arg::<String>(a, "brief")?.is_none_or(|b| b.trim().is_empty()) {
         return Err(
@@ -908,6 +920,11 @@ pub fn start(p: &mut Project, a: &Value, own: &[Preset]) -> Result<Value, String
         };
         if s.mono {
             m.call("set_channel", json!({"channel": ch, "mono": true, "glide": s.glide}))?;
+        }
+        // Buzz is easy to add and tiring to hear, so only a sound that asks for it keeps it.
+        let gritty = style.grit || recipes.iter().any(|r| r.grit) || own_bass;
+        if let Some(settings) = clean(&sound).filter(|_| *part == *"bass" && !gritty) {
+            m.call("set_channel", json!({"channel": ch, "settings": settings}))?;
         }
         if s.sub && presets::find("Sub bass", own).is_some() {
             let r = m.call(

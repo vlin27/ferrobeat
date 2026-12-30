@@ -146,6 +146,15 @@ fn bands(spec: &[f64], rate: f32) -> [f64; 7] {
     })
 }
 
+/// How much of a bass is buzz: its sound from 400 Hz to 6 kHz, in dB below the whole of it.
+#[cfg(test)]
+pub fn buzz(x: &[[f32; 2]], rate: f32) -> f64 {
+    let spec = spectrum(x);
+    let hz = |k: usize| k as f32 * rate / WINDOW as f32;
+    let part: f64 = spec.iter().enumerate().filter(|(k, _)| (400.0..6000.0).contains(&hz(*k))).map(|x| x.1).sum();
+    db(part / spec.iter().sum::<f64>().max(1e-12))
+}
+
 /// How strong each of the twelve notes is, strongest first.
 fn notes(spec: &[f64], rate: f32) -> Vec<(usize, f64)> {
     let mut sum = [0.0f64; 12];
@@ -226,7 +235,7 @@ pub fn report(p: &Project, r: &Rendered, rate: u32, bars: &[usize], from: u32) -
                 continue;
             }
             say(format!(
-                "{n} has short peaks far above its loudness, which use up room. Give it a compressor with comp_attack 0.0005 and ratio 6 or more, or some drive."
+                "{n} has short peaks far above its loudness, which use up room. Give it a compressor with comp_attack 0.0005 and ratio 6 or more. Drive would do it too, but makes a bass buzz."
             ));
         }
     }

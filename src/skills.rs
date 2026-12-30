@@ -55,6 +55,12 @@ pub struct Recipe {
     /// What is left to do by hand.
     #[serde(default)]
     then: String,
+    /// The bass is meant to growl. Without this, a synthetic bass starts clean.
+    #[serde(default)]
+    pub grit: bool,
+    /// Takes the buzz out of the sound itself, as far as its own settings allow.
+    #[serde(default)]
+    clean: bool,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -246,6 +252,15 @@ pub fn turn(p: &mut Project, r: &Recipe, only: Option<&[String]>, own: &[Preset]
                     None => {}
                 }
             };
+            // The buzz starts in the sound itself, so it is taken out there first.
+            let clean = channel.filter(|_| r.clean).and_then(|c| styles::clean(&p.channels[c].sound));
+            for (k, v) in clean.into_iter().flatten() {
+                let Some(c) = channel else { continue };
+                if sound_now(p, c, k).as_f64().is_some_and(|is| v.as_f64().is_some_and(|new| new < is)) {
+                    let args = json!({"channel": c, "settings": {k: v}});
+                    set(p, k, "set_channel", args, &|p| sound_now(p, c, k));
+                }
+            }
             for (k, v) in &t.sound {
                 let Some(c) = channel else { continue };
                 let args = json!({"channel": c, "settings": {k: v}});
@@ -633,7 +648,7 @@ mod tests {
             assert!(!s.name.is_empty() && s.name.len() <= 64 && s.name == slug(&s.name), "{}", s.name);
             assert!((20..=1024).contains(&s.description.len()), "{}", s.name);
             assert!(s.text.starts_with("---\nname: ") && s.body().starts_with("# "), "{}", s.name);
-            assert!(s.text.len() < 16_000, "{} is too long to read in one go: {}", s.name, s.text.len());
+            assert!(s.text.len() < 17_000, "{} is too long to read in one go: {}", s.name, s.text.len());
         }
     }
 
@@ -804,5 +819,75 @@ mod tests {
                 assert!(crate::presets::find(n.as_str().unwrap(), &[]).is_some(), "{}: {n}", r.name);
             }
         }
+    }
+
+    /// The bass of a new song by itself: how much of it is buzz, in dB below the whole.
+    fn bass_buzz(style: &str, kind: Option<&str>, words: &[&str]) -> Option<(String, f64)> {
+        let mut p = Project::demo();
+        let mut args = json!({"style": style, "brief": "just make it", "seed": 3, "words": words});
+        if let Some(k) = kind {
+            args["kind"] = json!(k);
+        }
+        tools::edit(&mut p, "start_song", &args, &[])?.ok()?;
+        let of: Vec<usize> = tracks(&p, "bass").iter().chain(&tracks(&p, "sub")).filter_map(|t| t.0).collect();
+        let name = p.channels[*of.first()?].sound.clone();
+        let count = |i: &usize| of.iter().map(|c| p.patterns[*i].notes[*c].len()).sum::<usize>();
+        let busiest = (0..p.patterns.len()).max_by_key(count)?;
+        for pattern in &mut p.patterns {
+            pattern.notes.iter_mut().enumerate().filter(|(c, _)| !of.contains(c)).for_each(|x| x.1.clear());
+        }
+        let rate = 24_000;
+        let song = crate::engine::Song::compile(&p, vec![None; p.channels.len()], busiest);
+        let part = Some((0.0, 4.0 * crate::model::BAR as f64));
+        let r = crate::engine::render_part(song, false, rate, part, true);
+        let mut inserts: Vec<_> = of.iter().map(|c| p.channels[*c].insert).collect();
+        inserts.dedup();
+        let mut sum = vec![[0.0; 2]; r.master.len()];
+        for x in inserts.iter().flat_map(|i| r.taps.inserts[*i].iter().enumerate()) {
+            sum[x.0][0] += x.1[0];
+            sum[x.0][1] += x.1[1];
+        }
+        Some((name, crate::listen::buzz(&sum, rate as f32)))
+    }
+
+    #[test]
+    fn a_bass_only_buzzes_where_it_should() {
+        let buzz = |s, k, w: &[&str]| bass_buzz(s, k, w).unwrap().1;
+        let clean =
+            [("House", Some("Deep house beat")), ("House", None), ("Drum and bass", Some("Roller")), ("Pop", None)];
+        for (s, k) in clean {
+            let b = buzz(s, k, &[]);
+            assert!(b < -19.0, "{s}, {k:?}: {b:.1} dB");
+        }
+        assert!(buzz("Drum and bass", Some("Neurofunk"), &[]) > -17.0, "neurofunk growls");
+        let (plain, gritty) = (buzz("House", None, &[]), buzz("House", None, &["Gritty"]));
+        assert!(gritty > plain + 3.0, "{plain:.1} and {gritty:.1}");
+        for (s, k) in [("House", "Bass house"), ("House", "Hard house"), ("Drum and bass", "Neurofunk")] {
+            let (growl, fixed) = (buzz(s, Some(k), &[]), buzz(s, Some(k), &["Too buzzy"]));
+            assert!(fixed < growl - 4.0, "{k}: {growl:.1} and {fixed:.1}");
+        }
+    }
+
+    #[test]
+    #[ignore = "prints how buzzy every bass is"]
+    fn print_bass_buzz() {
+        let all: Vec<_> = BOOK
+            .genres
+            .iter()
+            .flat_map(|g| {
+                std::iter::once((g.style.as_str(), None)).chain(g.kinds.iter().map(|k| (&*g.style, Some(&*k.name))))
+            })
+            .collect();
+        std::thread::scope(|s| {
+            for part in all.chunks(all.len().div_ceil(4)) {
+                s.spawn(move || {
+                    for (g, k) in part {
+                        if let Some((n, b)) = bass_buzz(g, *k, &[]) {
+                            println!("BUZZ {b:6.1} | {g} | {} | {n}", k.unwrap_or("-"));
+                        }
+                    }
+                });
+            }
+        });
     }
 }

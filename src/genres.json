@@ -55,7 +55,7 @@
    "means": "More low end and denser drums",
    "start": {"energy": 0.85},
    "turn": [
-    {"track": "bass", "fx": {"low": 2, "drive": 9}, "why": "More weight and grit"},
+    {"track": "bass", "fx": {"low": 2, "drive": 4}, "why": "More weight and grit"},
     {"track": "Kick", "fx": {"shaper_attack": 0.35, "clipper_gain": 3}, "why": "Hits harder"}
    ],
    "levels": {"bass": 1.5, "Kick": 1, "pad": -2}
@@ -69,7 +69,8 @@
     {"track": "bass", "fx": {"drive": 15, "drive_hard": true}, "why": "Hard distortion"},
     {"track": "Snare", "fx": {"shaper_attack": 0.5, "drive": 5}, "why": "A crack"}
    ],
-   "levels": {"bass": 1.5, "Snare": 1}
+   "levels": {"bass": 1.5, "Snare": 1},
+   "grit": true
   },
   {
    "name": "Soft",
@@ -172,7 +173,8 @@
    "also": ["dirty", "raw", "rough"],
    "means": "Audible distortion on bass and drums",
    "start": {"energy": 0.7},
-   "turn": [{"track": "bass", "fx": {"drive": 12}, "why": "Grit"}, {"track": "drums", "fx": {"drive": 5, "drive_mix": 0.5}, "why": "Some of the same"}]
+   "turn": [{"track": "bass", "fx": {"drive": 12}, "why": "Grit"}, {"track": "drums", "fx": {"drive": 5, "drive_mix": 0.5}, "why": "Some of the same"}],
+   "grit": true
   },
   {
    "name": "Clean",
@@ -200,7 +202,7 @@
    "also": ["thick", "full", "bigger"],
    "means": "Denser, more body",
    "turn": [
-    {"track": "bass", "fx": {"drive": 7, "low": 1.5}, "why": "Thicker"},
+    {"track": "bass", "fx": {"drive": 4, "low": 1.5}, "why": "Thicker"},
     {
      "track": "chords",
      "fx": {"chorus_on": true, "chorus_mix": 0.3, "bands_on": true, "band3": "Bell", "band3_freq": 250, "band3_gain": 2.5},
@@ -422,10 +424,18 @@
    "means": "A problem: nothing between 150 and 300 Hz",
    "turn": [
     {"track": "chords", "fx": {"bands_on": true, "band3": "Bell", "band3_freq": 250, "band3_gain": 3}, "why": "Body"},
-    {"track": "bass", "fx": {"drive_on": true, "drive": 7}, "why": "Overtones that small speakers can play"}
+    {"track": "bass", "fx": {"drive_on": true, "drive": 4}, "why": "Overtones that small speakers can play"}
    ],
    "levels": {"bass": 1},
    "then": "Or copy the chords one octave lower, quietly."
+  },
+  {
+   "name": "Too buzzy",
+   "also": ["buzzy", "noisy bass", "bass too noisy", "buzzy bass", "clean bass", "cleaner bass", "less distortion", "too distorted", "fizzy"],
+   "means": "The bass has too much above its own note",
+   "turn": [{"track": "bass", "fx": {"drive_on": false, "bands_on": true, "band7": "HighCut", "band7_freq": 400}, "why": "No distortion, and the buzz goes"}],
+   "then": "Still buzzing: lower the sound's own drive and cutoff, or use Sub bass.",
+   "clean": true
   },
   {
    "name": "Too boxy",
@@ -519,7 +529,8 @@
       }
      ],
      "levels": {"bass": 4, "Sub": -2, "pad": -4, "chords": -3},
-     "then": "Automate the bass's cutoff or lfo_steps so no two bars growl the same way. Leave short holes before the snare."
+     "then": "Automate the bass's cutoff or lfo_steps so no two bars growl the same way. Leave short holes before the snare.",
+     "grit": true
     },
     {
      "name": "Jump up",
@@ -536,7 +547,8 @@
       {"track": "Kick", "fx": {"shaper_attack": 0.3}, "why": "Punch through the bass"}
      ],
      "levels": {"bass": 2, "chords": -4},
-     "then": "Write the bass as question and answer: one bar low, one bar an octave up. Repeat it exactly."
+     "then": "Write the bass as question and answer: one bar low, one bar an octave up. Repeat it exactly.",
+     "grit": true
     },
     {
      "name": "Roller",
@@ -546,8 +558,8 @@
      "turn": [
       {
        "track": "bass",
-       "sound": {"detune": 14, "cutoff": 900},
-       "fx": {"drive": 5, "bands_on": true, "band7": "HighCut", "band7_freq": 1400, "duck": 0.6},
+       "sound": {"detune": 14, "cutoff": 420},
+       "fx": {"drive": 3, "bands_on": true, "band7": "HighCut", "band7_freq": 900, "duck": 0.6},
        "why": "Round and dark, so it can repeat for minutes"
       },
       {"track": "Hat", "fx": {"high": -3}, "why": "Behind the groove, not in front"}
@@ -815,7 +827,8 @@
       {"track": "lead", "fx": {"width": 1.6, "crush_bits": 11, "crush_mix": 0.25}, "why": "A wide wall with a digital edge"}
      ],
      "levels": {"bass": 1.5, "lead": 2},
-     "then": "The lead is a two-bar loop of short stabs, played almost all the time."
+     "then": "The lead is a two-bar loop of short stabs, played almost all the time.",
+     "grit": true
     },
     {
      "name": "Plugg",
@@ -841,7 +854,7 @@
      },
      "turn": [
       {"track": "chords", "fx": {"bands_on": true, "band7": "HighCut", "band7_freq": 3000}, "why": "Dull and close"},
-      {"track": "bass", "fx": {"drive": 8}, "why": "Present on small speakers"}
+      {"track": "bass", "fx": {"drive": 4}, "why": "Present on small speakers"}
      ],
      "levels": {"pad": 1},
      "then": "Use the second note of the phrygian scale, one semitone above the key, as the scary note."
@@ -853,7 +866,8 @@
      "start": {"bpm": 145, "energy": 1, "brightness": 0.65, "sounds": {"lead": "Hoover", "strings": "Epic brass", "bass": "808 distorted"}},
      "turn": [{"track": "Clap", "fx": {"reverb_on": true, "reverb_mix": 0.2}, "why": "Large"}, {"track": "bass", "fx": {"drive": 12}, "why": "Driven"}],
      "levels": {"bass": 2, "lead": 2},
-     "then": "In the drop leave only lead, 808 and clap."
+     "then": "In the drop leave only lead, 808 and clap.",
+     "grit": true
     },
     {
      "name": "Melodic trap beat",
@@ -898,7 +912,7 @@
      "means": "Colder and more broken, with big 808 slides",
      "start": {"bpm": 142, "energy": 0.65, "brightness": 0.3, "sounds": {"strings": "Staccato strings", "chords": "Dark piano"}},
      "turn": [
-      {"track": "bass", "fx": {"drive": 9}, "why": "Slides stay audible on a phone"},
+      {"track": "bass", "fx": {"drive": 4}, "why": "Slides stay audible on a phone"},
       {"track": "strings", "fx": {"width": 1.2}, "why": "Short and close"}
      ],
      "levels": {"Rim": 1.5},
@@ -914,7 +928,8 @@
       {"track": "Kick", "fx": {"shaper_attack": 0.3, "shaper_sustain": -0.3}, "why": "Short and hard"}
      ],
      "levels": {"bass": 2},
-     "then": "Resample the choir, pitch it up 3 to 5 semitones and chop it with slice_sample."
+     "then": "Resample the choir, pitch it up 3 to 5 semitones and chop it with slice_sample.",
+     "grit": true
     },
     {
      "name": "Melodic drill",
@@ -1050,7 +1065,8 @@
       {"track": "lead", "fx": {"drive": 6, "high": 3}, "why": "A sharp, metallic cowbell"},
       {"track": "master", "fx": {"clipper_gain": 3}, "why": "One solid block"}
      ],
-     "levels": {"bass": 2, "lead": 1}
+     "levels": {"bass": 2, "lead": 1},
+     "grit": true
     },
     {
      "name": "Brazilian phonk beat",
@@ -1060,7 +1076,8 @@
      "drums": {"Kick": "X--X--X---X-X---"},
      "turn": [{"track": "bass", "fx": {"drive": 18, "drive_hard": true, "crush_bits": 10, "crush_mix": 0.3}, "why": "Broken on purpose, still tuned"}],
      "levels": {"bass": 2.5},
-     "then": "Leave the beat almost bare: a voice or one stab over it is enough."
+     "then": "Leave the beat almost bare: a voice or one stab over it is enough.",
+     "grit": true
     },
     {
      "name": "Memphis phonk",
@@ -1069,7 +1086,7 @@
      "start": {"bpm": 122, "energy": 0.4, "brightness": 0.25},
      "drums": {"Vinyl": "X==============="},
      "turn": [
-      {"track": "bass", "fx": {"drive": 7}, "why": "Less distortion, more weight"},
+      {"track": "bass", "fx": {"drive": 4}, "why": "Less distortion, more weight"},
       {"track": "master", "fx": {"bands_on": true, "band7": "HighCut", "band7_freq": 8000, "crush_bits": 12, "crush_mix": 0.25}, "why": "Cassette"}
      ],
      "levels": {"Vinyl": 3}
@@ -1140,7 +1157,8 @@
       {"track": "lead", "fx": {"width": 1.4}, "why": "Rave hoover, wide"}
      ],
      "levels": {"bass": 2, "lead": 2, "Kick": 1},
-     "then": "Add a snare roll of 2 bars before each main part and one shouted sample. Original tracks run 145 to 155 BPM and last 6 minutes or more."
+     "then": "Add a snare roll of 2 bars before each main part and one shouted sample. Original tracks run 145 to 155 BPM and last 6 minutes or more.",
+     "grit": true
     },
     {
      "name": "Tech house",
@@ -1148,7 +1166,7 @@
      "means": "Bass groove and percussion, hardly any chords",
      "start": {"bpm": 126, "energy": 0.75, "brightness": 0.5, "without": ["pad", "strings", "chords"], "sounds": {"bass": "House bass"}},
      "turn": [
-      {"track": "bass", "fx": {"drive": 7, "shaper_sustain": -0.4}, "why": "Short, dry and punchy"},
+      {"track": "bass", "fx": {"drive": 4, "shaper_sustain": -0.4}, "why": "Short, dry and punchy"},
       {"track": "Kick", "fx": {"shaper_sustain": -0.2}, "why": "Tight"}
      ],
      "levels": {"bass": 2, "Shaker": 2},
@@ -1172,7 +1190,8 @@
      "means": "House drums with a talking, metallic bass hook",
      "start": {"bpm": 126, "energy": 0.9, "brightness": 0.5, "sounds": {"bass": "Growl bass"}, "without": ["pad", "strings"]},
      "turn": [{"track": "bass", "fx": {"drive": 10, "shaper_sustain": -0.4, "width": 0}, "why": "Short and rude"}],
-     "levels": {"bass": 2.5, "chords": -3}
+     "levels": {"bass": 2.5, "chords": -3},
+     "grit": true
     },
     {
      "name": "Tropical house",
@@ -1196,7 +1215,8 @@
       }
      ],
      "levels": {"bass": 2},
-     "then": "Automate the bass's cutoff between 200 and 2000 Hz over 16 bars, then raise resonance."
+     "then": "Automate the bass's cutoff between 200 and 2000 Hz over 16 bars, then raise resonance.",
+     "grit": true
     },
     {
      "name": "Progressive house",
@@ -1242,7 +1262,7 @@
      "start": {"bpm": 148, "energy": 1, "brightness": 0.5, "without": ["strings", "pad"]},
      "turn": [
       {"track": "Kick", "fx": {"drive": 10, "clipper_gain": 4, "clipper_ceiling": -3}, "why": "Driven until it growls"},
-      {"track": "bass", "fx": {"drive": 8, "duck": 0.85, "duck_release": 0.14}, "why": "Rumble that fills the space between kicks"}
+      {"track": "bass", "fx": {"drive": 4, "duck": 0.85, "duck_release": 0.14}, "why": "Rumble that fills the space between kicks"}
      ],
      "levels": {"Kick": 1}
     },
@@ -1430,7 +1450,8 @@
       {"track": "Snare", "fx": {"shaper_attack": 0.4, "clipper_gain": 4}, "why": "Huge"}
      ],
      "levels": {"bass": 2.5, "Snare": 2},
-     "then": "Change lfo_steps between 4, 2, 1.333 and 1 inside each bar with write_automation."
+     "then": "Change lfo_steps between 4, 2, 1.333 and 1 inside each bar with write_automation.",
+     "grit": true
     },
     {
      "name": "Riddim",
@@ -1445,7 +1466,8 @@
        "why": "Triplet wobble, always the same"
       }
      ],
-     "levels": {"bass": 2}
+     "levels": {"bass": 2},
+     "grit": true
     },
     {
      "name": "Melodic dubstep beat",
@@ -1526,7 +1548,7 @@
      "means": "Fast night driving",
      "start": {"bpm": 108, "energy": 0.75, "brightness": 0.6, "sounds": {"bass": "Synthwave bass", "lead": "Saw lead"}},
      "turn": [
-      {"track": "bass", "fx": {"duck": 0.6, "drive": 5}, "why": "Steady motor"},
+      {"track": "bass", "fx": {"duck": 0.6, "drive": 4}, "why": "Steady motor"},
       {"track": "Snare", "fx": {"reverb_on": true, "size": 0.75, "reverb_mix": 0.35}, "why": "The gated eighties snare"}
      ],
      "levels": {"bass": 1.5}
@@ -1537,7 +1559,8 @@
      "means": "Distorted and threatening",
      "start": {"bpm": 124, "energy": 0.95, "brightness": 0.4, "sounds": {"pad": "Warm pad", "lead": "Square lead"}},
      "turn": [{"track": "bass", "fx": {"drive": 15, "drive_hard": true}, "why": "Aggressive"}, {"track": "lead", "fx": {"drive": 8}, "why": "Rough"}],
-     "levels": {"bass": 2.5}
+     "levels": {"bass": 2.5},
+     "grit": true
     },
     {
      "name": "Vaporwave beat",
@@ -1590,7 +1613,7 @@
      "also": ["hard amapiano", "tech amapiano", "quantum amapiano"],
      "means": "Hard, dry log drums for dancers",
      "start": {"bpm": 114, "energy": 0.9, "brightness": 0.4, "without": ["pad", "strings"]},
-     "turn": [{"track": "bass", "fx": {"drive": 9, "shaper_attack": 0.4}, "why": "Knock and grit"}],
+     "turn": [{"track": "bass", "fx": {"drive": 4, "shaper_attack": 0.4}, "why": "Knock and grit"}],
      "levels": {"bass": 2.5, "chords": -3},
      "then": "Give the log drum bursts of 2 and 3 quick notes and slides at the end of 4 bars."
     },
@@ -1621,7 +1644,7 @@
      "also": ["vocal amapiano", "amapiano pop"],
      "means": "Catchy, with space for a singer",
      "start": {"bpm": 113, "energy": 0.6, "brightness": 0.6, "form": "club", "minutes": 3.5},
-     "turn": [{"track": "bass", "fx": {"drive": 6}, "why": "Audible on phones"}],
+     "turn": [{"track": "bass", "fx": {"drive": 4}, "why": "Audible on phones"}],
      "levels": {"lead": -1}
     }
    ],
@@ -1656,7 +1679,7 @@
      "also": ["party afrobeats", "street afrobeats", "afro banger"],
      "means": "Faster and louder, with horns",
      "start": {"bpm": 110, "energy": 0.85, "brightness": 0.65, "sounds": {"strings": "Pop horns", "bass": "Log drum"}},
-     "turn": [{"track": "bass", "fx": {"drive": 7}, "why": "Knocks"}],
+     "turn": [{"track": "bass", "fx": {"drive": 4}, "why": "Knocks"}],
      "levels": {"bass": 1.5, "strings": 2}
     },
     {
@@ -1693,7 +1716,7 @@
      "also": ["old school reggaeton", "club reggaeton", "hard reggaeton"],
      "means": "Dark, raw and heavy for the club",
      "start": {"bpm": 96, "energy": 0.9, "brightness": 0.35, "without": ["pluck", "strings"]},
-     "turn": [{"track": "bass", "fx": {"drive": 9}, "why": "Heavy and gritty"}, {"track": "Snare", "fx": {"shaper_attack": 0.4}, "why": "Dry and hard"}],
+     "turn": [{"track": "bass", "fx": {"drive": 4}, "why": "Heavy and gritty"}, {"track": "Snare", "fx": {"shaper_attack": 0.4}, "why": "Dry and hard"}],
      "levels": {"bass": 2, "Snare": 1.5}
     },
     {
@@ -1806,7 +1829,7 @@
      "means": "Four on the floor and a warping bass",
      "start": {"bpm": 134, "energy": 0.85, "brightness": 0.5, "sounds": {"bass": "Reese bass"}},
      "drums": {"Kick": "X---X---X---X---"},
-     "turn": [{"track": "bass", "sound": {"lfo_sync": true, "lfo_steps": 6, "lfo_cutoff": 2}, "fx": {"drive": 9}, "why": "Warps and growls"}],
+     "turn": [{"track": "bass", "sound": {"lfo_sync": true, "lfo_steps": 6, "lfo_cutoff": 2}, "fx": {"drive": 4}, "why": "Warps and growls"}],
      "levels": {"bass": 2}
     },
     {
@@ -1815,7 +1838,8 @@
      "means": "Loud, cheeky bass melodies",
      "start": {"bpm": 136, "energy": 0.95, "brightness": 0.6, "sounds": {"bass": "Reese bass"}, "without": ["pad", "strings"]},
      "turn": [{"track": "bass", "sound": {"lfo_sync": true, "lfo_steps": 2, "lfo_cutoff": 2.5}, "fx": {"drive": 12, "multi_lift": 0.3}, "why": "Up front"}],
-     "levels": {"bass": 2.5}
+     "levels": {"bass": 2.5},
+     "grit": true
     },
     {
      "name": "Future garage",
@@ -1925,7 +1949,8 @@
       {"track": "Kick", "fx": {"shaper_attack": 0.6}, "why": "A click that is heard through guitars"}
      ],
      "levels": {"chords": 3, "Kick": 1},
-     "then": "Copy the guitar to a second channel, change its notes slightly, and pan them -0.9 and 0.9."
+     "then": "Copy the guitar to a second channel, change its notes slightly, and pan them -0.9 and 0.9.",
+     "grit": true
     },
     {
      "name": "Punk rock",
@@ -1942,7 +1967,8 @@
      "rows": {"bass": ["1-1-1-1-1-1-1-1-"], "chords": ["x-x-x-x-x-x-x-x-"]},
      "turn": [{"track": "bass", "fx": {"drive": 7}, "why": "Pick attack"}],
      "levels": {"chords": 2.5},
-     "then": "Two guitar takes, far left and far right."
+     "then": "Two guitar takes, far left and far right.",
+     "grit": true
     },
     {
      "name": "Indie rock",
@@ -2010,7 +2036,8 @@
       {"track": "Kick", "fx": {"drive": 14, "drive_hard": true}, "why": "Torn apart"},
       {"track": "lead", "fx": {"drive": 12, "mid": 5, "mid_freq": 2500}, "why": "A screech"}
      ],
-     "levels": {"Kick": 1.5}
+     "levels": {"Kick": 1.5},
+     "grit": true
     },
     {
      "name": "Happy hardcore",
@@ -2028,7 +2055,8 @@
      "drums": {"Kick": "X---X---X---X---"},
      "turn": [{"track": "Kick", "fx": {"drive": 18, "drive_hard": true, "shaper_sustain": -0.3}, "why": "Fully clipped"}],
      "levels": {"Kick": 2},
-     "then": "Up to 220 BPM is still the style."
+     "then": "Up to 220 BPM is still the style.",
+     "grit": true
     }
    ],
    "avoid": ["A soft or short kick.", "A separate loud bass under the kick's tail.", "Swing."],
@@ -2076,7 +2104,7 @@
      "start": {"bpm": 116, "energy": 0.8, "brightness": 0.65, "sounds": {"bass": "Funk bass", "chords": "Electric piano"}},
      "turn": [
       {"track": "strings", "fx": {"duck_on": true, "duck_from": "Kick", "duck": 0.55, "duck_release": 0.18}, "why": "Pumps with the kick"},
-      {"track": "bass", "fx": {"drive": 5}, "why": "Tight and warm"}
+      {"track": "bass", "fx": {"drive": 4}, "why": "Tight and warm"}
      ],
      "levels": {"Kick": 1}
     }
@@ -2126,7 +2154,8 @@
       {"track": "bass", "fx": {"drive": 18, "drive_hard": true}, "why": "Blown out"},
       {"track": "chords", "fx": {"multi_lift": 0.5, "crush_bits": 10, "crush_mix": 0.25}, "why": "Glassy and squashed"}
      ],
-     "levels": {"bass": 2.5}
+     "levels": {"bass": 2.5},
+     "grit": true
     },
     {
      "name": "Acoustic pop",
@@ -2696,7 +2725,7 @@
      "means": "Bass first, everything else in the distance",
      "start": {"bpm": 74, "energy": 0.6, "brightness": 0.3, "sounds": {"bass": "Sub bass"}},
      "turn": [
-      {"track": "bass", "fx": {"drive_on": true, "drive": 5}, "why": "Weight"},
+      {"track": "bass", "fx": {"drive_on": true, "drive": 4}, "why": "Weight"},
       {"track": "Snare", "fx": {"delay_on": true, "delay_mix": 0.2, "feedback": 0.5}, "why": "Echoes away"}
      ],
      "levels": {"bass": 2, "chords": -2}
@@ -2726,7 +2755,8 @@
      "means": "Crushed drums and a rock riff",
      "start": {"bpm": 118, "energy": 0.95, "brightness": 0.55, "sounds": {"chords": "Crunch guitar", "bass": "Distorted bass"}},
      "turn": [{"track": "drums", "fx": {"drive_on": true, "drive": 8}, "why": "Crushed together"}, {"track": "bass", "fx": {"drive": 10}, "why": "Rough"}],
-     "levels": {"bass": 1}
+     "levels": {"bass": 1},
+     "grit": true
     },
     {
      "name": "Progressive breaks",
@@ -2833,7 +2863,8 @@
      "means": "Loud brass and driven bass",
      "start": {"bpm": 141, "energy": 0.95, "brightness": 0.55, "sounds": {"bass": "Growl bass", "chords": "Synth brass"}},
      "turn": [{"track": "bass", "fx": {"drive_on": true, "drive": 10}, "why": "Rough"}],
-     "levels": {"chords": 2}
+     "levels": {"chords": 2},
+     "grit": true
     },
     {
      "name": "Melodic grime",

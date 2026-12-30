@@ -201,6 +201,14 @@
   "lead": {"comp_on": true, "threshold": -24, "ratio": 6, "comp_attack": 0.0005, "makeup": 7, "delay_on": true, "delay_steps": 3, "delay_mix": 0.25, "delay_tone": 0.6}
  },
  "sends": {"chords": 0.35, "pad": 0.5, "strings": 0.55, "pluck": 0.5, "lead": 0.5, "Snare": 0.15, "Clap": 0.18, "Rim": 0.3, "Conga": 0.2, "Snap": 0.25, "Crash": 0.4, "Cowbell": 0.2, "Perc": 0.25},
+ "clean": {
+  "Reese bass": {"cutoff": 330, "env_amount": 0.4, "lfo_cutoff": 0.5, "drive": 0.12},
+  "Wobble bass": {"cutoff": 240, "lfo_cutoff": 1.7, "resonance": 0.25, "mix": 0.2, "drive": 0.12},
+  "House bass": {"cutoff": 220, "env_amount": 1.0, "drive": 0.05},
+  "Synthwave bass": {"cutoff": 280, "env_amount": 1.2, "resonance": 0.12},
+  "808 distorted": {"drive": 0.5},
+  "808 short": {"drive": 0.2}
+ },
  "styles": [
   {
    "name": "Drum and bass",
@@ -460,6 +468,7 @@
   },
   {
    "name": "Phonk",
+   "grit": true,
    "also": ["phonk", "drift phonk", "memphis", "brazilian phonk", "funk phonk"],
    "about": "Distorted 808 and a cowbell melody",
    "bpm": [120, 135, 160],
@@ -1299,6 +1308,7 @@
   },
   {
    "name": "Grime",
+   "grit": true,
    "also": ["grime", "eskibeat", "eski", "uk rap beat", "sublow"],
    "about": "Cold square-wave bass and sparse, sharp drums at 140",
    "bpm": [138, 140, 144],

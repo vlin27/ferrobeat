@@ -53,6 +53,7 @@ Hear the sound in your head: how it starts, how long it lasts, how bright it is.
 | "psh", "like a cloth", "whoosh", "rustle" | Noise with a soft start and little pitch | Shaker or a filtered noise, attack slower, a high cut near 5 kHz, quiet |
 | "wub", "wow-wow" | A bass whose filter opens and closes | lfo_cutoff with lfo_sync, or `write_automation` |
 | "plink", "ping", "like a bell" | A short, high, ringing note | Turn it down, cut 2 to 5 kHz, or play it an octave lower |
+| "The bass is too noisy", "too buzzy" | Distortion or an open filter on the bass, not its level | `apply_recipe` with "Too buzzy" and `tracks` ["bass"]. Turning it down only hides it |
 | "buzzy", "like a bee" | Much distortion or a saw wave | Less drive, a high cut near 3 kHz |
 | "hollow", "like in a tube" | Few middles, or a square wave | Fill or cut around 300 to 800 Hz |
 | "far away", "behind a wall" | Little treble, much reverb | A high cut near 1 to 2 kHz, more reverb send |
