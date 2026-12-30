@@ -60,8 +60,8 @@ enum Job {
     Exported(Result<PathBuf, String>),
     Stretched(u64, String, Arc<Sample>),
     Scanned(Vec<crate::plugins::Found>, Vec<String>),
-    /// A round of a balance: loudness of each insert and of the whole, and how hard the limiter works.
-    Heard(Box<ai::Balance>, Vec<Option<f64>>, Option<f64>, f64),
+    /// A round of a balance, with what was heard in each stretch.
+    Heard(Box<ai::Balance>, Vec<ai::Heard>),
 }
 
 pub struct App {
@@ -855,7 +855,7 @@ impl App {
                     }
                 }
                 Job::Folder(p) => self.add_folder(p),
-                Job::Heard(b, tracks, whole, squeeze) => self.heard(b, tracks, whole, squeeze),
+                Job::Heard(b, all) => self.heard(b, all),
                 Job::Relink(ch, p) => match files::load_audio(&p) {
                     Ok(s) => {
                         let path = p.to_string_lossy().into_owned();

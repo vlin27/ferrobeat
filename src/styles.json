@@ -115,9 +115,9 @@
    ["Ending", 16, "none", "pad chords", ""]
   ]
  },
- "levels": {"Kick": -16.5, "Snare": -18, "Clap": -19, "Ghost snare": -29, "Hat": -27.5, "Open hat": -28, "Ride": -31, "Shaker": -31, "Rim": -27, "Conga": -27, "Perc": -28, "Snap": -22, "Tom": -24, "Cowbell": -23, "Timbale": -24, "Vinyl": -42, "Crash": -28, "Riser": -29, "Impact": -27, "Reverb": -29, "bass": -17, "chords": -21, "pad": -25, "strings": -26.5, "pluck": -25.5, "lead": -21.5},
+ "levels": {"Kick": -16.5, "Snare": -18, "Clap": -19, "Ghost snare": -29, "Hat": -27.5, "Open hat": -29, "Ride": -34, "Shaker": -31, "Rim": -27, "Conga": -27, "Perc": -28, "Snap": -22, "Tom": -24, "Cowbell": -23, "Timbale": -24, "Vinyl": -42, "Crash": -30, "Riser": -29, "Impact": -27, "Reverb": -29, "bass": -17, "chords": -21, "pad": -25, "strings": -26.5, "pluck": -25.5, "lead": -21.5},
  "fx": {
-  "bass": {"comp_on": true, "threshold": -22, "ratio": 6, "comp_attack": 0.001, "makeup": 9, "drive_on": true, "drive": 3},
+  "bass": {"comp_on": true, "threshold": -22, "ratio": 4, "comp_attack": 0.003, "makeup": 6, "drive_on": true, "drive": 1.5},
   "chords": {"comp_on": true, "threshold": -24, "ratio": 6, "comp_attack": 0.0005, "makeup": 7, "filter_on": true, "filter": "High", "filter_freq": 140, "filter_res": 0, "width_on": true, "width": 1.35},
   "pad": {"filter_on": true, "filter": "High", "filter_freq": 220, "filter_res": 0, "width_on": true, "width": 1.7},
   "strings": {"comp_on": true, "threshold": -24, "ratio": 6, "comp_attack": 0.0005, "makeup": 7, "filter_on": true, "filter": "High", "filter_freq": 300, "filter_res": 0, "width_on": true, "width": 1.6},
@@ -146,7 +146,7 @@
    "loudness": -10,
    "tips": "Darker and heavier: Reese or Growl bass, no major chords, fewer pads. Lighter: use the liquid style. Keep the snare on beats 2 and 4 and the bass below 100 Hz in mono.",
    "parts": {
-    "bass": {"sounds": ["Reese bass", "Growl bass", "Wobble bass"], "rows": ["1=====1=--1=1===1===--8=1===n===", "1==1==1=--1==1==1==3==1=--5==n==", "1=======--1=====1=====5=--1==n=="], "low": 29, "mono": true, "glide": 0.05, "sub": true},
+    "bass": {"sounds": ["Reese bass", "Growl bass", "Wobble bass"], "rows": ["1=====1=--1=1===1===--8=1===n===", "1==1==1=--1==1==1==3==1=--5==n==", "1=======--1=====1=====5=--1==n=="], "low": 29, "mono": true, "glide": 0.05, "sub": true, "fx": {"eq_on": true, "high": -6}},
     "chords": {"sounds": ["Synth pluck", "Dark piano", "Glassy electric piano"], "rows": ["X-----x---------", "x---------X-----"], "center": 62},
     "pad": {"sounds": ["Dark pad", "Choir pad", "Glass pad"], "rows": ["X==============="], "center": 60},
     "pluck": {"sounds": ["Trance pluck", "Bell"], "rows": ["1--3--2--4--3-2-", "1-3-2-4-1-3-2-5-"], "center": 72},
@@ -157,7 +157,7 @@
     {"Snare": "----X-----xxXxXX", "Kick": "X---------------"},
     {"Snare": "----X-------X---", "Kick": "X-----X---X-----", "Hat": "--------x-x-xxxx"}
    ],
-   "levels": {"bass": -15.5, "chords": -24, "lead": -23},
+   "levels": {"bass": -19.5, "Sub": -17, "chords": -22, "lead": -23},
    "duck": ["bass"]
   },
   {
@@ -286,7 +286,7 @@
     "strings": {"sounds": ["Staccato strings", "Strings"], "rows": ["x--x--x-x--x--x-", "x---x-x---x---x-"], "center": 68},
     "lead": {"sounds": ["Bell", "Violin", "Koto", "Flute"], "rows": ["x==x==x=x==x==x=x==x==x=x=======", "x=====x==x==x===x=====x=x======="], "center": 74}
    },
-   "levels": {"bass": -14.5, "strings": -21, "chords": -23}
+   "levels": {"bass": -14.5, "strings": -23.5, "chords": -23}
   },
   {
    "name": "Boom bap",
@@ -440,7 +440,7 @@
     {"Kick": "X---X---X-------"},
     {"Kick": "X---X-----------", "Clap": "--------x-x-xxxx"}
    ],
-   "levels": {"Kick": -14, "bass": -18, "pluck": -23, "lead": -22.5},
+   "levels": {"Kick": -14, "bass": -18, "chords": -26, "pluck": -23, "lead": -22.5},
    "duck": ["bass", "pad", "chords"]
   },
   {
@@ -507,7 +507,7 @@
     {"Snare": "--------X---X-X-", "Kick": "X---------------"},
     {"Snare": "x---x---x-x-xxxx"}
    ],
-   "levels": {"Kick": -15, "Snare": -16, "bass": -14.5, "pad": -26},
+   "levels": {"Kick": -15, "Snare": -16, "bass": -16.5, "Sub": -16.5, "pad": -26},
    "duck": ["bass", "pad"]
   },
   {

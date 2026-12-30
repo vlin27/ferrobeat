@@ -1081,6 +1081,65 @@ pub fn busiest(p: &Project) -> (f64, f64) {
     (best as f64, (best + long) as f64)
 }
 
+/// The beats in which each insert plays something, over the whole song.
+fn beats_played(p: &Project) -> Vec<BTreeSet<u32>> {
+    const BEAT: u32 = BAR / 4;
+    let mut on = vec![BTreeSet::new(); INSERTS];
+    for c in &p.clips {
+        let pat = &p.patterns[c.pattern];
+        let end = c.start + c.len;
+        for (ch, notes) in pat.notes.iter().enumerate().filter(|(_, n)| !n.is_empty()) {
+            let drum = matches!(p.channels[ch].instrument, Instrument::Drum(_));
+            for n in notes {
+                // Every time the pattern comes round within the clip.
+                let mut at = (c.start + n.start) as i64 - c.offset as i64;
+                while at < end as i64 {
+                    if at >= c.start as i64 {
+                        let from = at as u32 / BEAT;
+                        let to = if drum { from } else { ((at as u32 + n.len).min(end) - 1) / BEAT };
+                        on[p.channels[ch].insert].extend(from..=to.max(from));
+                    }
+                    at += pat.len() as i64;
+                }
+            }
+        }
+    }
+    for c in &p.audio {
+        on[c.insert].extend(c.start / BEAT..(c.start + c.len).div_ceil(BEAT));
+    }
+    on
+}
+
+/// Where to listen for a balance: the main stretch first, then others for tracks that hardly play
+/// in it, and which stretch each insert is judged by. A cymbal that only fades out in the main
+/// stretch would otherwise seem far too quiet.
+pub fn stretches(p: &Project, main: (f64, f64), inserts: &[usize]) -> (Vec<(f64, f64)>, BTreeMap<usize, usize>) {
+    let on = beats_played(p);
+    let count = |i: usize, (a, b): (f64, f64)| on[i].range((a * 4.0) as u32..(b * 4.0).ceil() as u32).count();
+    let end = p.song_len().div_ceil(BAR);
+    let all: Vec<(f64, f64)> = (0..end).step_by(4).map(|b| (b as f64, (b + 8).min(end) as f64)).collect();
+    let best: BTreeMap<usize, usize> =
+        inserts.iter().map(|i| (*i, all.iter().map(|w| count(*i, *w)).max().unwrap_or(0))).collect();
+    let enough = |i: usize, w| count(i, w) * 10 >= best[&i] * 7;
+    let mut out = vec![main];
+    let mut left: Vec<usize> = inserts.iter().copied().filter(|i| best[i] > 0 && !enough(*i, main)).collect();
+    while !left.is_empty() && out.len() < 4 {
+        let helps = |w: &&(f64, f64)| left.iter().filter(|i| enough(**i, **w)).count();
+        let Some(w) = all.iter().max_by_key(helps).copied() else { break };
+        out.push(w);
+        left.retain(|i| !enough(*i, w));
+    }
+    let judge = |i: &usize| {
+        let first = out.iter().position(|w| enough(*i, *w));
+        Some((*i, first.or_else(|| (0..out.len()).max_by_key(|n| count(*i, out[*n])))?))
+    };
+    let mut by: BTreeMap<usize, usize> = inserts.iter().filter(|i| best[i] > 0).filter_map(judge).collect();
+    // A shared reverb or a group has no notes of its own, and is judged by the main stretch.
+    let owned = |i: usize| p.channels.iter().any(|c| c.insert == i) || p.audio.iter().any(|c| c.insert == i);
+    by.extend(inserts.iter().filter(|i| !owned(**i)).map(|i| (*i, 0)));
+    (out, by)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1231,5 +1290,24 @@ mod tests {
         assert_eq!(target("My 808", None), target("bass", None));
         assert_eq!(target("Upright piano", None), target("chords", None));
         assert_eq!(target("Thing", None), None);
+    }
+
+    #[test]
+    fn tracks_are_judged_where_they_play() {
+        let mut p = Project::demo();
+        // A ride that plays only from bar 12, and one hit at the end of the stretch before.
+        let ride = p.add_channel("Ride", Instrument::Drum(Drum::new(DrumKind::Ride)));
+        let i = p.channels[ride].insert;
+        let pat = p.add_pattern();
+        p.patterns[pat].notes[ride] = (0..8).map(|s| Note::new(s * 2 * STEP, STEP, 60, 0.8)).collect();
+        p.clips.push(Clip::new(pat, 5, 7 * BAR, BAR));
+        p.clips.push(Clip::new(pat, 5, 12 * BAR, 8 * BAR));
+        let (at, by) = stretches(&p, (0.0, 8.0), &[1, i, 30]);
+        assert_eq!((at[0], by[&1]), ((0.0, 8.0), 0));
+        assert_eq!(at[by[&i]], (12.0, 20.0));
+        assert_eq!(by[&30], 0, "a bus without channels goes by the main stretch");
+        let idle = p.add_channel("Idle", Instrument::Synth(Synth::default()));
+        let idle = p.channels[idle].insert;
+        assert!(!stretches(&p, (0.0, 8.0), &[idle]).1.contains_key(&idle), "a track that never plays is left alone");
     }
 }
