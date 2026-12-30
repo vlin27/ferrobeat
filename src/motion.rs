@@ -27,6 +27,7 @@ choices!(
         Macro5 "Macro 5", Macro6 "Macro 6", Macro7 "Macro 7", Macro8 "Macro 8",
         PadX "Pad, left to right", PadY "Pad, bottom to top",
         Velocity "How hard the note is", Key "How high the note is", Accent "Accent", Random "Random, per note",
+        Sweep "Sweep of the note",
     }
 );
 

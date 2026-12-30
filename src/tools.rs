@@ -66,10 +66,12 @@ pub fn list() -> Value {
         "velocity": {"type": "number", "minimum": 0, "maximum": 1, "description": "Default 0.8"},
         "chord": {"type": "string", "description": "Build this chord on the key, such as min7. get_sounds lists them"},
         "slide": {"type": "boolean", "description": "Makes no sound itself, but bends the note that is sounding to this key over its length. For 808 glides"},
-        "pan": {"type": "number", "minimum": -1, "maximum": 1, "description": "This note further left or right. Default 0. Notes of plugins cannot have this or the next three"},
+        "pan": {"type": "number", "minimum": -1, "maximum": 1, "description": "This note further left or right. Default 0. Notes of plugins cannot have this or the ones below"},
         "fine": {"type": "number", "minimum": -100, "maximum": 100, "description": "Cents above or below the key"},
         "filter": {"type": "number", "minimum": -1, "maximum": 1, "description": "Below 0 is darker, above 0 thinner. For ghost notes, or a melody that opens up"},
-        "release": {"type": "number", "minimum": 0.1, "maximum": 10, "description": "Multiplies the fade-out after this note. Default 1. Drums have none"}
+        "release": {"type": "number", "minimum": 0.1, "maximum": 10, "description": "Multiplies the fade-out after this note. Default 1. Drums have none"},
+        "sweep": {"type": "number", "minimum": -16, "maximum": 16, "description": "Bass only: this note sweeps up over so many steps, or below 0 starts high and sweeps down. How far is its settings sweep_filter, in octaves, and sweep_pitch, in semitones"},
+        "bend": {"type": "number", "minimum": -12, "maximum": 12, "description": "Bass only: semitones it bends away from its key by the end of the note"}
     }, "required": ["step"], "additionalProperties": false});
     let clip = json!({"type": "object", "properties": {
         "pattern": int, "lane": lane,
@@ -885,6 +887,8 @@ fn pattern_notes(p: &Project, i: usize) -> Value {
                         ("fine", n.feel.fine, 0.0),
                         ("filter", n.feel.filter, 0.0),
                         ("release", n.feel.release, 1.0),
+                        ("sweep", n.feel.sweep, 0.0),
+                        ("bend", n.feel.bend, 0.0),
                     ] {
                         if x != plain {
                             v[k] = json!(x);
@@ -1205,7 +1209,7 @@ pub fn run(p: &mut Project, name: &str, a: &Value, own: &[Preset]) -> Result<Opt
             for n in arg::<Vec<Value>>(a, "notes")?.unwrap_or_default() {
                 no_strangers(
                     &n,
-                    &["step", "length", "key", "velocity", "chord", "slide", "pan", "fine", "filter", "release"],
+                    &["step", "length", "key", "velocity", "chord", "slide", "pan", "fine", "filter", "release", "sweep", "bend"],
                 )?;
                 let own = |k, r: Range, plain: f32| {
                     number(&n, k, r.lo as f64, r.hi as f64).map(|v| v.map_or(plain, |v| v as f32))
@@ -1216,6 +1220,8 @@ pub fn run(p: &mut Project, name: &str, a: &Value, own: &[Preset]) -> Result<Opt
                     fine: own("fine", Feel::FINE, 0.0)?,
                     filter: own("filter", Feel::FILTER, 0.0)?,
                     release: own("release", release, 1.0)?,
+                    sweep: own("sweep", Feel::SWEEP, 0.0)?,
+                    bend: own("bend", Feel::BEND, 0.0)?,
                 };
                 let step = number(&n, "step", 0.0, 255.99)?.ok_or("Every note needs a 'step'")?;
                 let len = number(&n, "length", 0.01, 256.0)?.unwrap_or(1.0);
@@ -2199,9 +2205,9 @@ mod tests {
     #[test]
     fn notes_and_clips_take_the_finer_settings() {
         let mut p = Project::empty();
-        let note = json!({"step": 0, "pan": -0.5, "fine": 20, "filter": -0.3, "release": 2});
+        let note = json!({"step": 0, "pan": -0.5, "fine": 20, "filter": -0.3, "release": 2, "sweep": -1.5, "bend": 7});
         call(&mut p, "write_notes", json!({"pattern": 0, "channel": 0, "notes": [note, {"step": 1}]})).unwrap();
-        assert_eq!(p.patterns[0].notes[0][0].feel, Feel { pan: -0.5, fine: 20.0, filter: -0.3, release: 2.0 });
+        assert_eq!(p.patterns[0].notes[0][0].feel, Feel { pan: -0.5, fine: 20.0, filter: -0.3, release: 2.0, sweep: -1.5, bend: 7.0 });
         let v = call(&mut p, "get_pattern", json!({"pattern": 0})).unwrap();
         assert_eq!(
             (v["channels"][0]["notes"][0]["fine"].clone(), v["channels"][0]["notes"][1].get("pan")),

@@ -44,6 +44,8 @@ const KNOBS: &[(&str, &str)] = &[
     ("wobble", "Filter: wobble"),
     ("open", "Filter: opens by"),
     ("open_decay", "Filter: closes in"),
+    ("sweep_filter", "Notes: sweep of the filter"),
+    ("sweep_pitch", "Notes: sweep of the pitch"),
     ("copies", "Body: copies"),
     ("fm_decay", "Body: FM decay"),
     ("fm_sustain", "Body: FM sustain"),
@@ -306,6 +308,8 @@ fn sound(ui: &mut Ui, ch: usize, b: &mut Bass, names: &[String], kick: Option<us
         knob(ui, ch, b, "length", "Length", pct);
         knob(ui, ch, b, "accent", "Accent", pct);
         knob(ui, ch, b, "accent_decay", "Accent fall", secs);
+        knob(ui, ch, b, "sweep_filter", "Sweep filter", octaves);
+        knob(ui, ch, b, "sweep_pitch", "Sweep pitch", semis);
         ui.vertical(|ui| {
             ui.checkbox(&mut b.sound.glide_always, "Always slide").on_hover_text("Also between notes that do not overlap");
             ui.checkbox(&mut b.sound.restart, "Start afresh").on_hover_text("Overlapping notes start over instead of flowing on");
@@ -630,12 +634,12 @@ fn grid(ui: &mut Ui, b: &mut Bass) {
     for (row, steps) in riff.steps.chunks_mut(across).enumerate() {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
-            let (names, _) = ui.allocate_exact_size(vec2(54.0, 136.0), Sense::hover());
-            for (y, t) in [(36.0, "Pitch"), (81.0, "Length"), (97.0, "Slide"), (113.0, "Accent"), (129.0, "Step")] {
+            let (names, _) = ui.allocate_exact_size(vec2(54.0, 156.0), Sense::hover());
+            for (y, t) in [(36.0, "Pitch"), (81.0, "Length"), (97.0, "Slide"), (113.0, "Accent"), (131.0, "Sweep"), (149.0, "Step")] {
                 ui.painter().text(pos2(names.left(), names.top() + y), Align2::LEFT_CENTER, t, FontId::proportional(11.0), DIM);
             }
             for (i, s) in steps.iter_mut().enumerate() {
-                let (r, _) = ui.allocate_exact_size(vec2(wide - 2.0, 136.0), Sense::hover());
+                let (r, _) = ui.allocate_exact_size(vec2(wide - 2.0, 156.0), Sense::hover());
                 let id = ui.scope_id().with(("step", row, i));
                 let part = |top: f32, high: f32| Rect::from_min_size(r.min + vec2(0.0, top), vec2(r.width(), high));
                 let (pitch, length) = (part(0.0, 72.0), part(75.0, 12.0));
@@ -660,7 +664,7 @@ fn grid(ui: &mut Ui, b: &mut Bass) {
                     let ty = if above { y - 11.0 } else { y + 11.0 };
                     p.text(pos2(r.center().x, ty), Align2::CENTER_CENTER, format!("{:+}", s.pitch), FontId::proportional(10.0), DIM);
                 }
-                let tip = if s.rest { "A rest".to_string() } else { format!("{:+} semitones", s.pitch) };
+                let tip = if s.rest { "A rest".to_string() } else { if s.bend != 0.0 { format!("{:+} semitones, bends by {:+.2}", s.pitch, s.bend) } else { format!("{:+} semitones", s.pitch) } };
                 c.context_menu(|ui| {
                     ui.horizontal(|ui| {
                         ui.label("Semitones");
@@ -672,6 +676,14 @@ fn grid(ui: &mut Ui, b: &mut Bass) {
                         if ui.add(DragValue::new(&mut v).range(5.0..=100.0).suffix("%")).changed() {
                             s.length = v / 100.0;
                         }
+                    });
+                    ui.horizontal(|ui| {
+                        ui.label("Bend by its end");
+                        ui.add(DragValue::new(&mut s.bend).range(-12.0..=12.0).speed(0.05).max_decimals(2).suffix(" st"));
+                    });
+                    ui.horizontal(|ui| {
+                        ui.label("Sweep, in steps");
+                        ui.add(DragValue::new(&mut s.sweep).range(-16.0..=16.0).speed(0.05).max_decimals(2));
                     });
                     ui.checkbox(&mut s.rest, "Rest");
                 });
@@ -696,7 +708,29 @@ fn grid(ui: &mut Ui, b: &mut Bass) {
                     ui.painter().rect_filled(b, 0.0, if *on { ACCENT } else { RAISED });
                     c.on_hover_text(name);
                 }
-                let at = part(123.0, 12.0).center();
+                let area = part(123.0, 16.0);
+                let c = ui.interact(area, id.with("s"), Sense::click_and_drag());
+                if c.dragged() {
+                    let v = s.sweep - c.drag_delta().y * 0.05;
+                    s.sweep = v.clamp(-16.0, 16.0);
+                }
+                if c.drag_stopped() {
+                    s.sweep = (s.sweep * 4.0).round() / 4.0;
+                }
+                if c.double_clicked() {
+                    s.sweep = 0.0;
+                }
+                let p = ui.painter();
+                p.rect_filled(area, 0.0, EDGE);
+                if s.sweep != 0.0 && !s.rest {
+                    let w = (s.sweep.abs() / 4.0).sqrt().clamp(0.25, 1.0) * (area.width() - 6.0);
+                    let (low, high) = (area.bottom() - 3.0, area.top() + 3.0);
+                    let (a, z) = if s.sweep > 0.0 { (low, high) } else { (high, low) };
+                    p.line_segment([pos2(area.left() + 3.0, a), pos2(area.left() + 3.0 + w, z)], Stroke::new(2.0, ACCENT));
+                }
+                let way = if s.sweep == 0.0 { "No sweep".to_string() } else { format!("Sweeps {} over {} steps", if s.sweep > 0.0 { "up" } else { "down" }, (s.sweep.abs() * 100.0).round() / 100.0) };
+                c.on_hover_text(format!("{way}. Drag up or down, double-click for none. The Sweep knobs on the Sound tab say how far"));
+                let at = part(143.0, 12.0).center();
                 ui.painter().text(at, Align2::CENTER_CENTER, (row * across + i + 1).to_string(), FontId::proportional(10.0), DIM);
             }
         });

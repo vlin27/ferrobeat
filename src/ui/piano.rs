@@ -28,14 +28,18 @@ enum Bars {
     Fine,
     Filter,
     Release,
+    Sweep,
+    Bend,
 }
 impl Bars {
-    const ALL: [(Bars, &str, &str); 5] = [
+    const ALL: [(Bars, &str, &str); 7] = [
         (Bars::Velocity, "Velocity", "How hard each note is struck"),
         (Bars::Pan, "Pan", "Each note further left (down) or right (up)"),
         (Bars::Fine, "Fine tune", "Each note a little higher or lower than its key"),
         (Bars::Filter, "Filter", "Each note darker (down) or thinner (up)"),
         (Bars::Release, "Release", "A shorter or longer fade-out for each note"),
+        (Bars::Sweep, "Sweep", "Bass only: each note sweeps up or down. Further from the middle takes longer"),
+        (Bars::Bend, "Bend", "Bass only: each note bends up or down by its end"),
     ];
     fn of(self, n: &mut Note) -> (&mut f32, Range) {
         match self {
@@ -44,6 +48,8 @@ impl Bars {
             Bars::Fine => (&mut n.feel.fine, Feel::FINE),
             Bars::Filter => (&mut n.feel.filter, Feel::FILTER),
             Bars::Release => (&mut n.feel.release, Feel::RELEASE),
+            Bars::Sweep => (&mut n.feel.sweep, Feel::SWEEP),
+            Bars::Bend => (&mut n.feel.bend, Feel::BEND),
         }
     }
     fn height(self, mut n: Note) -> f32 {
@@ -62,6 +68,9 @@ impl Bars {
             Bars::Filter if v.abs() < 0.005 => "As it is".into(),
             Bars::Filter => format!("{:.0}% {}", v.abs() * 100.0, if v < 0.0 { "darker" } else { "thinner" }),
             Bars::Release => times(v),
+            Bars::Bend => format!("{v:+.1} st"),
+            Bars::Sweep if v == 0.0 => "No sweep".into(),
+            Bars::Sweep => format!("{} over {:.1} steps", if v < 0.0 { "Down" } else { "Up" }, v.abs()),
         }
     }
 }

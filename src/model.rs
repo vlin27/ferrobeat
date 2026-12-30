@@ -158,10 +158,19 @@ pub struct Feel {
     pub filter: f32,
     /// Multiplies the fade-out after the note.
     pub release: f32,
+    /// Bass only: how many steps it takes to sweep up, or below 0 down. 0 is no sweep.
+    #[serde(skip_serializing_if = "is_still")]
+    pub sweep: f32,
+    /// Bass only: how many semitones it bends away from its key by its end.
+    #[serde(skip_serializing_if = "is_still")]
+    pub bend: f32,
+}
+fn is_still(v: &f32) -> bool {
+    *v == 0.0
 }
 impl Default for Feel {
     fn default() -> Self {
-        Feel { pan: 0.0, fine: 0.0, filter: 0.0, release: 1.0 }
+        Feel { pan: 0.0, fine: 0.0, filter: 0.0, release: 1.0, sweep: 0.0, bend: 0.0 }
     }
 }
 impl Feel {
@@ -169,6 +178,8 @@ impl Feel {
     pub const FINE: Range = Range { lo: -100.0, hi: 100.0, log: false };
     pub const FILTER: Range = Range { lo: -1.0, hi: 1.0, log: false };
     pub const RELEASE: Range = Range { lo: 0.1, hi: 10.0, log: true };
+    pub const SWEEP: Range = Range { lo: -16.0, hi: 16.0, log: false };
+    pub const BEND: Range = Range { lo: -12.0, hi: 12.0, log: false };
     pub fn is_plain(&self) -> bool {
         *self == Feel::default()
     }
@@ -178,6 +189,8 @@ impl Feel {
             (&mut self.fine, Self::FINE),
             (&mut self.filter, Self::FILTER),
             (&mut self.release, Self::RELEASE),
+            (&mut self.sweep, Self::SWEEP),
+            (&mut self.bend, Self::BEND),
         ] {
             crate::sounds::tame(v, r.lo, r.hi);
         }

@@ -2,6 +2,7 @@
 //! and effects. It plays one note at a time.
 
 use crate::measured::Body;
+use crate::model::Feel;
 use crate::motion::{self, Links};
 use crate::sounds::{FxKind, Range, Settings, Slot, changed, choices, round, settings, short, tame};
 use serde::{Deserialize, Serialize};
@@ -109,6 +110,8 @@ settings!(
         middle = 0.0 in -18.0, 18.0, "Raises or lowers the body around 700 Hz, in dB";
         treble = 0.0 in -18.0, 18.0, "Raises or lowers the body above 3000 Hz, in dB";
         low_cut = 20.0 in 20.0, 500.0 log, "Takes everything below this frequency in Hz out of the body. 20 is off";
+        sweep_filter = 2.0 in 0.0, 6.0, "How far a note's own sweep moves the filter, in octaves above the cutoff. Notes and steps say with 'sweep' which way and how fast";
+        sweep_pitch = 0.0 in 0.0, 24.0, "How far a note's own sweep moves the pitch, in semitones above the note";
         wobble = 0.0 in 0.0, 6.0, "How far wobble 1 moves the filter up and down, in octaves. Its speed is lfo1.steps";
         glide = 0.06 in 0.0, 2.0, "Time to slide from one note to the next, in seconds";
         accent = 0.0 in 0.0, 1.0, "How much louder and brighter accented notes are: marked steps, and notes harder than 0.9";
@@ -153,10 +156,19 @@ pub struct Step {
     pub slide: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub accent: bool,
+    /// How many steps of the song it takes to sweep up, or below 0 down.
+    #[serde(skip_serializing_if = "no_sweep")]
+    pub sweep: f32,
+    /// How many semitones it bends away from its pitch by its end.
+    #[serde(skip_serializing_if = "no_sweep")]
+    pub bend: f32,
+}
+fn no_sweep(v: &f32) -> bool {
+    *v == 0.0
 }
 impl Default for Step {
     fn default() -> Self {
-        Step { pitch: 0, length: 0.5, rest: false, slide: false, accent: false }
+        Step { pitch: 0, length: 0.5, rest: false, slide: false, accent: false, sweep: 0.0, bend: 0.0 }
     }
 }
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
@@ -177,6 +189,8 @@ impl Riff {
         for s in &mut self.steps {
             s.pitch = s.pitch.clamp(-36, 36);
             tame(&mut s.length, 0.05, 1.0);
+            tame(&mut s.sweep, Feel::SWEEP.lo, Feel::SWEEP.hi);
+            tame(&mut s.bend, Feel::BEND.lo, Feel::BEND.hi);
         }
     }
     /// Moves every note by this many semitones, keeping those that would leave the range where they are.
@@ -186,11 +200,18 @@ impl Riff {
         }
     }
     /// As text: a step per word, a number of semitones or `-` for a rest, then `~` for a slide and `!` for
-    /// an accent. A length other than a half follows a colon.
+    /// an accent. `^2` sweeps up over two steps and `v0.5` down over half a step.
+    /// `/-1` bends down a semitone by the end of the step. A length other than a half follows a colon.
     pub fn text(&self) -> String {
         let one = |s: &Step| {
             let mut t = if s.rest { "-".to_string() } else { s.pitch.to_string() };
             t.extend([(s.slide, '~'), (s.accent, '!')].iter().filter(|x| x.0).map(|x| x.1));
+            if s.sweep != 0.0 && !s.rest {
+                t += &format!("{}{}", if s.sweep > 0.0 { '^' } else { 'v' }, round(s.sweep.abs()));
+            }
+            if s.bend != 0.0 && !s.rest {
+                t += &format!("/{}", round(s.bend));
+            }
             if s.length != 0.5 && !s.rest {
                 t += &format!(":{}", round(s.length));
             }
@@ -200,17 +221,28 @@ impl Riff {
     }
     pub fn read(text: &str) -> Result<Riff, String> {
         let one = |w: &str| {
-            let bad = || format!("'{w}' is not a step. Write semitones or -, then ~ to slide, ! for an accent, :0.25 for its length");
+            let bad = || format!("'{w}' is not a step. Write semitones or -, then ~ to slide, ! for an accent, ^2 or v2 to sweep up or down over 2 steps, /-1 to bend by semitones, :0.25 for its length");
             let (w0, length) = match w.split_once(':') {
                 Some((a, b)) => (a, b.parse().map_err(|_| bad())?),
                 None => (w, 0.5),
+            };
+            let (w0, bend) = match w0.split_once('/') {
+                Some((a, b)) => (a, b.parse::<f32>().ok().filter(|x| x.abs() <= Feel::BEND.hi).ok_or_else(bad)?),
+                None => (w0, 0.0),
+            };
+            let (w0, sweep) = match w0.split_once(['^', 'v']) {
+                Some((a, b)) => {
+                    let far = b.parse::<f32>().ok().filter(|x| *x > 0.0 && *x <= Feel::SWEEP.hi).ok_or_else(bad)?;
+                    (a, if w0.contains('^') { far } else { -far })
+                }
+                None => (w0, 0.0),
             };
             let note = w0.trim_end_matches(['~', '!']);
             let marks = &w0[note.len()..];
             let (slide, accent) = (marks.contains('~'), marks.contains('!'));
             let rest = note == "-";
             let pitch = if rest { 0 } else { note.parse().ok().filter(|p: &i8| p.abs() <= 36).ok_or_else(bad)? };
-            Ok::<_, String>(Step { pitch, length, rest, slide, accent })
+            Ok::<_, String>(Step { pitch, length, rest, slide, accent, sweep, bend })
         };
         let steps = text.split_whitespace().filter(|w| *w != "|").map(one).collect::<Result<Vec<_>, _>>()?;
         if steps.is_empty() || steps.len() > MAX_STEPS {
@@ -365,7 +397,7 @@ impl Settings for Bass {
         m.append(&mut motion::Links::describe());
         let mut more = |k: &str, about: &str| m.insert(k.into(), json!({"about": about}));
         more("character", "Sets body_character, filter_character and drive_character together: Clean, Warm, Vintage or Aggressive");
-        more("pattern.1", "One of the 16 step patterns, pattern.1 to pattern.16, as text with 1 to 64 steps, such as '0! - 12~ 0:0.25'. A step is semitones from the held note or - for a rest; then ~ slides into the next step, ! is an accent, :0.25 how much of the step sounds (0.5 otherwise). Or the name of a ready-made one, from bass_patterns in get_sounds. Plays when line.mode is Pattern or Arp");
+        more("pattern.1", "One of the 16 step patterns, pattern.1 to pattern.16, as text with 1 to 64 steps, such as '0! - 12~ 0:0.25'. A step is semitones from the held note or - for a rest; then ~ slides into the next step, ! is an accent, ^2 sweeps up over 2 steps of the song and v0.5 down over half a step (how far is sweep_filter and sweep_pitch), /-1 bends down a semitone by the end of the step, :0.25 how much of the step sounds (0.5 otherwise). Or the name of a ready-made one, from bass_patterns in get_sounds. Plays when line.mode is Pattern or Arp");
         more("patterns", "All patterns as a list of such texts. Replaces them all");
         more("effects", "The effects on the body, in order, as for set_insert: [{kind, on, settings}], with 'slot' to keep one that is there. All kinds but Limiter and Duck. Replaces the whole chain");
         more("dip_from", "The channel whose hits push the bass down by 'dip', or null for the first kick drum");
@@ -381,11 +413,11 @@ mod tests {
 
     #[test]
     fn riffs_read_what_they_write() {
-        let t = "0! - 12~ -5~!:0.25 7:1";
+        let t = "0! - 12~ -5~!:0.25 7:1 0~^3:1 5v0.5/-0.5 0/7:1";
         let r = Riff::read(t).unwrap();
         assert_eq!(r.text(), t);
         assert!(r.steps[3].slide && r.steps[3].accent && r.steps[3].pitch == -5 && r.steps[3].length == 0.25);
-        assert!(Riff::read("99").is_err() && Riff::read("x").is_err() && Riff::read("").is_err());
+        assert!(Riff::read("99").is_err() && Riff::read("x").is_err() && Riff::read("0^").is_err() && Riff::read("0v99").is_err() && Riff::read("").is_err());
     }
 
     #[test]

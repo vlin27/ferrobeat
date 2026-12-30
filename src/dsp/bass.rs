@@ -227,6 +227,14 @@ pub struct Player {
     goal: f32,
     slide: f32, // semitones per frame
     since: f32,
+    /// The sweep of this note in steps, and how many of them are over.
+    sweep: f32,
+    swept: f32,
+    /// Its bend in semitones, how far it is, and how many ticks it takes. `span` is the length of the next note.
+    bend: f32,
+    bent: f64,
+    bend_over: f64,
+    span: f64,
     random: f32,
     volume: Curve,
     filter_env: Curve,
@@ -282,6 +290,12 @@ impl Player {
             pitch: 36.0,
             goal: 36.0,
             slide: 0.0,
+            sweep: 0.0,
+            swept: 0.0,
+            bend: 0.0,
+            bent: 0.0,
+            bend_over: 0.0,
+            span: 0.0,
             since: 0.0,
             random: 0.0,
             volume: Curve::default(),
@@ -378,6 +392,7 @@ impl Player {
         }
         let part = if b.line.mode == PlayMode::Notes && hit.gate.is_finite() { self.turned(b).length as f64 } else { 1.0 };
         self.held[n] = Held { hit, left: hit.gate * part };
+        self.span = if hit.gate.is_finite() { hit.gate * part } else { 4.0 * STEP as f64 };
         self.holding = n + 1;
         if b.line.mode == PlayMode::Notes {
             self.sound(hit.key as f32, hit.vel, hit.vel > 0.9, hit.feel, was && self.gate, b, rate);
@@ -400,6 +415,15 @@ impl Player {
             self.pitch = self.goal;
         }
         (self.accent, self.feel) = (accent, feel);
+        if feel.sweep != 0.0 || !flow {
+            (self.swept, self.sweep) = (0.0, feel.sweep);
+        }
+        if feel.bend != 0.0 || !flow {
+            (self.bend, self.bent, self.bend_over) = (feel.bend, 0.0, self.span.max(1.0));
+        }
+        if fresh {
+            self.now[Source::Sweep as usize] = if feel.sweep < 0.0 { 1.0 } else { 0.0 };
+        }
         self.gate = true;
         self.kill = 1.0;
         if flow && !s.restart {
@@ -453,7 +477,7 @@ impl Player {
     /// Plays the next step of the pattern, or the next note of the arpeggio. Returns its length in ticks.
     fn next_step(&mut self, b: &Bass, rate: f32) -> f64 {
         const PLAIN: crate::bass::Step =
-            crate::bass::Step { pitch: 0, length: 0.5, rest: false, slide: false, accent: false };
+            crate::bass::Step { pitch: 0, length: 0.5, rest: false, slide: false, accent: false, sweep: 0.0, bend: 0.0 };
         let top = self.held[self.holding - 1].hit;
         let arp = b.line.mode == PlayMode::Arp;
         let pick = b.line.pick && !arp;
@@ -480,7 +504,8 @@ impl Player {
             top.key as f32 + st.pitch as f32
         };
         let flow = std::mem::replace(&mut self.tied, st.slide) && self.gate;
-        self.sound(key, top.vel, st.accent, top.feel, flow, b, rate);
+        self.span = if st.slide { full } else { full * (st.length * self.turned(b).length) as f64 };
+        self.sound(key, top.vel, st.accent, Feel { sweep: st.sweep, bend: st.bend, ..top.feel }, flow, b, rate);
         self.gate_left = if st.slide { f64::INFINITY } else { full * (st.length * self.turned(b).length) as f64 };
         long
     }
@@ -623,6 +648,13 @@ impl Player {
         for (i, (w, l)) in self.lfo.iter_mut().zip(&lfos).enumerate() {
             self.now[Source::Lfo1 as usize + i] = w.step(l, dt, ticks, self.since, &mut self.rng);
         }
+        // Up from the knob or down to it. From one note to the next it takes 5 ms at least, so nothing clicks.
+        self.swept += ticks as f32 / STEP as f32;
+        self.bent = (self.bent + ticks / self.bend_over.max(1.0)).min(1.0);
+        let part = if self.sweep == 0.0 { 0.0 } else { (self.swept / self.sweep.abs()).min(1.0) };
+        let goal = if self.sweep < 0.0 { 1.0 - part } else { part };
+        let at = &mut self.now[Source::Sweep as usize];
+        *at += (goal - *at).clamp(-dt / 0.005, dt / 0.005);
         self.since += dt;
         self.turned(b)
     }
@@ -644,6 +676,12 @@ impl Player {
         if !b.motion.links.is_empty() {
             b.motion.bend(&mut s, &self.now);
         }
+        let up = self.now[Source::Sweep as usize];
+        if up > 0.0 {
+            s.cutoff = (s.cutoff * 2f32.powf(s.sweep_filter * up)).min(18000.0);
+            s.tune += s.sweep_pitch * up;
+        }
+        s.tune += self.bend * self.bent as f32;
         s
     }
 
@@ -1295,12 +1333,59 @@ mod tests {
     }
 
     #[test]
+    fn each_note_sweeps_its_own_way() {
+        // At the tempo of these tests a step is STEP ticks; how long that is in frames:
+        let mut b = only_body(|s| (s.cutoff, s.sweep_filter, s.sweep_pitch) = (300.0, 3.0, 12.0));
+        b.sound.mix = 0.0;
+        let step = STEP as f64 / beat().ticks;
+        let feel = |sweep| Feel { sweep, ..Feel::default() };
+        let long = 4.0 * step / 48000.0;
+        let play = |b: &Bass, sweep| mono(b, &[(0.0, Hit { feel: feel(sweep), ..hit(36, long) })], long);
+        // The pitch halfway, counted from the crossings, as the filter hardly shows in them.
+        let hz = |x: &[f32]| x.windows(2).filter(|w| w[0] <= 0.0 && w[1] > 0.0).count() as f64 * 48000.0 / x.len() as f64;
+        let part = |x: &[f32], a: f64, z: f64| hz(&x[(a * step) as usize..(z * step) as usize]);
+        b.sound.sweep_filter = 0.0;
+        let base = key_hz(36.0) as f64;
+        for (sweep, early, late) in [(2.0, 1.0, 2.0), (-2.0, 2.0, 1.0), (0.0, 1.0, 1.0)] {
+            let x = play(&b, sweep);
+            let (e, l) = (part(&x, 0.0, 0.7) / base, part(&x, 2.5, 3.8) / base);
+            assert!((e - early).abs() < 0.35 && (l - late).abs() < 0.12, "{sweep}: {e} {l}");
+        }
+        // A bend arrives at the end of the note.
+        let bend = |by| mono(&b, &[(0.0, Hit { feel: Feel { bend: by, ..Feel::default() }, ..hit(36, 4.0 * long) })], 4.0 * long);
+        for by in [7.0f32, -1.0, -0.5] {
+            let x = bend(by);
+            let n = x.len();
+            // The middle of the last eighth of the note, where 15/16 of the bend is over.
+            let want = key_hz(36.0 + by * 15.0 / 16.0) as f64;
+            let got = pitch(&x[n * 7 / 8..n], want);
+            assert!(cents(got, want).abs() < 12.0, "{by}: {got} for {want}");
+        }
+        // The filter: brighter where it is up.
+        (b.sound.sweep_filter, b.sound.sweep_pitch) = (3.0, 0.0);
+        let bright = |x: &[f32]| rms(&x.windows(2).map(|w| w[1] - w[0]).collect::<Vec<_>>()) / rms(x);
+        let ends = |x: Vec<f32>| {
+            let n = (0.6 * step) as usize;
+            (bright(&x[..n]), bright(&x[x.len() - 3 * n..x.len() - n]))
+        };
+        let ((a, z), (c, d)) = (ends(play(&b, 3.5)), ends(play(&b, -3.5)));
+        assert!(z > a * 1.5 && c > d * 1.5, "{a} {z} {c} {d}");
+        // A step pattern does the same without any sweep of the note itself.
+        b.line.mode = PlayMode::Pattern;
+        b.patterns = vec![crate::bass::Riff::read("0^1:1 0v0.5:1 0v0.5:1 -").unwrap()];
+        let with = play(&b, 0.0);
+        b.sound.sweep_filter = 0.0;
+        assert!(with != play(&b, 0.0));
+    }
+
+    #[test]
     fn every_knob_does_something() {
         let mut base = Bass::default();
         base.set_character(Character::Clean);
         let s = &mut base.sound;
         (s.accent, s.open, s.dip, s.noise, s.copies, s.detune, s.sustain) = (0.5, 1.0, 0.0, -30.0, 3.0, 10.0, 0.5);
-        let run = |b: &Bass| mono(b, &[(0.0, Hit { vel: 0.95, ..hit(43, 0.2) }), (0.1, Hit { vel: 0.6, ..hit(36, 0.2) })], 0.45);
+        let bent = Feel { sweep: 1.0, ..Feel::default() };
+        let run = |b: &Bass| mono(b, &[(0.0, Hit { vel: 0.95, feel: bent, ..hit(43, 0.2) }), (0.1, Hit { vel: 0.6, ..hit(36, 0.2) })], 0.45);
         let names: Vec<String> = BassSound::describe().as_object().unwrap().iter().filter(|x| x.1.get("from").is_some()).map(|x| x.0.clone()).collect();
         for n in names {
             let mut b = base.clone();
