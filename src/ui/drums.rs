@@ -110,12 +110,12 @@ fn a_second(v: f32) -> String {
 }
 fn part_color(p: Part) -> Color32 {
     let c = match p {
-        Part::Kick => (150, 98, 84),
-        Part::Snare => (152, 130, 92),
-        Part::Hat => (98, 128, 122),
-        Part::Cymbal => (104, 112, 138),
-        Part::Tom => (134, 104, 128),
-        Part::Other => (112, 118, 92),
+        Part::Kick => (190, 112, 98),
+        Part::Snare => (186, 156, 84),
+        Part::Hat => (92, 150, 145),
+        Part::Cymbal => (112, 138, 184),
+        Part::Tom => (172, 116, 146),
+        Part::Other => (142, 146, 96),
     };
     Color32::from_rgb(c.0, c.1, c.2)
 }

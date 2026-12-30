@@ -6,9 +6,28 @@ use super::widgets::*;
 use super::*;
 use crate::presets;
 
+const MINE: &str = "My sounds";
+const KITS: &str = "Drum kits";
+
+/// The kits as sounds, to list them. Each stands for several channels.
+fn kit_list() -> &'static [presets::Preset] {
+    static ALL: std::sync::OnceLock<Vec<presets::Preset>> = std::sync::OnceLock::new();
+    ALL.get_or_init(|| {
+        let of = |k: presets::Kit| presets::Preset {
+            name: k.name.into(),
+            group: KITS.into(),
+            about: k.about.into(),
+            instrument: k.parts[0].1.clone(),
+            mono: false,
+            glide: 0.0,
+        };
+        presets::kits().into_iter().map(of).collect()
+    })
+}
+
 /// A panel's bar of tabs and tools.
 fn bar(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
-    let r = Frame::new().fill(PANEL).inner_margin(Margin::symmetric(6, 3)).show(ui, |ui| {
+    let r = Frame::new().fill(BAR_FILL).inner_margin(Margin::symmetric(6, 3)).show(ui, |ui| {
         ui.set_width(ui.available_width());
         // Never wrap: a second row would shift what is under the mouse in mid-click.
         ui.horizontal(|ui| {
@@ -20,8 +39,9 @@ fn bar(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
     ui.painter().hline(r.x_range(), r.bottom() - 0.5, Stroke::new(1.0, EDGE));
 }
 
-fn flat(color: Color32) -> Frame {
-    Frame::new().fill(color)
+/// The room around a panel: left, right, top and bottom.
+fn around(left: i8, right: i8, top: i8, bottom: i8) -> Frame {
+    Frame::new().fill(BASE).inner_margin(Margin { left, right, top, bottom })
 }
 
 impl App {
@@ -60,44 +80,55 @@ impl App {
     }
 
     /// Everything between the top bar and the status line.
-    pub fn advanced_view(&mut self, ui: &mut Ui) {
-        if self.browser.open {
-            let r = Panel::left("browser")
-                .default_size(self.size_of("browser", 220.0))
-                .size_range(170.0..=420.0)
-                .frame(flat(PANEL))
-                .show(ui, |ui| self.library(ui));
-            self.keep_size(ui, "browser", r.response.rect.width());
-        }
+    pub fn main_view(&mut self, ui: &mut Ui) {
         let most = (ui.available_height() - 160.0).max(200.0);
         let r = Panel::bottom("lower")
             .default_size(self.size_of("lower", 300.0).min(most))
             .size_range(160.0..=most)
             .resizable(true)
-            .frame(flat(PANEL))
+            .show_separator_line(false)
+            .frame(around(GAP, GAP, GAP, 0))
             .show(ui, |ui| self.lower(ui));
         self.keep_size(ui, "lower", r.response.rect.height());
-        CentralPanel::default().frame(flat(BG)).show(ui, |ui| {
-            ui.spacing_mut().item_spacing.y = 0.0;
-            bar(ui, |ui| self.timeline_bar(ui));
-            self.playlist(ui);
+        if self.browser.open {
+            let r = Panel::left("browser")
+                .default_size(self.size_of("browser", 220.0))
+                .size_range(170.0..=420.0)
+                .show_separator_line(false)
+                .frame(around(GAP, GAP, 0, 0))
+                .show(ui, |ui| card(ui, |ui| self.library(ui)));
+            self.keep_size(ui, "browser", r.response.rect.width());
+        }
+        let left = if self.browser.open { 0 } else { GAP };
+        CentralPanel::default().frame(around(left, GAP, 0, 0)).show(ui, |ui| {
+            card(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 0.0;
+                bar(ui, |ui| self.timeline_bar(ui));
+                self.playlist(ui);
+            });
         });
     }
 
     fn lower(&mut self, ui: &mut Ui) {
         let wide = ui.available_width();
+        let track = self.playlist.track.min(LANES - 1);
+        let color = col(self.project.lane_look(track).color);
         if self.show_sound {
             let r = Panel::right("sound")
                 .default_size(self.size_of("sound", 370.0))
                 .size_range(240.0..=(wide * 0.45).max(260.0))
-                .frame(flat(PANEL))
+                .show_separator_line(false)
+                .frame(around(GAP, 0, 0, 0))
                 .show(ui, |ui| {
-                    ui.spacing_mut().item_spacing.y = 0.0;
-                    bar(ui, |ui| self.sound_bar(ui));
-                    Frame::new().inner_margin(8.0).show(ui, |ui| {
-                        ScrollArea::both().id_salt("inst").auto_shrink([false, false]).show(ui, |ui| {
-                            ui.spacing_mut().item_spacing.y = 5.0;
-                            self.instrument(ui);
+                    card(ui, |ui| {
+                        ui.spacing_mut().item_spacing.y = 0.0;
+                        bar(ui, |ui| self.sound_bar(ui));
+                        Frame::new().inner_margin(8.0).show(ui, |ui| {
+                            tint(ui, color);
+                            ScrollArea::both().id_salt("inst").auto_shrink([false, false]).show(ui, |ui| {
+                                ui.spacing_mut().item_spacing.y = 5.0;
+                                self.instrument(ui);
+                            });
                         });
                     });
                 });
@@ -107,43 +138,55 @@ impl App {
             let r = Panel::right("effects")
                 .default_size(self.size_of("effects", 310.0))
                 .size_range(240.0..=(wide * 0.45).max(260.0))
-                .frame(flat(PANEL))
+                .show_separator_line(false)
+                .frame(around(GAP, 0, 0, 0))
                 .show(ui, |ui| {
-                    ui.spacing_mut().item_spacing.y = 0.0;
-                    bar(ui, |ui| self.effects_bar(ui));
-                    Frame::new().inner_margin(8.0).show(ui, |ui| {
-                        ScrollArea::vertical().id_salt("fx").auto_shrink([false, false]).show(ui, |ui| {
-                            ui.spacing_mut().item_spacing.y = 6.0;
-                            self.effects(ui);
+                    card(ui, |ui| {
+                        ui.spacing_mut().item_spacing.y = 0.0;
+                        bar(ui, |ui| self.effects_bar(ui));
+                        Frame::new().inner_margin(8.0).show(ui, |ui| {
+                            if track == self.playlist.track {
+                                tint(ui, color);
+                            }
+                            ScrollArea::vertical().id_salt("fx").auto_shrink([false, false]).show(ui, |ui| {
+                                ui.spacing_mut().item_spacing.y = 6.0;
+                                self.effects(ui);
+                            });
                         });
                     });
                 });
             self.keep_size(ui, "effects", r.response.rect.width());
         }
-        CentralPanel::default().frame(flat(PANEL)).show(ui, |ui| {
-            ui.spacing_mut().item_spacing.y = 0.0;
-            bar(ui, |ui| self.editor_bar(ui));
-            match self.editor {
-                Editor::Steps => {
-                    Frame::new().inner_margin(8.0).show(ui, |ui| self.steps(ui));
-                }
-                Editor::Piano => self.piano(ui),
-                Editor::Curve => {
-                    bar(ui, |ui| self.curve_header(ui));
-                    self.curve(ui);
-                }
-                Editor::Sampler => self.sampler_page(ui),
-                Editor::Audio => {
-                    Frame::new().inner_margin(8.0).show(ui, |ui| {
-                        if self.playlist.chosen.is_none() {
-                            let t = "Click a recording or sound file on the timeline to change it here.";
-                            ui.label(RichText::new(t).color(DIM));
-                        }
-                        ScrollArea::horizontal().show(ui, |ui| ui.horizontal(|ui| self.audio_header(ui)));
-                    });
-                }
-            }
+        CentralPanel::default().frame(around(0, 0, 0, 0)).show(ui, |ui| {
+            card(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 0.0;
+                bar(ui, |ui| self.editor_bar(ui));
+                self.editor(ui);
+            });
         });
+    }
+
+    fn editor(&mut self, ui: &mut Ui) {
+        match self.editor {
+            Editor::Steps => {
+                Frame::new().inner_margin(8.0).show(ui, |ui| self.steps(ui));
+            }
+            Editor::Piano => self.piano(ui),
+            Editor::Curve => {
+                bar(ui, |ui| self.curve_header(ui));
+                self.curve(ui);
+            }
+            Editor::Sampler => self.sampler_page(ui),
+            Editor::Audio => {
+                Frame::new().inner_margin(8.0).show(ui, |ui| {
+                    if self.playlist.chosen.is_none() {
+                        let t = "Click a recording or sound file on the timeline to change it here.";
+                        ui.label(RichText::new(t).color(DIM));
+                    }
+                    ScrollArea::horizontal().show(ui, |ui| ui.horizontal(|ui| self.audio_header(ui)));
+                });
+            }
+        }
     }
 
     fn editor_bar(&mut self, ui: &mut Ui) {
@@ -309,15 +352,19 @@ impl App {
         ui.add(find);
         let q = self.browser.sound.trim().to_lowercase();
         let now = self.project.channels.get(self.channel).map(|c| c.sound.clone()).unwrap_or_default();
-        let (mut put, mut new) = (None, None);
+        let (mut put, mut new, mut gone) = (None, None, None);
+        let kits = kit_list();
         ScrollArea::vertical().id_salt("sounds").auto_shrink([false, false]).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 1.0;
             let own = &self.settings.presets;
-            let groups = std::iter::once(("My sounds", &own[..]))
+            let groups = std::iter::once((MINE, &own[..]))
                 .filter(|g| !g.1.is_empty())
+                .chain((!kits.is_empty()).then_some((KITS, &kits[..])))
                 .chain(presets::all().chunk_by(|a, b| a.group == b.group).map(|g| (g[0].group.as_str(), g)));
             for (group, all) in groups {
-                let hits: Vec<_> = all.iter().filter(|p| p.name.to_lowercase().contains(&q)).collect();
+                // The name of a family finds all of it, so "drum" shows the kits.
+                let whole = group.to_lowercase().contains(&q);
+                let hits: Vec<_> = all.iter().filter(|p| whole || p.name.to_lowercase().contains(&q)).collect();
                 if hits.is_empty() {
                     continue;
                 }
@@ -326,7 +373,7 @@ impl App {
                 let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 22.0), Sense::click());
                 let p = ui.painter();
                 if resp.hovered() {
-                    p.rect_filled(r, 2.0, HOVER);
+                    p.rect_filled(r, 4.0, HOVER);
                 }
                 let c = pos2(r.left() + 9.0, r.center().y);
                 let tri = if open {
@@ -355,7 +402,7 @@ impl App {
                     let over = resp.hovered();
                     let p = ui.painter_at(r);
                     if on || over {
-                        p.rect_filled(r, 2.0, if on { ACCENT } else { HOVER });
+                        p.rect_filled(r, 4.0, if on { ACCENT } else { HOVER });
                     }
                     let ink = if on { INK } else { TEXT };
                     p.text(
@@ -365,26 +412,38 @@ impl App {
                         FontId::proportional(12.5),
                         ink,
                     );
-                    if over {
-                        icons::icon(&p, plus, icons::PLUS, 16.0, 14.0, ink);
-                    }
+                    icons::icon(&p, plus, icons::PLUS, 16.0, 14.0, if on || over { ink } else { DIM });
                     resp.widget_info(|| WidgetInfo::selected(Role::Button, true, on, &s.name));
                     if resp.clicked() {
                         let at = resp.interact_pointer_pos().is_some_and(|q| plus.contains(q));
-                        *(if at { &mut new } else { &mut put }) = Some(s.clone());
+                        *(if at || group == KITS { &mut new } else { &mut put }) = Some(s.clone());
                     }
                     resp.context_menu(|ui| {
                         if ui.button("Add as a new track").clicked() {
                             new = Some(s.clone());
                         }
+                        if group == MINE && ui.button("Delete this sound").clicked() {
+                            gone = Some(s.name.clone());
+                        }
                     });
-                    let what = "Click to put it on the chosen track. The plus adds a new track";
+                    let what = if group == KITS {
+                        "Click to add it as a new track, with a channel for each drum"
+                    } else {
+                        "Click to put it on the chosen track. The plus adds a new track"
+                    };
                     let about = if s.about.is_empty() { String::new() } else { format!("{}\n", s.about) };
                     resp.on_hover_text(format!("{about}{what}"));
                 }
             }
         });
-        if let Some(p) = &new {
+        if let Some(name) = gone {
+            self.settings.presets.retain(|p| p.name != name);
+        }
+        if let Some(k) = new.as_ref().filter(|p| p.group == KITS) {
+            if let Some(k) = presets::kits().into_iter().find(|x| x.name == k.name) {
+                self.new_kit(k);
+            }
+        } else if let Some(p) = &new {
             self.new_track(&p.name, p.instrument.clone());
             if self.channel < self.project.channels.len() {
                 p.put_on(&mut self.project.channels[self.channel]);

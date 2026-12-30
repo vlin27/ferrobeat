@@ -80,9 +80,6 @@ pub enum Instrument {
 }
 
 impl Instrument {
-    pub fn is_bass(&self) -> bool {
-        matches!(self, Instrument::Bass(_))
-    }
     pub fn is_drums(&self) -> bool {
         matches!(self, Instrument::Drums(_))
     }
@@ -451,6 +448,21 @@ pub struct Project {
 }
 
 pub const PALETTE: [[u8; 3]; 12] = [
+    [228, 124, 106],
+    [103, 185, 179],
+    [230, 189, 85],
+    [125, 170, 229],
+    [215, 137, 175],
+    [200, 184, 142],
+    [208, 98, 112],
+    [164, 145, 225],
+    [150, 197, 219],
+    [190, 142, 110],
+    [180, 173, 184],
+    [174, 178, 110],
+];
+/// The same colors as songs up to 0.9 have them.
+const DULL_PALETTE: [[u8; 3]; 12] = [
     [201, 105, 92],
     [78, 156, 163],
     [205, 177, 78],
@@ -464,7 +476,7 @@ pub const PALETTE: [[u8; 3]; 12] = [
     [141, 149, 158],
     [165, 165, 87],
 ];
-/// The colors that channels were given before the redesign, in the order of their replacements.
+/// The colors that channels were given before that, in the order of their replacements.
 const OLD_PALETTE: [[u8; 3]; 8] = [
     [240, 138, 75],
     [94, 184, 172],
@@ -638,9 +650,12 @@ impl Project {
     /// Makes a project loaded from disk safe to play: every index in range, every number finite.
     pub fn sanitize(&mut self) {
         use crate::sounds::tame as fix;
-        for c in &mut self.channels {
-            if let Some(i) = OLD_PALETTE.iter().position(|o| *o == c.color) {
-                c.color = PALETTE[i];
+        let own = self.lanes.iter_mut().filter_map(|l| l.color.as_mut());
+        let own = own.chain(self.sections.iter_mut().filter_map(|s| s.color.as_mut()));
+        for c in self.channels.iter_mut().map(|c| &mut c.color).chain(own) {
+            let old = OLD_PALETTE.iter().position(|o| o == c).or(DULL_PALETTE.iter().position(|o| o == c));
+            if let Some(i) = old {
+                *c = PALETTE[i];
             }
         }
         fix(&mut self.bpm, 20.0, 400.0);
@@ -858,5 +873,27 @@ impl Project {
         p.clips.push(Clip::new(m, 1, 8 * BAR, 4 * BAR));
         p.clips.push(Clip::new(l, 2, 8 * BAR, 4 * BAR));
         p
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn colors_of_older_songs_become_the_new_ones() {
+        let mut p = Project::demo();
+        p.channels[0].color = OLD_PALETTE[2];
+        p.channels[1].color = DULL_PALETTE[7];
+        p.channels[2].color = [1, 2, 3];
+        p.lane_mut(0).color = Some(DULL_PALETTE[4]);
+        p.sections = vec![crate::sections::Section::new("Intro", 4)];
+        p.sections[0].color = Some(DULL_PALETTE[11]);
+        for _ in 0..2 {
+            p.sanitize();
+            assert_eq!([0, 1, 2].map(|i| p.channels[i].color), [PALETTE[2], PALETTE[7], [1, 2, 3]]);
+            assert_eq!(p.lanes[0].color, Some(PALETTE[4]));
+            assert_eq!(p.sections[0].color, Some(PALETTE[11]));
+        }
     }
 }

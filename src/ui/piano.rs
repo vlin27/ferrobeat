@@ -515,7 +515,7 @@ impl App {
         for k in keys.clone() {
             let row = Rect::from_min_size(pos2(grid.left(), y_of(k)), vec2(grid.width(), ROW));
             let dark = scale.map_or(black(k), |(root, s)| !notes::in_scale(k as u8, root, s));
-            let mut c = if dark { Color32::from_rgb(28, 26, 23) } else { Color32::from_rgb(36, 34, 31) };
+            let mut c = if dark { Color32::from_rgb(33, 29, 34) } else { Color32::from_rgb(40, 36, 42) };
             if scale.is_some_and(|s| s.0 as i32 == k % 12) {
                 c = c.lerp_to_gamma(ACCENT, 0.16);
             }
@@ -629,7 +629,7 @@ impl App {
                 } else if black(k) {
                     EDGE
                 } else {
-                    ACCENT
+                    Color32::from_rgb(212, 208, 202)
                 },
             );
             if let Some(name) = pads.get(&(k as u8)) {
