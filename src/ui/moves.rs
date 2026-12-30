@@ -141,23 +141,30 @@ fn drawing(ui: &mut Ui, m: &mut Moves, lane: usize) {
     let slot = (m.lane[lane].slot.round() as usize).clamp(1, PATTERNS) - 1;
     let mut d = m.pattern(slot).cloned().unwrap_or_default();
     let old = d.clone();
-    let wide = ui.max_rect().width().clamp(180.0, 420.0);
-    block(ui, wide, |ui| {
-        sketch(ui, &mut d, Drawn::default(), 84.0, wide);
-        ui.menu_button("Ready-made pattern", |ui| {
-            ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
-                for x in crate::effects::patterns() {
-                    if ui.button(&x.name).on_hover_text(&x.about).clicked() {
-                        d = x.drawn.clone();
-                        ui.close();
-                    }
-                }
-            });
-        });
-    });
+    ready_sketch(ui, &mut d, |_| {});
     if d != old {
         *m.pattern_mut(slot) = d;
     }
+}
+/// A line to draw, with whatever `more` puts beside the button for ready-made ones.
+pub fn ready_sketch(ui: &mut Ui, d: &mut Drawn, more: impl FnOnce(&mut Ui)) {
+    let wide = ui.max_rect().width().clamp(180.0, 420.0);
+    block(ui, wide, |ui| {
+        sketch(ui, d, Drawn::default(), 84.0, wide);
+        ui.horizontal(|ui| {
+            ui.menu_button("Ready-made pattern", |ui| {
+                ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
+                    for x in crate::effects::patterns() {
+                        if ui.button(&x.name).on_hover_text(&x.about).clicked() {
+                            *d = x.drawn.clone();
+                            ui.close();
+                        }
+                    }
+                });
+            });
+            more(ui);
+        });
+    });
 }
 
 /// Something drawn: drag a point, click to add one, right-click for more. `clear` is what it is when it is

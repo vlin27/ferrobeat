@@ -304,6 +304,12 @@ impl Song {
 
     /// Makes room for the effects to work in. Without it, those the engine does not know yet are skipped.
     pub fn prepare(&mut self, rate: f32) {
+        self.project.inserts.iter_mut().flat_map(|i| &mut i.fx).for_each(|s| s.effect.ready(rate));
+        for c in &mut self.project.channels {
+            if let Instrument::Bass(b) = &mut c.instrument {
+                b.fx.iter_mut().for_each(|s| s.effect.ready(rate));
+            }
+        }
         let slots = |i: &Insert| i.fx.iter().map(|s| FxState::new(s.id, s.effect.kind(), rate)).collect();
         self.fx = self.project.inserts.iter().map(slots).collect();
         let own = |c: &Channel| match &c.instrument {

@@ -6,6 +6,7 @@ mod bass;
 mod basses;
 mod distortion;
 mod dsp;
+mod echoroom;
 mod effects;
 mod engine;
 mod eqfilter;

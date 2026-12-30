@@ -10,10 +10,12 @@ pub mod bass;
 #[cfg(test)]
 mod check;
 pub mod distortion;
+pub mod echoroom;
 pub mod eqfilter;
 pub mod movement;
 pub mod moves;
 pub mod stereo;
+pub mod space;
 
 pub fn db(x: f32) -> f32 {
     10f32.powf(x / 20.0)
@@ -1097,6 +1099,7 @@ pub struct FxState {
     distortion: Option<Box<distortion::Player>>,
     movement: Option<Box<movement::Player>>,
     stereo: Option<Box<stereo::Player>>,
+    echo_room: Option<Box<echoroom::Player>>,
     /// Something may still be sounding inside.
     used: bool,
 }
@@ -1167,6 +1170,7 @@ impl FxState {
             distortion: (kind == FxKind::Distortion).then(|| Box::new(distortion::Player::new(rate))),
             movement: (kind == FxKind::Movement).then(|| Box::new(movement::Player::new(rate))),
             stereo: (kind == FxKind::Stereo).then(|| Box::new(stereo::Player::new(rate))),
+            echo_room: (kind == FxKind::EchoRoom).then(|| Box::new(echoroom::Player::new(rate))),
             used: false,
         }
     }
@@ -1211,6 +1215,9 @@ impl FxState {
         if let Some(p) = &mut self.stereo {
             p.clear();
         }
+        if let Some(p) = &mut self.echo_room {
+            p.clear();
+        }
     }
 
     pub fn run(&mut self, buf: &mut [[f32; 2]], effect: &Effect, s: &Scene) {
@@ -1231,6 +1238,7 @@ impl FxState {
             Effect::Tremolo(x) => self.tremolo(buf, x, s),
             Effect::Delay(x) => self.echo(buf, x, s),
             Effect::Reverb(x) => self.reverb(buf, x, s.rate),
+            Effect::EchoRoom(x) => self.echo_room.as_mut().is_some_and(|p| p.run(buf, x, s)),
             Effect::Width(x) => width(buf, x.width),
             Effect::Duck(x) => self.duck(buf, x, s),
             Effect::Multi(x) => self.multi(buf, x, s.rate),

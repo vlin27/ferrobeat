@@ -98,6 +98,10 @@ Press F1 in the app for the shortcuts.
   volume patterns, half speed, stops, rewinds and scratches along drawn time patterns, stutters, and a pad to play by hand
 - Stereo and volume: place, width for bass, middle and treble apart, a spread that is still whole in mono, mixing,
   delaying and turning each side, a guard against sound that vanishes in mono, and a view of left and right
+- Echo and room, one effect for all echoes and rooms: eight echoes with exact times, each with its own filter, distortion,
+  blur and way of moving between left and right; a room, hall, plate, spring or slow bloom that fades in the time you
+  set; and a space made from any sound file or from five built-in shapes. It can step back while the sound plays, or hold
+  it for ever. The same Character switch and movements, and 23 ready-made sounds
 - Tracks stay in time when a plugin delays its sound
 
 **Files**
@@ -176,6 +180,7 @@ note only reach the built-in instruments, not VST3 ones. A sampler plays one rec
 | `src/movement.rs`, `src/movement.json`, `src/dsp/movement.rs` | Movement, and its drawn patterns |
 | `src/stereo.rs`, `src/dsp/stereo.rs` | Stereo and volume |
 | `src/parts.rs` | Makes the settings of a large effect out of parts |
+| `src/echoroom.rs`, `src/dsp/echoroom.rs`, `src/dsp/space.rs` | Echo and room: its settings, its sound, and the space made from a sound file |
 | `src/moves.rs`, `src/dsp/moves.rs` | What turns the knobs of a large effect by itself |
 | `src/effects.rs`, `src/effects.json` | Ready-made sounds and patterns for the large effects |
 | `src/dsp/acoustic.rs` | Struck, plucked, bowed, blown and sung sounds, and the organ |
