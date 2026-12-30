@@ -635,7 +635,7 @@ pub fn run(p: &mut Project, name: &str, a: &Value, own: &[Preset]) -> Result<Opt
             ok(format!("{} BPM, swing {}", p.bpm, p.swing))
         }
         "get_sounds" => Ok(Some(sounds(a, own)?)),
-        "get_style" => Ok(Some(crate::styles::guide(a)?)),
+        "get_style" => Ok(Some(crate::styles::guide(a, own)?)),
         "start_song" => Ok(Some(crate::styles::start(p, a, own)?)),
         "clear_song" => {
             *p = Project::empty();

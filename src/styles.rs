@@ -131,7 +131,7 @@ fn need_style(a: &Value) -> Result<&'static Style, String> {
     })
 }
 
-pub fn guide(a: &Value) -> Result<Value, String> {
+pub fn guide(a: &Value, own: &[Preset]) -> Result<Value, String> {
     tools::no_strangers(a, &["style"])?;
     if a.get("style").is_none() {
         let all = BOOK.styles.iter().map(|s| json!({"name": s.name, "also": s.also, "about": s.about, "bpm": s.bpm}));
@@ -144,11 +144,14 @@ pub fn guide(a: &Value) -> Result<Value, String> {
     v["progressions"] = json!(chords);
     v["forms"] = json!(forms);
     v["levels"] = json!(levels(Some(s)));
-    v["ask_first"] = questions(s);
+    for (n, part) in &s.parts {
+        v["parts"][n]["sounds"] = json!(installed(&part.sounds, own));
+    }
+    v["ask_first"] = questions(s, own);
     v["how_to_read"] = json!({
         "bpm": "slowest, usual, fastest",
         "beats": "one row per drum, as 'hits' in write_notes",
-        "parts": "the instruments. 'sounds' lists fitting presets, best first; not every one may be installed",
+        "parts": "the instruments. 'sounds' lists fitting presets, best first",
         "bass rows": "1 root, 3 third, 5 fifth, 7 seventh, 8 octave, n next chord's root, s slide to the next root, S slide up an octave, = hold, - rest",
         "chord, pad, strings and lead rows": "x or X starts a chord or note, = holds it, - rest",
         "pluck rows": "numbers count the chord's notes from the lowest up",
@@ -160,12 +163,11 @@ pub fn guide(a: &Value) -> Result<Value, String> {
 }
 
 /// What to ask someone who wants a song in this style, with answers that lead somewhere.
-fn questions(s: &Style) -> Value {
-    let main: Vec<&str> = ["lead", "chords", "pluck"]
+fn questions(s: &Style, own: &[Preset]) -> Value {
+    let main: Vec<String> = ["lead", "chords", "pluck"]
         .iter()
         .filter_map(|p| s.parts.get(*p))
-        .flat_map(|p| p.sounds.iter().take(2))
-        .map(String::as_str)
+        .flat_map(|p| installed(&p.sounds, own).into_iter().take(2))
         .collect();
     let [slow, usual, fast] = s.bpm;
     json!({
@@ -1126,6 +1128,19 @@ mod tests {
         }
         for (n, v) in &BOOK.progressions {
             assert!(v.iter().flatten().all(|c| notes::chord(&c.1).is_some()), "{n}");
+        }
+    }
+
+    #[test]
+    fn a_guide_only_names_sounds_that_exist() {
+        for s in &BOOK.styles {
+            let g = guide(&json!({"style": s.name}), &[]).unwrap();
+            for (n, part) in g["parts"].as_object().unwrap() {
+                let sounds = part["sounds"].as_array().unwrap();
+                assert!(!sounds.is_empty(), "{} {n}", s.name);
+                assert!(sounds.iter().all(|x| presets::find(x.as_str().unwrap(), &[]).is_some()), "{} {n}", s.name);
+            }
+            assert_eq!(g["ask_first"]["questions"].as_array().unwrap().len(), 6);
         }
     }
 
