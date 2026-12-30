@@ -6,9 +6,15 @@ mod browser;
 mod curve;
 mod drums;
 mod easy;
+mod distortion;
+mod echoroom;
+mod eqfilter;
 mod heads;
 mod icons;
+mod large;
 mod mixer;
+mod movement;
+mod moves;
 mod panels;
 mod piano;
 mod playlist;
@@ -17,6 +23,7 @@ mod rack;
 mod sampler;
 mod shape;
 mod sound;
+mod stereo;
 mod widgets;
 
 use crate::audio::{self, Audio};
@@ -80,6 +87,8 @@ enum Job {
     Scanned(Vec<crate::plugins::Found>, Vec<String>),
     /// A round of a balance, with what was heard in each stretch.
     Heard(Box<ai::Balance>, Vec<ai::Heard>),
+    /// What an insert sounds like, for the curve that evens it out.
+    Toned(Box<ai::Tone>, Result<[f32; crate::eqfilter::POINTS], String>),
 }
 
 pub struct App {
@@ -572,6 +581,12 @@ impl App {
                 }
                 continue;
             }
+            if c.tool == "match_tone" {
+                if let Err(e) = self.ai_match_tone(&c) {
+                    let _ = c.reply.send(Err(e));
+                }
+                continue;
+            }
             if c.tool == "balance" {
                 if let Err(e) = self.ai_balance(&c.args, None, c.reply.clone()) {
                     let _ = c.reply.send(Err(e));
@@ -770,6 +785,7 @@ impl App {
         self.pattern = self.pattern.min(self.project.patterns.len() - 1);
     }
     fn replace(&mut self, p: Project, path: Option<PathBuf>) {
+        large::forget(&self.ctx);
         self.set_playing_quiet();
         self.retire_plugins();
         self.forget_backup();
@@ -935,6 +951,7 @@ impl App {
                 }
                 Job::Folder(p) => self.add_folder(p),
                 Job::Heard(b, all) => self.heard(b, all),
+                Job::Toned(t, curve) => self.toned(*t, curve),
                 Job::Grabbed(g, made, reply) => self.grabbed(g, made, reply),
                 Job::Frames(ch, layer, over, p, picture) => self.take_frames(ch, layer, over, &p, picture),
                 Job::PadSamples(ch, pad, v) => self.pad_samples(ch, pad, v),
@@ -1538,6 +1555,9 @@ impl eframe::App for App {
 
     fn ui(&mut self, ui: &mut Ui, _: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        // For the effects that draw the sound they work on.
+        ctx.data_mut(|d| d.insert_temp(Id::unique("shared"), self.shared.clone()));
+        ctx.data_mut(|d| d.insert_temp(Id::unique("bpm"), self.project.bpm));
         self.shortcuts(&ctx);
         if self.settings.full_view {
             Panel::top("bar").show(ui, |ui| {
@@ -1560,6 +1580,7 @@ impl eframe::App for App {
         // Ends a test note even when no panel with sounds is open.
         self.test_sound(ui, false);
         self.windows(&ctx);
+        self.effect_window(&ctx);
         self.knob_news(&ctx);
         self.track_undo(&ctx);
 

@@ -291,6 +291,13 @@ pub fn fits(k: FxKind) -> bool {
     !matches!(k, FxKind::Limiter | FxKind::Duck)
 }
 
+/// Keeps a chain of effects inside an instrument to what works there.
+pub fn tame_chain(fx: &mut Vec<crate::sounds::Slot>) {
+    fx.retain(|s| fits(s.effect.kind()));
+    crate::sounds::tame_slots(fx);
+    fx.iter_mut().for_each(|s| s.effect.be_quick());
+}
+
 /// Whether links can turn this knob of the sound. The dip belongs to the mix, not to a note.
 pub fn linkable(name: &str) -> bool {
     !name.starts_with("dip") && BassSound::default().knob(name).is_some()
@@ -402,8 +409,7 @@ impl Settings for Bass {
         self.motion.tame(linkable);
         self.patterns.truncate(PATTERNS);
         self.patterns.iter_mut().for_each(Riff::tame);
-        self.fx.retain(|s| fits(s.effect.kind()));
-        crate::sounds::tame_slots(&mut self.fx);
+        tame_chain(&mut self.fx);
     }
     fn describe() -> Value {
         let mut m = BassSound::describe().as_object().cloned().unwrap_or_default();

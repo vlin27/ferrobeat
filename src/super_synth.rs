@@ -1,7 +1,7 @@
 //! Synth: six tones that can bend each other, two sets of overtones, two filters, its own movement, note
 //! patterns, rhythm gate and effects, and up to three more such synths stacked on top.
 
-use crate::bass::{Character, LineSettings, PATTERNS, Riff, SILENT, Speed, fits};
+use crate::bass::{Character, LineSettings, PATTERNS, Riff, SILENT, Speed};
 use crate::motion::Links;
 use crate::overtones::Frame;
 use crate::sounds::{FxKind, Numbered, Range, Settings, Slot, changed, choices, settings, short, tame};
@@ -512,8 +512,7 @@ impl Core {
                 *f = d;
             }
         }
-        self.fx.retain(|s| fits(s.effect.kind()));
-        crate::sounds::tame_slots(&mut self.fx);
+        crate::bass::tame_chain(&mut self.fx);
     }
     /// Takes over the parts that are to stay.
     fn keep(&mut self, old: &Core, parts: &[Part]) {
@@ -610,6 +609,11 @@ impl SuperSynth {
             Some(("stack", i, k)) => Some((&mut self.stack.get_mut(i - 1)?.core, k)),
             _ => Some((&mut self.core, name)),
         }
+    }
+    /// Goes through the effects of every layer.
+    pub fn chains(&mut self, mut f: impl FnMut(&mut Vec<Slot>)) {
+        f(&mut self.core.fx);
+        self.stack.iter_mut().for_each(|l| f(&mut l.core.fx));
     }
     /// Sets what is not a plain number. Effects are the business of whoever knows them.
     pub fn put(&mut self, name: &str, v: &Value) -> Option<Result<(), String>> {

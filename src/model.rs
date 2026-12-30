@@ -86,6 +86,15 @@ impl Instrument {
     pub fn is_drums(&self) -> bool {
         matches!(self, Instrument::Drums(_))
     }
+    /// Goes through the effects that an instrument has inside it, if any.
+    pub fn chains(&mut self, mut f: impl FnMut(&mut Vec<Slot>)) {
+        match self {
+            Instrument::Bass(b) => f(&mut b.fx),
+            Instrument::Drums(d) => f(&mut d.fx),
+            Instrument::SuperSynth(s) => s.chains(f),
+            _ => {}
+        }
+    }
     /// Plays its notes itself, with effects and pages of its own.
     pub fn is_large(&self) -> bool {
         matches!(self, Instrument::Bass(_) | Instrument::SuperSynth(_) | Instrument::Drums(_))

@@ -151,7 +151,7 @@ impl Graph {
         // When the sound reaches each insert: as late as the latest thing that feeds it.
         let start = channels.iter().copied().max().unwrap_or(0).min(LONGEST);
         let own =
-            |i: usize| -> usize { p.inserts[i].fx.iter().filter(|s| s.on).map(|s| lateness(s.effect.kind())).sum() };
+            |i: usize| -> usize { p.inserts[i].fx.iter().filter(|s| s.on).map(|s| lateness(&s.effect)).sum() };
         let late: Vec<usize> = (0..INSERTS).map(|i| inserts.get(i).copied().unwrap_or(0) + own(i)).collect();
         let fx = |i: usize| late[i];
         let mut at = vec![start; INSERTS];
@@ -321,6 +321,10 @@ impl Song {
 
     /// Makes room for the effects to work in. Without it, those the engine does not know yet are skipped.
     pub fn prepare(&mut self, rate: f32) {
+        self.project.inserts.iter_mut().flat_map(|i| &mut i.fx).for_each(|s| s.effect.ready(rate));
+        for c in &mut self.project.channels {
+            c.instrument.chains(|fx| fx.iter_mut().for_each(|s| s.effect.ready(rate)));
+        }
         let slots = |i: &Insert| i.fx.iter().map(|s| FxState::new(s.id, s.effect.kind(), rate)).collect();
         self.fx = self.project.inserts.iter().map(slots).collect();
         let own = |c: &Channel| match &c.instrument {
@@ -427,6 +431,37 @@ pub struct Shared {
     /// The sample rate of an input to play through the mixer, or zero, and the insert it goes to.
     pub mic_rate: AtomicU32,
     pub mic_insert: AtomicUsize,
+    pub scope: Scope,
+}
+/// The sound before and after one effect, for drawing it while it plays.
+pub struct Scope {
+    /// The insert and slot that is looked at, as `Scope::key` packs them, or zero.
+    pub at: AtomicU64,
+    /// Where the next frame goes.
+    pub i: AtomicUsize,
+    pub ring: Vec<[AtomicU32; 2]>,
+}
+impl Scope {
+    pub const LEN: usize = 8192;
+    pub fn key(insert: usize, slot: u32) -> u64 {
+        (insert as u64 + 1) << 32 | slot as u64
+    }
+    fn put(&self, before: &[f32], after: &[[f32; 2]], sides: bool) {
+        let i = self.i.load(Relaxed);
+        for (n, (b, a)) in before.iter().zip(after).enumerate() {
+            let r = &self.ring[(i + n) % Self::LEN];
+            let [x, y] = if sides { *a } else { [*b, a[0] + a[1]] };
+            r[0].store(x.to_bits(), Relaxed);
+            r[1].store(y.to_bits(), Relaxed);
+        }
+        self.i.store((i + before.len()) % Self::LEN, Relaxed);
+    }
+    /// The latest sound, oldest first: before on the left, after on the right. For the effect Stereo and
+    /// volume, both sides of it afterwards.
+    pub fn sound(&self) -> Vec<[f32; 2]> {
+        let i = self.i.load(Relaxed);
+        (0..Self::LEN).map(|n| [0, 1].map(|c| f32::from_bits(self.ring[(i + n) % Self::LEN][c].load(Relaxed)))).collect()
+    }
 }
 impl Default for Shared {
     fn default() -> Self {
@@ -441,6 +476,11 @@ impl Default for Shared {
             started: Default::default(),
             mic_rate: Default::default(),
             mic_insert: Default::default(),
+            scope: Scope {
+                at: Default::default(),
+                i: Default::default(),
+                ring: (0..Scope::LEN).map(|_| Default::default()).collect(),
+            },
         }
     }
 }
@@ -1184,7 +1224,17 @@ impl Engine {
                 if slot.on && slot.id == state.id && slot.effect.kind() == state.kind {
                     let from = if let Effect::Duck(d) = &slot.effect { d.duck_from } else { 0 };
                     let scene = Scene { rate, bpm, pos, ticks: tps, key: &self.keys[from][..n] };
+                    let seen = slot.effect.kind().large() && self.shared.scope.at.load(Relaxed) == Scope::key(i, slot.id);
+                    // A picture of the sides needs both of them afterwards, instead of before and after.
+                    let sides = slot.effect.kind() == FxKind::Stereo;
+                    let mut before = [0.0f32; CHUNK];
+                    if seen && !sides {
+                        before.iter_mut().zip(bus.iter()).for_each(|(b, f)| *b = f[0] + f[1]);
+                    }
                     state.run(bus, &slot.effect, &scene);
+                    if seen {
+                        self.shared.scope.put(&before[..n], bus, sides);
+                    }
                 }
             }
             for node in song.fx_nodes.get(i).into_iter().flatten() {

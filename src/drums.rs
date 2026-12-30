@@ -826,8 +826,7 @@ impl Settings for Drums {
         self.pads.iter_mut().for_each(Pad::tame);
         self.patterns.truncate(PATTERNS);
         self.patterns.iter_mut().for_each(Beat::tame);
-        self.fx.retain(|s| fits(s.effect.kind()));
-        crate::sounds::tame_slots(&mut self.fx);
+        crate::bass::tame_chain(&mut self.fx);
     }
     fn describe() -> Value {
         let mut m = KitSound::describe().as_object().cloned().unwrap_or_default();

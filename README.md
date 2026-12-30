@@ -95,6 +95,20 @@ Press F1 in the app for the shortcuts.
 - Up to 32 effects on each track, in any order, the same one more than once if you like. Drag to reorder
 - Filter, three-band EQ and a seven-band one with a curve to drag, compressor, multiband compressor, transient shaper,
   limiter, soft clipper, drive, bit crusher, chorus, phaser, tremolo, delay, reverb, width and ducking (sidechain)
+- EQ and filters, one effect for all shaping of tone: eight exact bands, a tone curve drawn by hand with eight versions to
+  blend between, eight filters in a row or side by side with distortion, comb and vowel sounds, and movements, drawn
+  patterns, a follower, macro knobs and a pad that turn any of it. With a Character switch, 27 ready-made sounds, a view
+  of the sound as it plays, and two versions to compare
+- Distortion, one effect for everything from warmth to destruction: three stages with nine curves and one to draw, three
+  bands, digital damage, five pedals, and an amplifier with a speaker box. It keeps the volume even, so more is not louder
+- Movement, one effect for all that moves: chorus, flanger, phaser and frequency shifter, chops and pumps along drawn
+  volume patterns, half speed, stops, rewinds and scratches along drawn time patterns, stutters, and a pad to play by hand
+- Stereo and volume: place, width for bass, middle and treble apart, a spread that is still whole in mono, mixing,
+  delaying and turning each side, a guard against sound that vanishes in mono, and a view of left and right
+- Echo and room, one effect for all echoes and rooms: eight echoes with exact times, each with its own filter, distortion,
+  blur and way of moving between left and right; a room, hall, plate, spring or slow bloom that fades in the time you
+  set; and a space made from any sound file or from five built-in shapes. It can step back while the sound plays, or hold
+  it for ever. The same Character switch and movements, and 23 ready-made sounds
 - Tracks stay in time when a plugin delays its sound
 
 **Files**
@@ -168,6 +182,14 @@ note only reach the built-in instruments, not VST3 ones. A sampler plays one rec
 | `src/measured.rs` | What was measured on the real instruments: `struck.bin`, `held.bin` |
 | `src/notes.rs` | Chords, scales and tools that change notes |
 | `src/dsp.rs` | Voices and effects |
+| `src/eqfilter.rs`, `src/dsp/eqfilter.rs` | EQ and filters: its settings, and its sound |
+| `src/distortion.rs`, `src/dsp/distortion.rs` | Distortion |
+| `src/movement.rs`, `src/movement.json`, `src/dsp/movement.rs` | Movement, and its drawn patterns |
+| `src/stereo.rs`, `src/dsp/stereo.rs` | Stereo and volume |
+| `src/parts.rs` | Makes the settings of a large effect out of parts |
+| `src/echoroom.rs`, `src/dsp/echoroom.rs`, `src/dsp/space.rs` | Echo and room: its settings, its sound, and the space made from a sound file |
+| `src/moves.rs`, `src/dsp/moves.rs` | What turns the knobs of a large effect by itself |
+| `src/effects.rs`, `src/effects.json` | Ready-made sounds and patterns for the large effects |
 | `src/dsp/acoustic.rs` | Struck, plucked, bowed, blown and sung sounds, and the organ |
 | `src/engine.rs` | Real-time engine: scheduling, mixing, offline render |
 | `src/auto.rs` | Automation curves and what they can control |
