@@ -110,6 +110,7 @@ note only reach the built-in instruments, not VST3 ones. VST3 effects always com
 | `src/midi.rs` | MIDI files |
 | `src/stretch.rs` | Fitting recordings to the tempo, and slicing them |
 | `src/listen.rs` | Measuring a mix |
+| `src/sections.rs` | Song sections, and moving the music along with them |
 | `src/tools.rs` | The edits an AI assistant can make |
 | `src/mcp.rs` | The MCP server and its link to the open app |
 | `src/ui/` | The window |

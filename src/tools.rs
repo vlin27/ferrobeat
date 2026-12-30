@@ -5,6 +5,7 @@ use crate::auto::{self, Curve, Owner, Point, Target};
 use crate::model::*;
 use crate::notes::{self, Tool};
 use crate::presets::{self, Preset};
+use crate::sections::{self, Change, Section};
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Map, Value, json};
 
@@ -215,6 +216,20 @@ pub fn list() -> Value {
             "Name or mute a track (lane) of the playlist. A muted track plays none of its clips and automation.",
             json!({"lane": lane, "name": text, "mute": flag}),
             &["lane"]
+        ),
+        tool(
+            "set_sections",
+            "Name the parts of the song, such as Intro, Verse and Chorus, in order from bar 0. Replaces the names there; the music stays where it is. Do this for every song you arrange: the person sees and rearranges the song by its sections.",
+            json!({"sections": {"type": "array", "items": {"type": "object", "properties": {"name": text, "bars": {"type": "integer", "minimum": 1}},
+                "required": ["name", "bars"], "additionalProperties": false}}}),
+            &["sections"]
+        ),
+        tool(
+            "change_section",
+            "Rearrange the song by its sections, numbered in get_song. The clips, sound files and automation inside go along, and everything later moves to make room. \
+             add: an empty one at number 'to'. rename. resize: longer repeats its clips, shorter cuts them, and automation stretches to fit. move: to number 'to'. copy: the copy gets number 'to', by default right after. remove: with its music.",
+            json!({"action": {"type": "string", "enum": ["add", "rename", "resize", "move", "copy", "remove"]}, "section": int, "name": text, "bars": {"type": "integer", "minimum": 1}, "to": int}),
+            &["action"]
         ),
         tool(
             "set_mixer",
@@ -524,6 +539,15 @@ fn differs(v: Value, base: Value) -> Value {
     v
 }
 
+fn sections(p: &Project) -> Value {
+    let mut bar = 0;
+    let all = p.all_sections().into_iter().enumerate().map(|(i, s)| {
+        bar += s.bars;
+        json!({"section": i, "name": s.name, "bar": bar - s.bars, "bars": s.bars})
+    });
+    all.collect()
+}
+
 pub fn describe(p: &Project) -> Value {
     let channels: Vec<_> = p.channels.iter().enumerate().map(|(i, c)| {
         let (kind, settings) = sound_of(&c.instrument);
@@ -602,7 +626,7 @@ pub fn describe(p: &Project) -> Value {
         .filter(|(_, l)| named(l))
         .map(|(i, l)| json!({"lane": i, "name": l.name, "mute": l.mute}))
         .collect();
-    json!({"tracks": tracks, "audio_clips": audio, "automation": automation, "bpm": p.bpm, "swing": p.swing, "song_bars": bar(p.song_len()), "channels": channels, "patterns": patterns, "clips": clips, "mixer": mixer})
+    json!({"sections": sections(p), "tracks": tracks, "audio_clips": audio, "automation": automation, "bpm": p.bpm, "swing": p.swing, "song_bars": bar(p.song_len()), "channels": channels, "patterns": patterns, "clips": clips, "mixer": mixer})
 }
 
 fn pattern_notes(p: &Project, i: usize) -> Value {
@@ -950,6 +974,50 @@ fn run(p: &mut Project, name: &str, a: &Value, own: &[Preset]) -> Result<Option<
             let count = new.len();
             p.clips.extend(new);
             ok(format!("Placed {count} clips; the playlist has {}", p.clips.len()))
+        }
+        "set_sections" => {
+            no_strangers(a, &["sections"])?;
+            let mut all = vec![];
+            for s in need::<Vec<Value>>(a, "sections")? {
+                no_strangers(&s, &["name", "bars"])?;
+                all.push(Section::new(need::<String>(&s, "name")?, need(&s, "bars")?));
+            }
+            p.set_sections(all)?;
+            Ok(Some(json!({"done": "Named the sections", "sections": sections(p)})))
+        }
+        "change_section" => {
+            no_strangers(a, &["action", "section", "name", "bars", "to"])?;
+            let all = p.all_sections();
+            let name = arg::<String>(a, "name")?;
+            let at = || index(a, "section", all.len());
+            let change = match need::<String>(a, "action")?.as_str() {
+                "add" => Change::Add {
+                    at: arg(a, "to")?.unwrap_or(all.len()),
+                    name: name.clone().unwrap_or("New section".into()),
+                    bars: arg(a, "bars")?.unwrap_or(sections::USUAL),
+                },
+                "rename" => {
+                    let (at, mut all) = (at()?, all.clone());
+                    all[at].name = need(a, "name")?;
+                    p.set_sections(all)?;
+                    return Ok(Some(json!({"done": "Renamed the section", "sections": sections(p)})));
+                }
+                "resize" => Change::Resize { at: at()?, bars: need(a, "bars")? },
+                "move" => Change::Move { at: at()?, to: need(a, "to")? },
+                "copy" => Change::Copy { at: at()?, to: arg(a, "to")?.unwrap_or(at()? + 1) },
+                "remove" => Change::Remove { at: at()? },
+                x => return Err(format!("'{x}' is not an action. Use add, rename, resize, move, copy or remove.")),
+            };
+            // A copy may be given its own name. Anywhere else a name would be lost without a word.
+            let copy = if let Change::Copy { to, .. } = change { Some(to) } else { None };
+            if name.is_some() && copy.is_none() && !matches!(change, Change::Add { .. }) {
+                return Err("'name' goes with add, rename and copy".into());
+            }
+            p.change_sections(change)?;
+            if let (Some(to), Some(name)) = (copy, name) {
+                p.sections[to].name = name;
+            }
+            Ok(Some(json!({"done": "Changed the sections", "sections": sections(p)})))
         }
         "set_track" => {
             no_strangers(a, &["lane", "name", "mute"])?;
@@ -1310,6 +1378,30 @@ mod tests {
         assert_eq!((s.cutoff, s.wave_a, p.channels[4].pan), (18000.0, Wave::Sine, -0.5));
         call(&mut p, "set_mixer", json!({"insert": 0, "fx": {"reverb_on": true}})).unwrap();
         assert!(p.inserts[0].fx.len() == 1 && p.inserts[0].fx[0].on);
+    }
+
+    #[test]
+    fn names_and_rearranges_sections() {
+        let mut p = Project::demo();
+        let named = json!({"sections": [{"name": "Intro", "bars": 4}, {"name": "Drop", "bars": 8}]});
+        call(&mut p, "set_sections", named).unwrap();
+        assert_eq!(p.clips, Project::demo().clips);
+        call(&mut p, "change_section", json!({"action": "copy", "section": 1, "to": 0, "name": "Hook"})).unwrap();
+        call(&mut p, "change_section", json!({"action": "resize", "section": 1, "bars": 2})).unwrap();
+        let v = call(&mut p, "change_section", json!({"action": "rename", "section": 2, "name": "End"})).unwrap();
+        assert_eq!(v["sections"][2], json!({"section": 2, "name": "End", "bar": 10, "bars": 8}));
+        assert_eq!(call(&mut p, "get_song", json!({})).unwrap()["song_bars"], 18.0);
+        for bad in [
+            json!({"action": "explode"}),
+            json!({"action": "remove", "section": 3}),
+            json!({"action": "move", "section": 0, "to": 9}),
+            json!({"action": "resize", "section": 0, "bars": 0}),
+            json!({"action": "resize", "section": 0, "bars": 4, "name": "x"}),
+        ] {
+            let before = p.clone();
+            assert!(call(&mut p, "change_section", bad.clone()).is_err(), "{bad}");
+            assert!(p == before);
+        }
     }
 
     #[test]

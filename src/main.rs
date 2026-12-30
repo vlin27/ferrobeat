@@ -14,6 +14,7 @@ mod notes;
 mod plugins;
 mod presets;
 mod record;
+mod sections;
 mod sounds;
 mod stretch;
 mod tools;

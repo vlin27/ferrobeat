@@ -379,6 +379,9 @@ pub struct Project {
     pub inserts: Vec<Insert>,
     #[serde(default)]
     pub lanes: Vec<Lane>,
+    /// From the start of the song, end to end. Empty until someone sets them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sections: Vec<crate::sections::Section>,
 }
 
 pub const PALETTE: [[u8; 3]; 8] = [
@@ -404,6 +407,7 @@ impl Project {
             clips: vec![],
             curves: vec![],
             lanes: vec![],
+            sections: vec![],
             audio: vec![],
             inserts,
         };
@@ -613,6 +617,7 @@ impl Project {
             c.offset %= self.patterns[c.pattern].len();
         }
         self.lanes.truncate(LANES);
+        self.tame_sections();
         self.audio.retain(|c| c.lane < LANES && c.start <= MAX_TICK);
         for c in &mut self.audio {
             c.len = c.len.clamp(STEP, MAX_TICK);
