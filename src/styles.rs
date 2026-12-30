@@ -144,7 +144,7 @@ impl Style {
         let [slow, usual, fast] = self.bpm;
         let mut s =
             format!("- Tempo: {usual} BPM, from {slow} to {fast}. Swing: {} to {}\n", self.swing[0], self.swing[1]);
-        s += &format!("- Scales: {}. A chord lasts {} bars\n", self.scales.join(", "), self.bars_per_chord);
+        s += &format!("- Scales: {}. Bars per chord: {}\n", self.scales.join(", "), self.bars_per_chord);
         let rows: Vec<_> = self.beats[0].iter().map(|(n, r)| format!("{n} `{r}`")).collect();
         s += &format!("- Drum kit: {}. A typical bar, 16 steps: {}\n", self.kit, rows.join(", "));
         for part in PARTS {
@@ -157,14 +157,10 @@ impl Style {
     }
     pub fn questions_text(&self) -> String {
         let q = questions(self, &[]);
-        let list = |v: &Value| {
-            let all = v.as_array().into_iter().flatten().filter_map(Value::as_str);
-            all.collect::<Vec<_>>().join(", ")
-        };
         let all = q["questions"].as_array().into_iter().flatten();
         all.map(|x| {
             let [ask, sets] = ["ask", "sets"].map(|k| x[k].as_str().unwrap_or(""));
-            format!("- {ask} For example: {}. This decides: {sets}.\n", list(&x["examples"]))
+            format!("- {ask} Sets {sets}.\n")
         })
         .collect()
     }

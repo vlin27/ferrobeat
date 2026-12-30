@@ -134,7 +134,7 @@
   },
   {
    "name": "Spacious",
-   "also": ["atmospheric", "dreamy", "reverby", "huge", "distant"],
+   "also": ["atmospheric", "dreamy", "reverby", "huge"],
    "means": "Large room, echoes and width",
    "start": {"brightness": 0.45},
    "turn": [
@@ -348,8 +348,22 @@
    "then": "One or two bars repeated, no fills, and one filter that moves over 16 to 32 bars."
   },
   {
+   "name": "Far away",
+   "also": ["distant", "behind a wall", "muffled", "next room", "from outside", "under water"],
+   "means": "Little treble, less level and more room, as if heard through a wall",
+   "turn": [
+    {
+     "track": "music",
+     "fx": {"bands_on": true, "band7": "HighCut", "band7_freq": 1100, "reverb_on": true, "reverb_mix": 0.35},
+     "why": "The wall takes the treble, the room is added"
+    }
+   ],
+   "levels": {"chords": -3, "pad": -3, "strings": -3, "pluck": -3, "lead": -3},
+   "then": "Meant for one or two tracks: give 'tracks'."
+  },
+  {
    "name": "Bouncy",
-   "also": ["springy", "skippy", "jumpy"],
+   "also": ["springy", "skippy"],
    "means": "Springs off the beat",
    "start": {"energy": 0.65},
    "turn": [
@@ -478,6 +492,13 @@
     "The bass is the main character: a clean sub nobody notices and a moving, gritty layer above it.",
     "Tension comes from sections: a sparse intro, a build, then everything at once at the drop."
    ],
+   "details": [
+    "mood: cold and aggressive, or playful",
+    "bass: growling and moving, or a deep steady roll",
+    "drums: hard and clean, or busy with small extra hits",
+    "build: straight into the drop, or a long tense intro",
+    "main sound: a dark piano, a synth, or only the bass"
+   ],
    "kinds": [
     {
      "name": "Neurofunk",
@@ -566,6 +587,13 @@
     "Drums roll but stay behind the music. Ghost notes, very quiet snare hits between the main ones, make the roll.",
     "Chords are rich, with sevenths and ninths, and change slowly."
    ],
+   "details": [
+    "mood: warm and hopeful, or rainy and sad",
+    "main sound: piano, sax, or a soft voice-like synth",
+    "bass: deep and smooth, hardly noticed",
+    "drums: light and rolling",
+    "build: starts with piano alone, drums after about 20 seconds"
+   ],
    "kinds": [
     {
      "name": "Soulful liquid",
@@ -626,6 +654,13 @@
     "Drum and bass by what is left out: a long, very low note, dry and quiet drums, and a piano that sounds far away.",
     "The bass is one long held note at a time, with rests. The silence is part of the line.",
     "Cold, not warm: plain minor chords, few notes, hardly any treble."
+   ],
+   "details": [
+    "mood: cold, lonely, late at night",
+    "main sound: a low, soft piano with few notes",
+    "bass: one long deep note, sometimes silent",
+    "drums: quiet, no crashes, no fills",
+    "build: barely changes, a pause in the middle"
    ],
    "kinds": [
     {
@@ -698,6 +733,13 @@
     "Two speeds at once: frantic drums at 160 to 170 BPM, bass and chords at half that.",
     "Raw and sampled: grit is part of the sound."
    ],
+   "details": [
+    "mood: raw and wild, or dreamy",
+    "drums: chopped and rushing, or steadier",
+    "bass: very low and long",
+    "extras: sirens and reggae chords, or soft pads",
+    "build: a calm intro, then the drums burst in"
+   ],
    "kinds": [
     {
      "name": "Ragga jungle",
@@ -744,6 +786,13 @@
     "The snare or clap on beat 3 makes it feel slow, while hi-hats run in fast rolls.",
     "The 808, a long tuned kick drum, is the bass line. It slides between notes.",
     "A short, simple, minor melody repeats with small changes. Much is left empty for a voice."
+   ],
+   "details": [
+    "mood: menacing, sad, or flashy",
+    "main sound: a dark bell, a piano, or a flute",
+    "bass: long, booming and sliding",
+    "drums: fast ticking hats, or sparse",
+    "space: leave room for a rapper"
    ],
    "kinds": [
     {
@@ -835,6 +884,13 @@
     "Drums that stumble: the second snare of every two bars comes late, hats come in groups of three.",
     "Tense strings, piano or choir in minor or phrygian."
    ],
+   "details": [
+    "mood: threatening, or sad with piano",
+    "bass: sliding from note to note",
+    "drums: skipping hats with gaps",
+    "main sound: piano, strings, or a dark choir",
+    "space: leave room for a rapper"
+   ],
    "kinds": [
     {
      "name": "UK drill",
@@ -878,6 +934,13 @@
     "Hard kick and snare with a human swing, around 90 BPM.",
     "One short loop, as if cut from an old soul or jazz record.",
     "Dusty: dull highs, some noise, little reverb."
+   ],
+   "details": [
+    "mood: jazzy and relaxed, or gritty",
+    "main sound: a dusty piano, a horn, or a vibraphone",
+    "drums: loud kick and snare, slightly late",
+    "bass: plucked double bass",
+    "era: early 90s New York"
    ],
    "kinds": [
     {
@@ -924,6 +987,13 @@
     "Drums are quiet and slightly late.",
     "Nothing surprises. It should be easy to ignore and nice to notice."
    ],
+   "details": [
+    "mood: cosy, sleepy, or a bit sad",
+    "main sound: soft piano, electric piano, or guitar",
+    "drums: quiet and lazy, or none",
+    "extras: vinyl crackle",
+    "use: background for studying, no surprises"
+   ],
    "kinds": [
     {
      "name": "Study beats",
@@ -962,6 +1032,13 @@
   {
    "style": "Phonk",
    "defines": ["A short cowbell melody over a heavily distorted 808.", "Loud and rough on purpose.", "Dark, repetitive and good for driving."],
+   "details": [
+    "mood: aggressive for driving or training, or slow and eerie",
+    "main sound: a cowbell tune",
+    "bass: distorted and loud",
+    "speed: fast like drift phonk, or slow like old Memphis tapes",
+    "drums: hard kick on every beat"
+   ],
    "kinds": [
     {
      "name": "Drift phonk",
@@ -1008,6 +1085,13 @@
     "Chords and bass breathe with the kick: they dip on each hit and swell back.",
     "Long sections for dancing. Change comes slowly."
    ],
+   "details": [
+    "mood: warm and deep, or bright and happy",
+    "main sound: piano, organ, or a short synth",
+    "bass: bouncing, or deep and round",
+    "era: 90s, or modern",
+    "build: a break in the middle, then everything returns"
+   ],
    "kinds": [
     {
      "name": "Deep house beat",
@@ -1045,9 +1129,10 @@
       "energy": 1,
       "brightness": 0.65,
       "sounds": {"bass": "House bass", "lead": "Hoover", "chords": "House piano"},
-      "without": ["pad", "strings"]
+      "swing": 0,
+      "without": ["pad", "strings", "pluck"]
      },
-     "drums": {"Kick": "X---X---X---X---", "Clap": "----X-------X---", "Open hat": "--X---X---X---X-"},
+     "drums": {"Kick": "X---X---X---X---", "Clap": "----X-------X---", "Open hat": "--X---X---X---X-", "Conga": "", "Shaker": ""},
      "rows": {"bass": ["--1---1---1---1-", "--1---1---1--11-"]},
      "turn": [
       {"track": "Kick", "fx": {"clipper_on": true, "clipper_gain": 4, "drive_on": true, "drive": 4}, "why": "Hard and overdriven"},
@@ -1142,6 +1227,13 @@
     "Rhythm and texture instead of chords. One line repeats and slowly changes.",
     "Dark, mechanical and long."
    ],
+   "details": [
+    "mood: dark and driving, or dreamy",
+    "main sound: a squelching acid line, a cold synth, or almost nothing",
+    "kick: hard and pounding, or soft and deep",
+    "speed: about 130, or 150 for hard techno",
+    "build: slow, one new sound every 16 bars"
+   ],
    "kinds": [
     {
      "name": "Hard techno beat",
@@ -1230,6 +1322,13 @@
     "A long breakdown without drums, then the full return.",
     "Wide, bright and emotional."
    ],
+   "details": [
+    "mood: euphoric, dreamy, or trippy",
+    "main sound: a wide synth tune or a fast plucked pattern",
+    "bass: rolling between the kicks",
+    "build: a long quiet break, then a big release",
+    "speed: 132, 138, or 145 for psytrance"
+   ],
    "kinds": [
     {
      "name": "Uplifting trance",
@@ -1291,6 +1390,13 @@
     "Half-time drums at 140 BPM: kick on 1, snare on 3.",
     "The bass talks: its filter, rhythm and pitch change like words.",
     "Silence before the snare or the drop hits as hard as a sound."
+   ],
+   "details": [
+    "mood: deep and dark, or loud and crazy",
+    "bass: slow wobble, screaming, or deep and smooth",
+    "drums: heavy snare once per bar",
+    "build: a tense intro, then a heavy drop",
+    "main sound: melodic and emotional, or only bass"
    ],
    "kinds": [
     {
@@ -1360,6 +1466,13 @@
     "Happy, longing chords with sevenths and ninths.",
     "Pitched, chopped voices as the tune."
    ],
+   "details": [
+    "mood: happy and cute, or emotional",
+    "main sound: big wide chords that pulse",
+    "extras: chopped voice sounds, bells",
+    "drums: hard trap drums, or soft",
+    "build: quiet verse, huge chorus"
+   ],
    "kinds": [
     {
      "name": "Kawaii future bass",
@@ -1398,6 +1511,13 @@
     "The sound of eighties films: steady bass, big snare with a long tail, bright synth lead.",
     "Simple minor chords, a clear melody.",
     "Everything has chorus and reverb."
+   ],
+   "details": [
+    "mood: night drive, dreamy, or horror",
+    "main sound: a singing 80s lead or a sparkling pattern",
+    "bass: steady and pulsing",
+    "drums: big 80s snare",
+    "speed: relaxed at 85, or driving at 110"
    ],
    "kinds": [
     {
@@ -1449,6 +1569,13 @@
     "Shakers run all the time, the kick is soft, and there is hardly any snare.",
     "Jazzy keys and a very patient build."
    ],
+   "details": [
+    "mood: elegant and jazzy, or hard for dancing",
+    "bass: knocking log drum, playful or heavy",
+    "main sound: electric piano, sax, or flute",
+    "drums: busy shakers, soft kick",
+    "build: slow, the log drum comes in late"
+   ],
    "kinds": [
     {
      "name": "Private school amapiano",
@@ -1468,6 +1595,28 @@
      "then": "Give the log drum bursts of 2 and 3 quick notes and slides at the end of 4 bars."
     },
     {
+     "name": "Gqom",
+     "also": ["durban", "gqom beat", "broken beat house"],
+     "means": "Dark, bare and broken: heavy drums from Durban without a steady kick",
+     "start": {
+      "bpm": 125,
+      "scale": "minor",
+      "energy": 0.85,
+      "brightness": 0.3,
+      "swing": 0.05,
+      "without": ["chords", "strings", "pluck", "lead"],
+      "sounds": {"bass": "Sub bass", "pad": "Low string drone"}
+     },
+     "drums": {"Kick": "X--X--X---X-----", "Shaker": "x-xxx-xxx-xxx-xx"},
+     "rows": {"bass": ["1-----1---1-----"]},
+     "turn": [
+      {"track": "Kick", "fx": {"drive_on": true, "drive": 6}, "why": "Hits like a drum, not a click"},
+      {"track": "pad", "fx": {"bands_on": true, "band7": "HighCut", "band7_freq": 900}, "why": "A dark hum in the distance"}
+     ],
+     "levels": {"pad": 2, "Kick": 1.5},
+     "then": "Add a chant or one short stab every 2 bars, and a tom that answers the kick."
+    },
+    {
      "name": "Commercial amapiano",
      "also": ["vocal amapiano", "amapiano pop"],
      "means": "Catchy, with space for a singer",
@@ -1485,6 +1634,13 @@
     "A bouncing 3-3-2 rhythm, spread over rim, shaker and congas.",
     "Guitar, percussion and bass each fill the others' gaps.",
     "Sunny, romantic and never crowded."
+   ],
+   "details": [
+    "mood: romantic, sunny, or party",
+    "main sound: soft guitar, marimba, or flute",
+    "drums: light and rolling, with shakers",
+    "bass: short and warm",
+    "space: leave room for a singer"
    ],
    "kinds": [
     {
@@ -1523,6 +1679,13 @@
     "The dembow beat: kick on every beat, snares pulling across it: ---x--x----x--x-.",
     "A deep, simple bass and one catchy plucked or sung line.",
     "Verses are bare, hooks are full."
+   ],
+   "details": [
+    "mood: romantic, or hard for the club",
+    "main sound: a guitar, a flute, or a short synth",
+    "drums: the classic reggaeton beat, loud or soft",
+    "bass: deep and round",
+    "speed: slow at 88, or faster at 100"
    ],
    "kinds": [
     {
@@ -1570,6 +1733,13 @@
     "The groove leans back: chords and snaps land slightly late.",
     "It leaves the middle free for a singer."
    ],
+   "details": [
+    "mood: romantic, late night, or sad",
+    "main sound: electric piano or guitar",
+    "drums: soft snaps, or a dusty live kit",
+    "bass: deep and smooth",
+    "era: 90s slow jam, or modern and moody"
+   ],
    "kinds": [
     {
      "name": "Neo soul beat",
@@ -1612,6 +1782,13 @@
   {
    "style": "UK garage",
    "defines": ["Shuffled hats and skipping kicks: the swing is the style.", "Bouncy bass that answers the drums.", "Organ stabs and chopped voices."],
+   "details": [
+    "mood: sunny and bouncy, or lonely and rainy",
+    "drums: skipping, with strong swing",
+    "bass: warm and round, or warping and rude",
+    "main sound: organ chords or chopped voices",
+    "era: late 90s, or modern"
+   ],
    "kinds": [
     {
      "name": "2-step garage",
@@ -1659,6 +1836,13 @@
   {
    "style": "Ambient",
    "defines": ["Sound as a place. No beat has to be there.", "Long notes, long reverb, slow change.", "Nothing starts or stops suddenly."],
+   "details": [
+    "mood: peaceful, vast, or slightly frightening",
+    "main sound: piano, soft pads, or bowed glass",
+    "drums: none, or a faint pulse",
+    "movement: almost still, or slowly growing",
+    "use: sleep, a film scene, or meditation"
+   ],
    "kinds": [
     {
      "name": "Sleep and meditation",
@@ -1702,6 +1886,13 @@
     "Real drums, bass guitar and guitars in a room.",
     "The verse holds back and the chorus opens up, by loudness and cymbals.",
     "Guitars play roots and fifths, called power chords, when distorted."
+   ],
+   "details": [
+    "mood: angry, hopeful, or nostalgic",
+    "guitars: clean and jangly, or heavily distorted",
+    "drums: loud live kit",
+    "build: quiet verse, loud chorus",
+    "era: 70s, 90s, or modern"
    ],
    "kinds": [
     {
@@ -1794,6 +1985,13 @@
     "A heroic melody in the breakdown, returning over the kicks.",
     "Around 150 BPM and very loud."
    ],
+   "details": [
+    "mood: euphoric with a big tune, or raw and dark",
+    "kick: long and distorted",
+    "main sound: a wide synth lead, or screeches",
+    "build: an emotional break, then the kick returns",
+    "speed: 150, or 170 and up for hardcore"
+   ],
    "kinds": [
     {
      "name": "Euphoric hardstyle",
@@ -1843,6 +2041,13 @@
     "Everyone plays short and tight. The gaps make people dance.",
     "Guitar scratches, strings and horns answer the bass."
    ],
+   "details": [
+    "mood: party, or cool and laid-back",
+    "main sound: muted guitar, clavinet, or strings",
+    "bass: slapped and busy, or jumping octaves",
+    "extras: short horn hits",
+    "era: 70s, or modern disco"
+   ],
    "kinds": [
     {
      "name": "Classic disco",
@@ -1882,6 +2087,13 @@
   {
    "style": "Pop",
    "defines": ["One idea people remember after one listen, repeated.", "Clear contrast: thin verse, full hook.", "Bright, clean and balanced."],
+   "details": [
+    "mood: happy, heartbroken, or dreamy",
+    "main sound: piano, guitar, or synth",
+    "drums: danceable, soft, or none in the verse",
+    "build: quiet verse, big chorus",
+    "space: leave room for a singer"
+   ],
    "kinds": [
     {
      "name": "Dance pop beat",
@@ -1945,6 +2157,13 @@
     "The first beat of the bar is left empty: kick and rim fall together later, which is called one drop.",
     "Guitar and organ play short chords between the beats, the skank."
    ],
+   "details": [
+    "mood: sunny, spiritual, or dark and echoing",
+    "bass: loud, round and tuneful",
+    "main sound: organ, melodica, or trumpet",
+    "echo: a little, or parts that disappear into long echoes",
+    "drums: relaxed, or a kick on every beat"
+   ],
    "kinds": [
     {
      "name": "Roots reggae",
@@ -1997,6 +2216,13 @@
     "A five-hit wooden pattern, the clave, runs through the whole song and every part fits it.",
     "The bass plays before the beat, never on beat 1.",
     "Piano repeats a broken pattern, the montuno, and horns answer the singer."
+   ],
+   "details": [
+    "dance: salsa, bachata, cumbia, or merengue",
+    "mood: fiery, or romantic",
+    "main sound: trumpets, piano, guitar, or accordion",
+    "drums: many hand drums, or only a few",
+    "speed: slow and close, or fast"
    ],
    "kinds": [
     {
@@ -2094,6 +2320,13 @@
     "The side of the snare taps a pattern like the clave, very quietly.",
     "Chords have sevenths and ninths and move by small steps."
    ],
+   "details": [
+    "mood: a quiet beach evening, or a carnival",
+    "main sound: nylon guitar, flute, or soft sax",
+    "drums: barely there, or full samba",
+    "chords: gentle and jazzy",
+    "use: background in a cafe, or a tune to listen to"
+   ],
    "kinds": [
     {
      "name": "Classic bossa",
@@ -2137,6 +2370,13 @@
     "A band plays a theme, improvises over its chords, and plays the theme again.",
     "The ride cymbal swings: long, short, long, short.",
     "The bass walks: a new note on every beat."
+   ],
+   "details": [
+    "mood: smoky and late, or lively",
+    "main sound: sax, trumpet, piano, or vibraphone",
+    "drums: soft brushes feel, or driving",
+    "size: a trio, or a big band",
+    "build: tune, solo, tune again"
    ],
    "kinds": [
     {
@@ -2187,6 +2427,13 @@
     "Three chords over twelve bars, again and again.",
     "A shuffle: each beat split long, short.",
     "The tune says something, then an instrument answers in the gap."
+   ],
+   "details": [
+    "mood: sad and slow, or a loud bar",
+    "main sound: electric guitar, slide guitar, or harmonica",
+    "drums: shuffling, or only a foot stamp",
+    "size: one guitar, or a full band",
+    "era: 1930s, or 1960s Chicago"
    ],
    "kinds": [
     {
@@ -2244,6 +2491,13 @@
     "A strummed or picked acoustic guitar leads.",
     "The bass alternates root and fifth on beats 1 and 3.",
     "Melodies are simple enough to sing at once."
+   ],
+   "details": [
+    "mood: a campfire, a road trip, or heartbreak",
+    "main sound: acoustic guitar, banjo, or fiddle",
+    "drums: none, soft, or a train rhythm",
+    "size: one player, or a full band",
+    "place: Nashville, the mountains, or Ireland"
    ],
    "kinds": [
     {
@@ -2314,6 +2568,13 @@
     "Many players of a few families: strings, woodwinds, brass, percussion.",
     "Loudness changes all the time, and that is what moves the listener.",
     "One theme returns in different instruments."
+   ],
+   "details": [
+    "scene: a battle, a goodbye, a magic forest",
+    "mood: heroic, sad, tense, or full of wonder",
+    "main sound: strings, horns, solo cello, or choir",
+    "drums: huge, a few deep hits, or none",
+    "build: from one quiet line to the full orchestra"
    ],
    "kinds": [
     {
@@ -2398,6 +2659,13 @@
     "A mood from film music: strings, minor chords, one lonely instrument.",
     "Few parts, heard through haze."
    ],
+   "details": [
+    "mood: smoky, tense, or warm",
+    "drums: slow and dusty",
+    "main sound: muted trumpet, electric piano, or strings",
+    "bass: deep, few notes",
+    "build: hardly changes, like a film scene"
+   ],
    "kinds": [
     {
      "name": "Dark trip-hop",
@@ -2444,6 +2712,13 @@
     "Quiet extra snare hits, called ghost notes, make it roll.",
     "Short riffs and shouts instead of long melodies."
    ],
+   "details": [
+    "mood: a dirty party, or smooth and spacey",
+    "drums: rough and loud, or clean",
+    "main sound: a guitar riff, acid synth, or shouts",
+    "bass: driven and funky",
+    "era: 90s rave, or modern"
+   ],
    "kinds": [
     {
      "name": "Big beat drums",
@@ -2488,6 +2763,13 @@
     "Voices cut into short pieces and used as a drum.",
     "Tempo near 140 and very bouncy."
    ],
+   "details": [
+    "mood: playful, or sad and pretty",
+    "main sound: chopped voices, bells, or soft keys",
+    "kick: the bouncing five-hit pattern",
+    "bass: short and deep, or sliding",
+    "space: leave room for a rapper, or none"
+   ],
    "kinds": [
     {
      "name": "Classic jersey club",
@@ -2529,6 +2811,13 @@
     "A hollow square-wave bass that plays the riff.",
     "Cold, short sounds from strings, bells and flutes."
    ],
+   "details": [
+    "mood: icy and empty, or loud and angry",
+    "main sound: a hollow bass, strings, or a flute",
+    "drums: few and sharp",
+    "riff: changes every 8 bars",
+    "space: leave the middle for a rapper"
+   ],
    "kinds": [
     {
      "name": "Eski grime",
@@ -2560,6 +2849,13 @@
   {
    "style": "Chiptune",
    "defines": ["Only plain waves: two squares, one triangle, one noise.", "Chords are played as very fast broken notes.", "A strong, quick melody."],
+   "details": [
+    "scene: a boss fight, a happy world, or a menu",
+    "mood: urgent, cute, or calm",
+    "sound: clean, or gritty like a hand-held console",
+    "speed: slow, or very fast",
+    "ending: loops without a gap"
+   ],
    "kinds": [
     {
      "name": "Action level",
@@ -2604,6 +2900,13 @@
     "Every tradition has its own instruments, scales and drum patterns. Choose one place and stay with it.",
     "A held low note, the drone, often replaces changing chords.",
     "The melody carries everything and is full of small slides and turns."
+   ],
+   "details": [
+    "place: Egypt, India, Japan, Spain, or West Africa",
+    "mood: a dance, a ritual, or calm",
+    "main sound: a flute, lute, sitar, or koto",
+    "drums: hand drums, huge drums, or none",
+    "mix: traditional only, or with a modern beat"
    ],
    "kinds": [
     {

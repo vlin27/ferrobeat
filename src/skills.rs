@@ -61,6 +61,8 @@ pub struct Recipe {
 struct Genre {
     style: String,
     defines: Vec<String>,
+    /// Details a person could add to a short request, in plain words.
+    details: Vec<String>,
     kinds: Vec<Recipe>,
     avoid: Vec<String>,
     check: Vec<String>,
@@ -190,6 +192,9 @@ fn tracks(p: &Project, track: &str) -> Vec<(Option<usize>, usize)> {
 
 fn fx_now(p: &Project, insert: usize, setting: &str) -> Value {
     let Some(kind) = effect_with(setting) else { return Value::Null };
+    if setting == kind.switch() {
+        return json!(p.inserts[insert].fx.iter().any(|s| s.effect.kind() == kind && s.on));
+    }
     let Some(s) = p.inserts[insert].fx.iter().find(|s| s.effect.kind() == kind && s.on) else { return json!("off") };
     let v = json!(s.effect);
     let set = v.as_object().and_then(|o| o.values().next()).and_then(|v| v.get(setting));
@@ -216,6 +221,7 @@ pub fn turn(p: &mut Project, r: &Recipe, only: Option<&[String]>, own: &[Preset]
         };
         only.is_none_or(|o| o.iter().any(is))
     };
+    let word = BOOK.words.iter().any(|w| std::ptr::eq(w, r));
     for t in &r.turn {
         let found = tracks(p, &t.track);
         if found.is_empty() {
@@ -271,7 +277,11 @@ pub fn turn(p: &mut Project, r: &Recipe, only: Option<&[String]>, own: &[Preset]
                         (Some(cut), Some(is), Some(new)) => {
                             (cut == "HighCut" && new > is) || (cut == "LowCut" && new < is)
                         }
-                        (None, Some(is), Some(new)) => k == "width" && new > 1.0 && new < is,
+                        (None, Some(is), Some(new)) => {
+                            // A song type may soften its genre's pump, but a word must not undo a song type.
+                            let deep = word && ["duck", "shaper_attack", "shaper_sustain"].contains(&k.as_str());
+                            (k == "width" && new > 1.0 && new < is) || (deep && new * is > 0.0 && new.abs() < is.abs())
+                        }
                         _ => false,
                     };
                 if weaker {
@@ -523,9 +533,14 @@ fn genre_skill(g: &Genre, s: &Style) -> Skill {
     }
     b += &format!("## Avoid\n{}\n## Check at the end\n{}", list(&g.avoid), list(&g.check));
     b += &format!("- Usual loudness: about {} LUFS.\n\n", s.loudness());
-    b += "## Details worth asking for\nIf the request says little, suggest once that the person describes more, with the two or three of these that matter most \
-          as examples. Leave out what they already said. If they are happy with little, build from what there is and tell them what you chose.\n\n";
-    b += &format!("- Which kind? {}. Say in a few words how each sounds.\n{}", names(&g.kinds), s.questions_text());
+    b += "## Details worth asking for\nIf the request says little, suggest once that the person describes more, and show three or four of these as \
+          examples they can copy or change, in their language. Leave out what they already said. If they are happy with little, build from what there is and tell them what you chose.\n\n";
+    b += &list(&g.details);
+    b += &format!(
+        "\nWhat the answers decide:\n- kind, one of {}. Describe them, since few people know the names.\n{}",
+        names(&g.kinds),
+        s.questions_text()
+    );
     b += &format!(
         "\n## Then\n`start_song` with `style` \"{}\", the `kind`, `words` for the mood and the `brief`. Do what `by_hand` in its answer says, \
          then follow the skills `make-a-song` and `mix-and-check`. `get_style` has this genre's chords, drum rows and rhythms for writing by hand.\n",
@@ -609,6 +624,9 @@ mod tests {
     #[test]
     fn every_genre_has_a_skill() {
         assert_eq!(SKILLS.len(), WRITTEN.len() + 1 + styles::all().len(), "a style without a skill, or the reverse");
+        for g in &BOOK.genres {
+            assert!(g.details.len() >= 5, "{} has too few examples to show", g.style);
+        }
         let mut seen = BTreeSet::new();
         for s in SKILLS.iter() {
             assert!(seen.insert(&s.name), "{} twice", s.name);

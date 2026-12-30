@@ -887,12 +887,75 @@ fn tidy(mut v: Value) -> Value {
 /// On an error the song is left exactly as it was.
 pub fn edit(song: &mut Project, name: &str, a: &Value, own: &[Preset]) -> Option<Result<Value, String>> {
     let mut p = song.clone();
-    let r = run(&mut p, name, a, own).transpose()?;
-    if r.is_ok() {
+    let mut r = run(&mut p, name, a, own).transpose()?;
+    if let Ok(v) = &mut r {
         p.sanitize();
+        // What a setting was and is, so that the person can be told.
+        let at = |k: &str| a[k].as_u64().map(|i| i as usize);
+        let changed = match name {
+            "set_mixer" => at("insert").map(|i| changes(&insert_flat(&song.inserts[i]), &insert_flat(&p.inserts[i]))),
+            "set_channel" => {
+                at("channel").map(|i| changes(&channel_flat(&song.channels[i]), &channel_flat(&p.channels[i])))
+            }
+            _ => None,
+        };
+        // A whole new sound changes everything, which says nothing.
+        if let Some(c) = changed.filter(|c| (1..=16).contains(&c.len())) {
+            v["changed"] = json!(c);
+        }
+        if name == "set_mixer" && a.get("effects").is_some() {
+            v["effects_in_order"] = json!(
+                p.inserts[at("insert").unwrap_or(0)].fx.iter().map(|s| json!(s.effect.kind())).collect::<Vec<_>>()
+            );
+        }
         *song = p;
     }
     Some(r.map(tidy))
+}
+
+/// The settings of a thing under plain names, to compare before and after.
+type Flat = std::collections::BTreeMap<String, Value>;
+fn flatten(v: Value, name: &str, out: &mut Flat) {
+    match v {
+        Value::Object(o) => o.into_iter().for_each(|(k, v)| flatten(v, &k, out)),
+        v => _ = out.insert(name.into(), v),
+    }
+}
+fn insert_flat(x: &Insert) -> Flat {
+    let mut out = Flat::new();
+    for (k, v) in [
+        ("volume", json!(x.volume)),
+        ("pan", json!(x.pan)),
+        ("mute", json!(x.mute)),
+        ("solo", json!(x.solo)),
+        ("name", json!(x.name)),
+    ] {
+        out.insert(k.into(), v);
+    }
+    out.insert("output".into(), json!(x.output));
+    out.insert("sends".into(), json!(x.sends));
+    for s in &x.fx {
+        let switch = s.effect.kind().switch();
+        // Only the first of a kind has these short names, as in 'fx'.
+        if !out.contains_key(switch) {
+            out.insert(switch.into(), json!(s.on));
+            flatten(json!(s.effect), "", &mut out);
+        }
+    }
+    out
+}
+fn channel_flat(c: &Channel) -> Flat {
+    let mut out = Flat::new();
+    flatten(json!(c), "", &mut out);
+    out.remove("color");
+    out
+}
+fn changes(was: &Flat, is: &Flat) -> Vec<Value> {
+    let new = |(k, v): (&String, &Value)| {
+        let old = was.get(k).cloned().unwrap_or(json!("off"));
+        (old != *v).then(|| json!({"setting": k, "was": old, "is": v}))
+    };
+    is.iter().filter_map(new).collect()
 }
 
 pub fn run(p: &mut Project, name: &str, a: &Value, own: &[Preset]) -> Result<Option<Value>, String> {
@@ -1907,6 +1970,18 @@ mod tests {
             assert_eq!(p, before);
         }
         assert!(edit(&mut p, "format_disk", &json!({}), &[]).is_none());
+    }
+
+    #[test]
+    fn edits_tell_what_a_setting_was_and_is() {
+        let mut p = Project::demo();
+        let was = p.inserts[1].volume;
+        let r = call(&mut p, "set_mixer", json!({"insert": 1, "volume": 0.5, "fx": {"drive": 7}})).unwrap();
+        let find = |k: &str| r["changed"].as_array().unwrap().iter().find(|c| c["setting"] == k).cloned();
+        let v = find("volume").unwrap();
+        assert!((v["was"].as_f64().unwrap() - was as f64).abs() < 1e-3 && v["is"] == 0.5, "{v}");
+        assert_eq!(find("drive").unwrap()["is"], 7.0);
+        assert!(find("pan").is_none());
     }
 
     #[test]
