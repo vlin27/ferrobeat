@@ -147,7 +147,14 @@ pub fn guess(name: &str, secs: f64, bpm: f32) -> f32 {
         let digits = left.len() - left.trim_end_matches(|c: char| c.is_ascii_digit()).len();
         left[left.len() - digits..].parse().ok().filter(|b| (40.0..=300.0).contains(b))
     });
-    named.unwrap_or_else(|| {
+    // Many loops are called something like "drums_140_Am". Believe it when it makes whole beats.
+    let plain = || {
+        low.split(|c: char| !c.is_ascii_alphanumeric()).filter_map(|w| w.parse::<f32>().ok()).find(|b| {
+            let beats = secs * *b as f64 / 60.0;
+            (60.0..=200.0).contains(b) && beats > 3.0 && (beats - beats.round()).abs() < 0.03
+        })
+    };
+    named.or_else(plain).unwrap_or_else(|| {
         let beats = secs * bpm as f64 / 60.0;
         // Loops are nearly always whole bars.
         let beats = if beats > 3.0 { (beats / 4.0).round().max(1.0) * 4.0 } else { beats.round().max(1.0) };
@@ -180,11 +187,12 @@ impl Project {
     }
 
     /// Writes notes that play the slices in their old order, stretched to whole bars.
-    pub fn play_slices(&mut self, channel: usize, pattern: usize, sound: &Sample) {
+    pub fn play_slices(&mut self, channel: usize, pattern: usize, sound: &Sample, bpm: Option<f32>) {
         let Some(Instrument::Sampler(s)) = self.channels.get(channel).map(|c| &c.instrument) else { return };
         let Some(first) = s.slices.first() else { return };
         let secs = (sound.frames.len() as f32 / sound.rate - first).max(0.01);
-        let bpm = guess(&self.channels[channel].name, secs as f64, self.bpm);
+        let file = std::path::Path::new(&s.path).file_stem().unwrap_or_default().to_string_lossy();
+        let bpm = bpm.unwrap_or_else(|| guess(&file, secs as f64, self.bpm));
         let tick = |t: f32| ((t - first) * bpm / 60.0 * PPQ as f32).round() as u32;
         let marks: Vec<u32> = s.slices.iter().map(|t| tick(*t)).chain([tick(first + secs)]).collect();
         let pat = &mut self.patterns[pattern];
@@ -262,5 +270,28 @@ mod tests {
         assert_eq!(guess("Amen_170bpm", 5.0, 120.0), 170.0);
         assert_eq!(guess("Loop 95 BPM funky", 5.0, 120.0), 95.0);
         assert!((guess("break", 7.5, 120.0) - 128.0).abs() < 0.01);
+        assert_eq!(guess("drums_140_am", 8.0 * 60.0 / 140.0, 90.0), 140.0);
+        assert!(guess("Recording 64", 7.5, 120.0) != 140.0);
+    }
+
+    #[test]
+    fn a_sliced_loop_plays_in_time() {
+        // Eight hits a quarter of a second apart, which is half beats at 120.
+        let mut frames = vec![[0.0f32; 2]; 96_000];
+        for h in 0..8 {
+            for i in 0..3000 {
+                frames[h * 12_000 + i] = [(i as f32 * 0.4).sin() * (-(i as f32) / 600.0).exp(); 2];
+            }
+        }
+        let x = Sample { frames, rate: 48000.0 };
+        let mut p = Project::empty();
+        p.channels[0].instrument = Instrument::Sampler(Sampler { path: "loop.wav".into(), ..Sampler::default() });
+        assert_eq!(p.slice(0, &x, None), 8);
+        p.play_slices(0, 0, &x, Some(120.0));
+        let n = &p.patterns[0].notes[0];
+        assert!(
+            n.iter().enumerate().all(|(i, n)| n.start.abs_diff(i as u32 * PPQ / 2) <= 1 && n.key as usize == 60 + i)
+        );
+        assert_eq!(p.slice(0, &x, Some(16)), 16);
     }
 }

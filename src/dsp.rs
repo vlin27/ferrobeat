@@ -638,8 +638,8 @@ impl Voice {
                 }
                 DrumKind::Vinyl => {
                     let pop = self.rng.next();
-                    let x = if pop > 1.0 - 22.0 * dt { self.rng.next() * 9.0 } else { 0.0 };
-                    let hiss = self.rng.next() * 0.018;
+                    let x = if pop > 1.0 - 22.0 * dt { self.rng.next() * 3.5 } else { 0.0 };
+                    let hiss = self.rng.next() * 0.03;
                     self.filt[0].run(x, g_hi, 0.8).0 + hiss
                 }
             };
@@ -1000,7 +1000,8 @@ impl FxState {
     }
 
     fn comp(&mut self, buf: &mut [[f32; 2]], fx: &Fx, rate: f32) -> bool {
-        let atk = (-1.0 / (fx.comp_attack * rate)).exp();
+        // The shortest setting acts at once, or the very start of a plucked note would slip through.
+        let atk = if fx.comp_attack <= 0.0005 { 0.0 } else { (-1.0 / (fx.comp_attack * rate)).exp() };
         let rel = (-1.0 / (fx.comp_release * rate)).exp();
         let thr = db(fx.threshold);
         let slope = 1.0 / fx.ratio - 1.0;

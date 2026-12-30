@@ -175,7 +175,7 @@ impl Tempo {
         Tempo(vec![Span { tick: 0.0, secs: 0.0, bpm: bpm as f64, slope: 0.0 }])
     }
     pub fn new(p: &Project) -> Tempo {
-        let curves = || p.curves.iter().filter(|c| c.target == Target::Tempo);
+        let curves = || p.curves.iter().filter(|c| c.target == Target::Tempo && !p.lane_mute(c.lane));
         let mut marks: Vec<u32> = curves()
             .flat_map(|c| {
                 let inside = c.points.iter().map(|q| q.tick).filter(|t| *t < c.len);

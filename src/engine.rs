@@ -183,16 +183,14 @@ impl Line {
     }
 }
 
-fn push_pattern(out: &mut Vec<Event>, p: &Project, pattern: usize, at: u32, span: u32) {
+/// Adds the notes of a pattern from tick `at` on, for `span` ticks, repeating it. It begins `skip` ticks in.
+fn push_pattern(out: &mut Vec<Event>, p: &Project, pattern: usize, at: u32, span: u32, skip: u32) {
     let pat = &p.patterns[pattern];
     let mut base = 0;
-    while base < span {
+    while base < span + skip {
         for (channel, notes) in pat.notes.iter().enumerate() {
             for n in notes.iter().filter(|n| n.start < pat.len()) {
-                let local = base + n.start;
-                if local >= span {
-                    continue;
-                }
+                let Some(local) = (base + n.start).checked_sub(skip).filter(|l| *l < span) else { continue };
                 let odd = (n.start / STEP) % 2 == 1;
                 let shift =
                     if odd { p.swing as f64 * p.channels[channel].swing as f64 * STEP as f64 * 0.5 } else { 0.0 };
@@ -215,16 +213,16 @@ impl Song {
         let pattern = pattern.min(project.patterns.len() - 1);
         let mut pe = vec![];
         let plen = project.patterns[pattern].len();
-        push_pattern(&mut pe, project, pattern, 0, plen);
+        push_pattern(&mut pe, project, pattern, 0, plen, 0);
         let mut se = vec![];
-        for c in &project.clips {
-            push_pattern(&mut se, project, c.pattern, c.start, c.len);
+        for c in project.clips.iter().filter(|c| !project.lane_mute(c.lane)) {
+            push_pattern(&mut se, project, c.pattern, c.start, c.len, c.offset);
         }
         pe.sort_by(|a, b| a.tick.total_cmp(&b.tick));
         se.sort_by(|a, b| a.tick.total_cmp(&b.tick));
         let mut autos: Vec<Auto> = vec![];
         let mut copy = project.clone();
-        for c in &project.curves {
+        for c in project.curves.iter().filter(|c| !project.lane_mute(c.lane)) {
             match autos.iter_mut().find(|a| a.target == c.target) {
                 Some(a) => a.curves.push(c.clone()),
                 None => autos.push(Auto {
@@ -994,7 +992,7 @@ fn play_audio(
     for (c, s) in song.project.audio.iter().zip(&song.audio) {
         let Some(s) = s else { continue };
         let (start, end) = (c.start as f64, (c.start + c.len) as f64);
-        if tick >= end || until <= start {
+        if tick >= end || until <= start || song.project.lane_mute(c.lane) {
             continue;
         }
         // In frames of the output, from here on.
@@ -1155,7 +1153,7 @@ mod tests {
         let mut p = Project::empty();
         let i = p.add_channel("S", Instrument::Synth(Synth { sustain: 1.0, ..Synth::default() }));
         p.patterns[0].notes[i].push(Note::new(0, BAR, 60, 1.0));
-        p.clips.push(Clip { pattern: 0, lane: 0, start: 0, len: BAR });
+        p.clips.push(Clip::new(0, 0, 0, BAR));
         let c = p.add_curve(auto::Owner::Channel(i).target("volume"), 0.6);
         p.curves[c].points[0].value = 0.0;
         let level = |song_mode, from: usize| {
@@ -1268,7 +1266,7 @@ mod tests {
     #[test]
     fn clips_repeat_and_truncate_patterns() {
         let mut p = one_kick(0);
-        p.clips.push(Clip { pattern: 0, lane: 0, start: BAR, len: BAR + BAR / 2 });
+        p.clips.push(Clip::new(0, 0, BAR, BAR + BAR / 2));
         let s = song(&p);
         let t: Vec<f64> = s.song.0.iter().map(|e| e.tick).collect();
         assert_eq!(t, [BAR as f64, 2.0 * BAR as f64]);
@@ -1300,7 +1298,7 @@ mod tests {
         for i in &mut p.inserts {
             (i.volume, i.fx) = (1.0, Fx::default());
         }
-        p.clips = (0..8).map(|b| Clip { pattern: 0, lane: 0, start: b * BAR, len: BAR }).collect();
+        p.clips = (0..8).map(|b| Clip::new(0, 0, b * BAR, BAR)).collect();
         let c = p.add_curve(Target::Tempo, 0.0);
         let h = |bpm: f32| (bpm - 20.0) / 380.0;
         (p.curves[c].points[0].value, p.curves[c].points[1].value) = (h(60.0), h(180.0));
@@ -1359,7 +1357,7 @@ mod tests {
             p.add_channel(&format!("Synth {i}"), Instrument::Synth(Synth::default()));
             p.patterns[0].notes[i] = (0..8).map(|k| Note::new(0, BAR, 40 + k, 0.5)).collect();
         }
-        p.clips.push(Clip { pattern: 0, lane: 0, start: 0, len: BAR });
+        p.clips.push(Clip::new(0, 0, 0, BAR));
         p.sanitize();
         assert_eq!(bench(song(&p), 48000, 512).1, 29 * 8);
     }
@@ -1398,8 +1396,8 @@ mod tests {
         let mut p = Project::demo();
         p.bpm = f32::NAN;
         p.channels[0].insert = 999;
-        p.clips.push(Clip { pattern: 50, lane: 0, start: 0, len: 1 });
-        p.clips.push(Clip { pattern: 0, lane: 0, start: 0, len: 0 });
+        p.clips.push(Clip::new(50, 0, 0, 1));
+        p.clips.push(Clip::new(0, 0, 0, 0));
         p.patterns[0].notes.truncate(1);
         p.patterns[1].steps = 0;
         p.inserts.truncate(2);
@@ -1531,5 +1529,22 @@ mod tests {
             let gain = pan_gain(p.inserts[0].volume, 0.0)[0];
             assert!((sum * gain - whole).abs() < 1e-3, "{i}: {sum} {whole}");
         }
+    }
+
+    #[test]
+    fn cut_clips_and_muted_tracks() {
+        let mut p = Project::empty();
+        p.patterns[0].notes[0] = (0..4).map(|b| Note::new(b * PPQ, STEP, 60 + b as u8, 1.0)).collect();
+        let whole = Clip::new(0, 0, 0, BAR * 2);
+        p.clips = vec![whole];
+        let see = |p: &Project| song(p).song.0.iter().map(|e| (e.tick as u32, e.key)).collect::<Vec<_>>();
+        let before = see(&p);
+        assert_eq!(before.len(), 8);
+        // The same thing in two pieces, cut in the middle of the first bar.
+        let at = PPQ * 2;
+        p.clips = vec![Clip { len: at, ..whole }, Clip { start: at, len: BAR * 2 - at, offset: at, ..whole }];
+        assert_eq!(see(&p), before);
+        p.lane_mut(0).mute = true;
+        assert!(see(&p).is_empty());
     }
 }

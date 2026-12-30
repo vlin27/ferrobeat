@@ -261,7 +261,16 @@ impl App {
                 }
                 moves.iter().for_each(|(p, v)| l.set_param(*p, *v));
                 if !moves.is_empty() {
-                    let state = l.state();
+                    // The plugin takes them in with its next block of sound, so its state follows shortly.
+                    let old = l.state();
+                    let mut state = None;
+                    for _ in 0..10 {
+                        std::thread::sleep(std::time::Duration::from_millis(10));
+                        state = l.state();
+                        if state != old {
+                            break;
+                        }
+                    }
                     for p in self.project.plugins_mut().filter(|p| p.id == id) {
                         p.state = state.clone().unwrap_or_default();
                         p.edits += 1;

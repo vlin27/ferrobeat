@@ -137,7 +137,7 @@ pub fn import(p: &mut Project, bytes: &[u8]) -> Result<usize, String> {
             pat.notes[*ch] = here.map(|n| Note { start: n.start - from, ..*n }).collect();
         }
         if pat.notes.iter().any(|n| !n.is_empty()) {
-            p.clips.push(Clip { pattern: at, lane, start: from, len: bars * BAR });
+            p.clips.push(Clip::new(at, lane, from, bars * BAR));
         } else {
             p.remove_pattern(at);
         }
@@ -260,7 +260,7 @@ mod tests {
         let mut p = Project::empty();
         p.patterns[0].notes[0].push(Note::new(0, STEP, STEP_KEY, 0.8));
         for bar in [0, 40] {
-            p.clips.push(Clip { pattern: 0, lane: 0, start: bar * BAR, len: BAR });
+            p.clips.push(Clip::new(0, 0, bar * BAR, BAR));
         }
         let file = export(&p).unwrap();
         let mut q = Project::empty();

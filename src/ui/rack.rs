@@ -96,8 +96,10 @@ impl App {
                 if let Instrument::Plugin(p) = &mut c.instrument {
                     p.id = new_id();
                 }
+                let inserts = self.project.inserts.clone();
                 let n = self.project.add_channel(&c.name, c.instrument.clone());
-                self.project.channels[n] = c;
+                self.project.channels[n] = c; // it shares the insert of the first
+                self.project.inserts = inserts;
                 self.channel = n;
             }
             None => {}
@@ -549,7 +551,7 @@ impl App {
                     self.say(format!("Cut into {n} slices. Play them from C5 upwards."));
                 }
                 if spread {
-                    self.project.play_slices(self.channel, self.pattern, &x);
+                    self.project.play_slices(self.channel, self.pattern, &x, None);
                     self.editor = Editor::Piano;
                 }
             }

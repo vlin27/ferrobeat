@@ -4,6 +4,7 @@ use crate::engine::Rendered;
 use crate::model::*;
 use serde_json::{Value, json};
 use std::f32::consts::TAU;
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
 pub const BANDS: [(&str, f32, f32); 7] = [
     ("sub 20-60 Hz", 20.0, 60.0),
@@ -19,8 +20,8 @@ fn db(power: f64) -> f64 {
     ((10.0 * power.max(1e-12).log10()) * 10.0).round() / 10.0
 }
 
-/// In place, for a length that is a power of two.
-fn fft(re: &mut [f32], im: &mut [f32]) {
+/// In place, for a length that is a power of two. `turns` holds a turn of the circle in half as many steps.
+fn fft(re: &mut [f32], im: &mut [f32], turns: &[(f32, f32)]) {
     let n = re.len();
     let mut j = 0;
     for i in 1..n {
@@ -38,9 +39,8 @@ fn fft(re: &mut [f32], im: &mut [f32]) {
     let mut len = 2;
     while len <= n {
         let half = len / 2;
-        let turns: Vec<(f32, f32)> = (0..half).map(|k| (-TAU * k as f32 / len as f32).sin_cos()).collect();
         for at in (0..n).step_by(len) {
-            for (k, (s, c)) in turns.iter().enumerate() {
+            for (k, (s, c)) in turns.iter().step_by(n / len).enumerate() {
                 let (a, b) = (at + k, at + k + half);
                 let (x, y) = (re[b] * c - im[b] * s, re[b] * s + im[b] * c);
                 (re[b], im[b]) = (re[a] - x, im[a] - y);
@@ -52,22 +52,30 @@ fn fft(re: &mut [f32], im: &mut [f32]) {
 }
 
 const WINDOW: usize = 8192;
+/// Long parts are looked at in this many places, which is plenty for an average.
+const LOOKS: usize = 600;
 /// Average power at each frequency step.
 fn spectrum(x: &[[f32; 2]]) -> Vec<f64> {
     let mut sum = vec![0.0f64; WINDOW / 2];
     let shape: Vec<f32> = (0..WINDOW).map(|i| 0.5 - 0.5 * (TAU * i as f32 / WINDOW as f32).cos()).collect();
-    let mut at = 0;
-    while at < x.len() {
-        let get = |i: usize| x.get(at + i).copied().unwrap_or([0.0; 2]);
+    let turns: Vec<_> = (0..WINDOW / 2).map(|k| (-TAU * k as f32 / WINDOW as f32).sin_cos()).collect();
+    let (mut re, mut im) = (vec![0.0f32; WINDOW], vec![0.0f32; WINDOW]);
+    for at in (0..x.len()).step_by((WINDOW / 2).max(x.len() / LOOKS)) {
+        let part = &x[at..x.len().min(at + WINDOW)];
+        if part.iter().all(|f| f[0].abs() + f[1].abs() < 1e-5) {
+            continue;
+        }
         // Two real signals fit in one transform, left in one half and right in the other.
-        let mut re: Vec<f32> = (0..WINDOW).map(|i| get(i)[0] * shape[i]).collect();
-        let mut im: Vec<f32> = (0..WINDOW).map(|i| get(i)[1] * shape[i]).collect();
-        fft(&mut re, &mut im);
+        re.fill(0.0);
+        im.fill(0.0);
+        for (i, f) in part.iter().enumerate() {
+            (re[i], im[i]) = (f[0] * shape[i], f[1] * shape[i]);
+        }
+        fft(&mut re, &mut im, &turns);
         for (k, s) in sum.iter_mut().enumerate().skip(1) {
             let (a, b) = (k, WINDOW - k);
             *s += (re[a] * re[a] + im[a] * im[a] + re[b] * re[b] + im[b] * im[b]) as f64;
         }
-        at += WINDOW / 2;
     }
     sum
 }
@@ -144,7 +152,7 @@ fn notes(spec: &[f64], rate: f32) -> Vec<(usize, f64)> {
     for (k, p) in spec.iter().enumerate().skip(2).take(spec.len() - 4) {
         let hz = k as f32 * rate / WINDOW as f32;
         // Only tops count, so that broad noise does not.
-        if !(100.0..2500.0).contains(&hz)
+        if !(100.0..1600.0).contains(&hz)
             || *p < spec[k - 1]
             || *p < spec[k + 1]
             || *p < 4.0 * (spec[k - 2] + spec[k + 2])
@@ -178,25 +186,30 @@ pub fn report(p: &Project, r: &Rendered, rate: u32, bars: &[usize], from: u32) -
         let top = (0..7).max_by(|a, c| b[*a].total_cmp(&b[*c])).unwrap_or(0);
         json!({"loudness": loudness(v, hz), "peak_db": peak(v), "mostly": BANDS[top].0})
     };
-    let mut channels = vec![];
-    for (i, v) in r.taps.channels.iter().enumerate().filter(|(_, v)| !v.is_empty()) {
-        let c = &p.channels[i];
-        if power(v) < 1e-10 {
-            continue;
-        }
-        let mut m = measure(v);
-        (m["channel"], m["name"]) = (json!(i), json!(c.name));
-        channels.push(m);
-    }
-    let mut inserts = vec![];
-    for (i, v) in r.taps.inserts.iter().enumerate().filter(|(_, v)| !v.is_empty()) {
-        if power(v) < 1e-10 {
-            continue;
-        }
-        let mut m = measure(v);
-        (m["insert"], m["name"]) = (json!(i), json!(p.inserts[i].name));
-        inserts.push(m);
-    }
+    // Every track by itself, a few at a time.
+    let all = |tracks: &[Vec<[f32; 2]>], kind: &str, name: &(dyn Fn(usize) -> String + Sync)| -> Vec<Value> {
+        let next = AtomicUsize::new(0);
+        let work = || {
+            let mut done = vec![];
+            while let Some((i, v)) = Some(next.fetch_add(1, Relaxed)).and_then(|i| Some((i, tracks.get(i)?))) {
+                if power(v) >= 1e-10 {
+                    let mut m = measure(v);
+                    (m[kind], m["name"]) = (json!(i), json!(name(i)));
+                    done.push((i, m));
+                }
+            }
+            done
+        };
+        let hands = std::thread::available_parallelism().map_or(2, |n| n.get()).min(8);
+        let mut v: Vec<(usize, Value)> = std::thread::scope(|s| {
+            let jobs: Vec<_> = (0..hands).map(|_| s.spawn(work)).collect();
+            jobs.into_iter().flat_map(|j| j.join().unwrap_or_default()).collect()
+        });
+        v.sort_by_key(|x| x.0);
+        v.into_iter().map(|x| x.1).collect()
+    };
+    let channels = all(&r.taps.channels, "channel", &|i| p.channels[i].name.clone());
+    let inserts = all(&r.taps.inserts, "insert", &|i| p.inserts[i].name.clone());
     match whole {
         None => say("This part is silent.".into()),
         Some(l) if l > -7.0 => say(format!("Very loud at {l} LUFS. Most beats sit between -14 and -8.")),
@@ -204,6 +217,15 @@ pub fn report(p: &Project, r: &Rendered, rate: u32, bars: &[usize], from: u32) -
             "Quiet at {l} LUFS. Most beats sit between -14 and -8. Raise the master or use its compressor."
         )),
         _ => {}
+    }
+    for v in &inserts {
+        let (l, top) = (v["loudness"].as_f64().unwrap_or(-99.0), v["peak_db"].as_f64().unwrap_or(-99.0));
+        if top > -6.0 && top - l > 14.5 {
+            let n = v["name"].as_str().unwrap_or("");
+            say(format!(
+                "{n} has short peaks far above its loudness, which use up room. If it is not a drum, give it a compressor with comp_attack 0.0005 and ratio 6 or more, or some drive."
+            ));
+        }
     }
     if squeeze > 4.0 {
         say(format!(

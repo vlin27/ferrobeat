@@ -268,7 +268,7 @@ settings!(Fx {
     threshold = -18.0 in -60.0, 0.0, "Level in dB above which the compressor works";
     ratio = 4.0 in 1.0, 20.0 log, "How strongly it holds the level down";
     makeup = 0.0 in 0.0, 24.0, "Gain in dB after the compressor";
-    comp_attack = 0.005 in 0.0002, 0.2 log, "How fast the compressor reacts, in seconds. Slower lets hits through";
+    comp_attack = 0.005 in 0.0002, 0.2 log, "How fast the compressor reacts, in seconds. Slower lets hits through. 0.0005 or less acts at once, to hold back peaks";
     comp_release = 0.12 in 0.01, 2.0 log, "How fast it lets go, in seconds";
     chorus_rate = 0.8 in 0.05, 8.0 log, "Speed of the chorus in Hz";
     chorus_depth = 0.5 in 0.0, 1.0, "How far it bends the pitch";

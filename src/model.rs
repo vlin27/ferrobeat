@@ -143,6 +143,25 @@ pub struct Clip {
     pub lane: usize,
     pub start: u32,
     pub len: u32,
+    /// How far into the pattern it begins, after its front was cut off.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub offset: u32,
+}
+impl Clip {
+    pub fn new(pattern: usize, lane: usize, start: u32, len: u32) -> Clip {
+        Clip { pattern, lane, start, len, offset: 0 }
+    }
+}
+fn is_zero(v: &u32) -> bool {
+    *v == 0
+}
+
+/// A playlist track. Tracks that are not in the project's list are plain ones.
+#[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Lane {
+    pub name: String,
+    pub mute: bool,
 }
 
 /// A sound file placed on the playlist.
@@ -233,6 +252,8 @@ pub struct Project {
     #[serde(default)]
     pub audio: Vec<AudioClip>,
     pub inserts: Vec<Insert>,
+    #[serde(default)]
+    pub lanes: Vec<Lane>,
 }
 
 pub const PALETTE: [[u8; 3]; 8] = [
@@ -257,6 +278,7 @@ impl Project {
             patterns: vec![Pattern::new("Pattern 1".into(), 0)],
             clips: vec![],
             curves: vec![],
+            lanes: vec![],
             audio: vec![],
             inserts,
         };
@@ -266,8 +288,38 @@ impl Project {
         p
     }
 
+    pub fn lane_mute(&self, i: usize) -> bool {
+        self.lanes.get(i).is_some_and(|l| l.mute)
+    }
+    pub fn lane_name(&self, i: usize) -> String {
+        self.lanes.get(i).filter(|l| !l.name.is_empty()).map_or(format!("Track {}", i + 1), |l| l.name.clone())
+    }
+    pub fn lane_mut(&mut self, i: usize) -> &mut Lane {
+        if self.lanes.len() <= i {
+            self.lanes.resize(i + 1, Lane::default());
+        }
+        &mut self.lanes[i]
+    }
+
+    /// Whether anything plays into an insert.
+    fn in_use(&self, n: usize) -> bool {
+        self.channels.iter().any(|c| c.insert == n)
+            || self.audio.iter().any(|c| c.insert == n)
+            || self.inserts.iter().any(|i| i.output == n || i.sends.iter().any(|s| s.to == n))
+    }
+
     pub fn add_channel(&mut self, name: &str, instrument: Instrument) -> usize {
         let i = self.channels.len();
+        // A clean insert of its own, named after it, for as long as there are any.
+        let clean = |n: &usize| self.inserts.get(*n).is_some_and(|x| *x == Insert::new(*n));
+        let taken = |n: &usize| self.in_use(*n);
+        let insert = match (1..INSERTS).find(|n| clean(n) && !taken(n)) {
+            Some(n) => {
+                self.inserts[n].name = name.into();
+                n
+            }
+            None => INSERTS - 1,
+        };
         self.channels.push(Channel {
             name: name.into(),
             color: PALETTE[i % PALETTE.len()],
@@ -276,7 +328,7 @@ impl Project {
             pan: 0.0,
             mute: false,
             solo: false,
-            insert: (i + 1).min(INSERTS - 1),
+            insert,
             pitch: 0.0,
             mono: false,
             glide: 0.0,
@@ -290,7 +342,12 @@ impl Project {
     }
 
     pub fn remove_channel(&mut self, i: usize) {
-        self.channels.remove(i);
+        let n = self.channels.remove(i).insert;
+        // Its insert is free again, unless someone set it up.
+        let plain = Insert { name: self.inserts[n].name.clone(), ..Insert::new(n) };
+        if n > 0 && !self.in_use(n) && self.inserts[n] == plain {
+            self.inserts[n] = Insert::new(n);
+        }
         for p in &mut self.patterns {
             p.notes.remove(i);
         }
@@ -418,7 +475,9 @@ impl Project {
         self.clips.retain(|c| c.pattern < np && c.lane < LANES && c.start <= MAX_TICK);
         for c in &mut self.clips {
             c.len = c.len.clamp(STEP, MAX_TICK);
+            c.offset %= self.patterns[c.pattern].len();
         }
+        self.lanes.truncate(LANES);
         self.audio.retain(|c| c.lane < LANES && c.start <= MAX_TICK);
         for c in &mut self.audio {
             c.len = c.len.clamp(STEP, MAX_TICK);
@@ -547,11 +606,11 @@ impl Project {
             }
         }
         for bar in 0..12 {
-            p.clips.push(Clip { pattern: 0, lane: 0, start: bar * BAR, len: BAR });
+            p.clips.push(Clip::new(0, 0, bar * BAR, BAR));
         }
-        p.clips.push(Clip { pattern: m, lane: 1, start: 4 * BAR, len: 4 * BAR });
-        p.clips.push(Clip { pattern: m, lane: 1, start: 8 * BAR, len: 4 * BAR });
-        p.clips.push(Clip { pattern: l, lane: 2, start: 8 * BAR, len: 4 * BAR });
+        p.clips.push(Clip::new(m, 1, 4 * BAR, 4 * BAR));
+        p.clips.push(Clip::new(m, 1, 8 * BAR, 4 * BAR));
+        p.clips.push(Clip::new(l, 2, 8 * BAR, 4 * BAR));
         p
     }
 }
