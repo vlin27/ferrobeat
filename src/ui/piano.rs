@@ -244,7 +244,13 @@ impl App {
             return;
         }
         let color = col(self.project.channels[ch].color);
-        let grid = Rect::from_min_max(full.min + vec2(KEYS, RULER), full.max - vec2(0.0, VEL));
+        // Only a bass plays the last two kinds of bars.
+        let kinds = Bars::ALL.len() - if matches!(self.project.channels[ch].instrument, Instrument::Bass(_)) { 0 } else { 2 };
+        if !Bars::ALL[..kinds].iter().any(|b| b.0 == self.piano.bars) {
+            self.piano.bars = Bars::Velocity;
+        }
+        let strip = VEL + 14.0 * (kinds as f32 - 5.0);
+        let grid = Rect::from_min_max(full.min + vec2(KEYS, RULER), full.max - vec2(0.0, strip));
         let vel = Rect::from_min_max(pos2(grid.left(), grid.bottom() + 4.0), full.max);
         let plen = self.project.patterns[self.pattern].len();
         let max_x = (plen + BAR) as f32 - grid.width() / self.piano.view.zx * 0.5;
@@ -582,7 +588,7 @@ impl App {
             let at = pos2((q.x + 12.0).min(vel.right() - 80.0), vel.top() + 2.0);
             vp.text(at, Align2::LEFT_TOP, self.piano.bars.text(*n), FontId::proportional(11.0), TEXT);
         }
-        for (i, (b, name, tip)) in Bars::ALL.into_iter().enumerate() {
+        for (i, (b, name, tip)) in Bars::ALL.into_iter().take(kinds).enumerate() {
             let at = pos2(full.left() + 1.0, vel.top() + i as f32 * 14.0);
             let row = Rect::from_min_size(at, vec2(KEYS - 3.0, 13.0));
             let t = ui.interact(row, r.id.with(("bars", i)), Sense::click()).on_hover_text(tip);
