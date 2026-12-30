@@ -127,8 +127,14 @@ Then ask for anything, exact or loose:
 - "Make me a drum and bass song" starts with a few questions about mood, energy, main sound and length, so the track
   fits you. The less you say, the more typical it gets. Say "just make it" to skip the questions.
 
-It knows how 25 styles are usually made: tempo, chords, drums, sounds, arrangement and levels. A new song comes out
-different every time. The assistant can then change every part of it, and its `listen` and `balance` tools measure the
+An assistant that has never seen Ferrobeat can start right away, because the app teaches it. The knowledge is in
+skills: short guides for making a song, changing one and mixing, and one for each of 38 genres, from neurofunk to bossa
+nova. Each genre guide says what defines the style, its song types, what to ask you, what to avoid and how to check the
+result. A song type such as "neurofunk", or a word such as "darker" or "too muddy", turns the right knobs in one go.
+Skills reach every kind of client: through the tool `get_skill`, as MCP resources, and through the MCP skills extension.
+The prompts `make_song` and `change_song` start things off in clients with a prompt menu.
+
+A new song comes out different every time. The assistant can then change every part of it, and its `listen` and `balance` tools measure the
 result and set the levels.
 
 It can sample too. "Chop up the piano" makes a recording of the song's own piano, cuts it and plays the pieces in a new
@@ -205,6 +211,8 @@ note only reach the built-in instruments, not VST3 ones. A sampler plays one rec
 | `src/tracks.rs` | A track's name, icon, color and place |
 | `src/tools.rs` | The edits an AI assistant can make |
 | `src/styles.rs`, `src/styles.json` | How styles of music are made, and the first version of a song |
+| `src/skills.rs`, `src/skills/` | The skills an AI assistant reads, and the knobs a song type or a word turns |
+| `src/genres.json` | Song types and words, as data. A new one needs no code; the tests check every knob |
 | `src/mcp.rs` | The MCP server and its link to the open app |
 | `src/ui/` | The window. `easy.rs` is the easy view; `panels.rs`, `heads.rs` and `playlist.rs` the advanced one; `sampler.rs` the sampler |
 | `measure/` | Python that measured the real instruments. Not needed to build |

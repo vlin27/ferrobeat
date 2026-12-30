@@ -32,6 +32,7 @@ mod record;
 mod roll;
 mod sampling;
 mod sections;
+mod skills;
 mod sounds;
 mod stereo;
 mod stretch;

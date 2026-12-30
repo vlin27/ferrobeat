@@ -732,14 +732,14 @@ impl App {
             {
                 (self.table.notes, self.editor) = (true, Editor::Sampler);
             }
-            let open = if self.project.channels[self.channel].instrument.is_bass() { "Open the bass" } else { "Open the synth" };
-            if self.project.channels[self.channel].instrument.is_large()
-                && wide_button(ui, open, wide, false).on_hover_text("All its knobs, movement, patterns and effects").clicked()
-            {
-                (self.table.notes, self.editor) = (true, Editor::Sampler);
-            }
-            if self.project.channels[self.channel].instrument.is_drums()
-                && wide_button(ui, "Open the drums", wide, false).on_hover_text("All pads and knobs, samples, movement, beats and effects").clicked()
+            let open = match &self.project.channels[self.channel].instrument {
+                Instrument::Bass(_) => Some("Open the bass"),
+                Instrument::Drums(_) => Some("Open the drums"),
+                Instrument::SuperSynth(_) => Some("Open the synth"),
+                _ => None,
+            };
+            if let Some(name) = open
+                && wide_button(ui, name, wide, false).on_hover_text("Everything it can do: all its knobs, movement, patterns and effects").clicked()
             {
                 (self.table.notes, self.editor) = (true, Editor::Sampler);
             }

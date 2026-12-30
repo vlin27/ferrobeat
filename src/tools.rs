@@ -12,30 +12,21 @@ use crate::stretch::Cuts;
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Map, Value, json};
 
-pub const INSTRUCTIONS: &str = "Edits the song that is open in Ferrobeat, a pattern-based music studio, and can make whole beats in any style. \
-There are two kinds of request. An exact one, such as 'make the snare 2 dB quieter' or 'cut the pad above 3 kHz', reaches a single setting: call get_song, \
-find it, change only that, and say what it was and is now. A loose one, such as 'make me a dnb song', needs questions first, so that the track fits the person: call get_style, which lists what to ask, \
-and send the questions their request left open in one short message, each with a few example answers. Do not ask what they already said, and do not build before they answer. \
-Then turn the answers into start_song and shape the result with the other tools: melody, sounds, drums and sections until it fits what they described. \
-If they answer only some, use the style's usual choices for the rest. If they say to just make it, do so without more questions: the less they say, the more typical the track. \
-For a style that is not listed, start from the nearest. Afterwards say in a line or two what you chose, and ask what to change. \
-When the song on screen is the person's own work, change it rather than start over, unless they want a new song. \
-Call get_sounds to see the presets, drum kits, chords, scales and every setting. \
-There are sounds for every family of real instruments: kind struck is anything hit or plucked, held anything bowed, blown or sung. Keep them near the keys where they are real. \
-Channels, patterns, inserts and clips are numbered from 0. Time inside a pattern is in steps: 16 steps is one bar of 4/4, a beat is 4 steps, \
-and fractions such as 0.5 or 1.333 are fine. Middle C is key 60, written C5, so a bass sits around C2 to C4. \
-A song is patterns of notes placed as clips on the playlist. Volumes run from 0 to 1.25, where 1 is unity gain and the taper is squared, so 0.7 is about -6 dB. \
-Changing a volume from a to b moves it 40*log10(b/a) dB. \
-A good order by hand: clear_song if starting over, set_song for tempo and swing, add_kit and add_channel for sounds, write_notes, write_clips to arrange sections, \
-set_mixer for effects and sidechain ducking, balance for the levels, write_automation for filter sweeps and builds, then listen and correct what it shows. \
-You cannot hear, so rely on listen: it reports peak, loudness, the energy of each frequency band and the level of each channel. \
-Kick and bass are loudest and within 3 dB of each other, snare or clap 2 to 6 below the kick, the lead or main chords 4 to 9 below, pads 8 to 14 below, hats and percussion 10 to 18 below. \
-Aim for a finished loudness of -14 to -8, with limiter_reduction_db under 3. \
-To work with samples: add_channel with kind sample loads a file, find_samples searches the person's folders, and resample makes one out of the song's own sounds, such as a chord to chop. \
-get_sample tells what is in it, tidy_sample trims, tunes and fits it to the tempo, slice_sample cuts it so that write_notes can play the pieces in a new order, and set_slice bends single pieces. \
-Its settings loop_from and loop_fade make a held note out of a short sound, and shift moves its pitch without its speed. \
-Use batch to make many edits in one call and one undo step. Vary velocities, leave space, and change something every 4 or 8 bars. \
-Every edit to the song is one undo step, and the person can undo it with Ctrl+Z. Save, open files and change the app's settings only when the person asks. Recording is left to the person.";
+/// The first thing an AI reads. Some clients cut this off after about 2000 characters and some never
+/// show it, so it only points to the skills, which any client can read with get_skill.
+pub const INSTRUCTIONS: &str = "Ferrobeat is a music studio. These tools make and change the song that is open in it, in any genre. \
+Its knowledge is in skills: call get_skill first. For new music, name make-a-song and then the genre in the person's words, such as '90s hard house'. For the open song, name change-a-song. \
+People ask in four ways, and may switch with every message. Tell from their words, never ask their level: \
+1. A song, with few or many details. What they gave is fixed. If there is little, suggest once that they describe it in more detail, with two or three examples. If they are happy with little, or say to just make it, build from what you have and tell them what you chose. \
+2. A change by feel or by imitation, such as 'darker' or 'ts, not tsu'. Turn it into settings. Ask one question only if it can mean two things. \
+3. An exact setting, such as 'cut the bass at 80 Hz'. Do only that, without questions, and say what it was and is. \
+4. A question. Answer it from the song and change nothing. \
+Speak as they do: plain words for plain words, technical for technical. \
+You cannot hear: measure with listen, and say so. \
+The song on screen may be the person's own work: replace it only when they want a new song. Every edit is one undo step (Ctrl+Z). Save, open, export and change the app's settings only when asked. Recording is left to them. \
+Usual path: get_skill, questions, start_song with style, kind, words and brief, then write_notes and set_mixer by hand, then listen. \
+apply_recipe turns the right knobs for a word such as darker or punchy. get_sounds lists every sound and setting. batch makes many edits one undo step. \
+Channels, patterns, inserts and clips count from 0. 16 steps are one bar.";
 
 fn tool(name: &str, about: &str, props: Value, required: &[&str]) -> Value {
     let read = name.starts_with("get_") || name == "listen" || name == "find_samples";
@@ -124,6 +115,13 @@ pub fn list() -> Value {
     let tools: Vec<&str> = CHANGES.iter().map(|c| c.0).collect();
     json!([
         tool(
+            "get_skill",
+            "Read this first. How to make and change music here: step-by-step skills for making a song, changing one, mixing, sampling, and one for every genre with its song types, knob settings, what to avoid, what to ask the person and how to check. \
+             Without 'name', lists them all.",
+            json!({"name": {"type": "string", "description": "A skill such as make-a-song, or a genre or song type in the person's words, such as 'dark liquid dnb' or 'neurofunk'"}}),
+            &[]
+        ),
+        tool(
             "get_song",
             "Tempo, channels, patterns, playlist clips, automation, mixer and playback state. Sound and effect settings are listed only where they differ from the defaults, and inserts only when used.",
             json!({}),
@@ -137,18 +135,20 @@ pub fn list() -> Value {
         ),
         tool(
             "get_style",
-            "How a style of music is usually made: tempo, swing, chords, drum rows, bass and melody rhythms, fitting sounds, arrangement, levels and tips. Without 'style', lists the styles. Knowledge to start from and bend, not rules.",
+            "The raw material of a genre for writing by hand. For how to use it, read the genre's skill with get_skill. Has tempo, swing, chords, drum rows, bass and melody rhythms, fitting sounds, arrangement, levels and tips. Without 'style', lists the styles. Knowledge to start from and bend, not rules.",
             json!({"style": {"type": "string", "description": "A name or loose words, such as 'dark liquid dnb'"}}),
             &[]
         ),
         tool(
             "start_song",
             "Replaces the open song with a complete first version in a style: drums, bass, chords, melody, effects, arrangement and balanced levels. \
-             Ask the person first, unless they already said what they want or told you to just make it: get_style lists the questions. \
+             Read the genre's skill first with get_skill: it lists the song types and what to ask. If the person said little, suggest once that they describe more, unless they told you to just make it. \
              What is not given stays typical for the style, and the notes come out different every time. \
-             Turn the words of the request into arguments: 'dark' is low brightness and a minor scale, 'hard' is high energy, 'no drums' goes in without. \
+             'kind' and 'words' turn many knobs at once, and the answer lists each one. Arguments you give yourself win over them. 'No drums' goes in without. \
              Then change what does not fit with the other tools. Undo brings the old song back.",
-            json!({"style": {"type": "string", "description": "A name from get_style or loose words, such as 'liquid dnb'"},
+            json!({"style": {"type": "string", "description": "A genre, or loose words such as 'liquid dnb'"},
+                "kind": {"type": "string", "description": "A song type from the genre's skill, such as Neurofunk"},
+                "words": {"type": "array", "items": text, "description": "Words for the feeling, such as [\"dark\", \"sparse\"]. Three at most. The skill sound-words lists them"},
                 "brief": {"type": "string", "description": "What the person asked for and answered, in a sentence or two. If they told you to just make it, say so"},
                 "key": {"type": "string", "description": "Such as A, F# minor or Bb major"}, "scale": text,
                 "chords": {"type": "array", "items": text, "description": "Your own round of 1 to 8 chords, such as [\"Am9\", \"Fmaj7\", \"Dm7\", \"Em7\"]"},
@@ -162,6 +162,14 @@ pub fn list() -> Value {
                 "without": {"type": "array", "items": text, "description": "Parts to leave out: those six, drums, effects, or one drum such as Hat"},
                 "seed": {"type": "integer", "minimum": 0, "description": "The seed of an earlier start gives the same choices again"}}),
             &["style", "brief"]
+        ),
+        tool(
+            "apply_recipe",
+            "Turns the right knobs of the open song for a word such as darker, warmer, punchy, wide, too muddy or too cheap, or pulls it towards a song type such as Neurofunk. \
+             Notes stay as they are. Reports every knob before and after. The skill sound-words says what each word does.",
+            json!({"recipe": {"type": "string", "description": "The word or song type"},
+                "tracks": {"type": "array", "items": text, "description": "Only these: names from get_song, or drums, music, reverb, master"}}),
+            &["recipe"]
         ),
         tool("get_pattern", "All notes of one pattern, by channel.", json!({"pattern": int}), &["pattern"]),
         tool(
@@ -353,7 +361,7 @@ pub fn list() -> Value {
              So does Movement, for chorus, flanger, phaser, chopped volume, half speed, tape stops and stutters: {\"Movement\": {\"chop.on\": true, \"chop.slot\": 7}}. \
              So does Stereo, for place, width and volume: {\"Stereo\": {\"wide.width\": 1.4, \"wide.centre_below\": 120}}. \
              For sidechain ducking, set duck_on and duck_from to the kick's insert. For a loud finished song, put a Limiter last on the master.",
-            json!({"insert": int, "name": text, "volume": num, "pan": num, "mute": flag, "solo": flag, "fx": object, "effects": {"type": "array", "items": effect},
+            json!({"insert": int, "name": text, "volume": {"type": "number", "minimum": 0, "maximum": 1.25, "description": "Fader. 1 leaves it as it is. A change in dB is 40*log10(new/old): multiply by 0.89 for 2 dB quieter, 0.84 for 3, 0.71 for 6"}, "pan": num, "mute": flag, "solo": flag, "fx": object, "effects": {"type": "array", "items": effect},
                 "output": {"type": "integer", "minimum": 0, "description": "Where it goes: 0 for the master, or another insert to group them"},
                 "sends": {"type": "array", "description": "Copies for other inserts, such as a shared reverb. Replaces its sends", "items": {"type": "object",
                     "properties": {"to": int, "amount": {"type": "number", "minimum": 0, "maximum": 1.25}}, "required": ["to", "amount"], "additionalProperties": false}}}),
@@ -1006,12 +1014,75 @@ fn tidy(mut v: Value) -> Value {
 /// On an error the song is left exactly as it was.
 pub fn edit(song: &mut Project, name: &str, a: &Value, own: &[Preset]) -> Option<Result<Value, String>> {
     let mut p = song.clone();
-    let r = run(&mut p, name, a, own).transpose()?;
-    if r.is_ok() {
+    let mut r = run(&mut p, name, a, own).transpose()?;
+    if let Ok(v) = &mut r {
         p.sanitize();
+        // What a setting was and is, so that the person can be told.
+        let at = |k: &str| a[k].as_u64().map(|i| i as usize);
+        let changed = match name {
+            "set_mixer" => at("insert").map(|i| changes(&insert_flat(&song.inserts[i]), &insert_flat(&p.inserts[i]))),
+            "set_channel" => {
+                at("channel").map(|i| changes(&channel_flat(&song.channels[i]), &channel_flat(&p.channels[i])))
+            }
+            _ => None,
+        };
+        // A whole new sound changes everything, which says nothing.
+        if let Some(c) = changed.filter(|c| (1..=16).contains(&c.len())) {
+            v["changed"] = json!(c);
+        }
+        if name == "set_mixer" && a.get("effects").is_some() {
+            v["effects_in_order"] = json!(
+                p.inserts[at("insert").unwrap_or(0)].fx.iter().map(|s| json!(s.effect.kind())).collect::<Vec<_>>()
+            );
+        }
         *song = p;
     }
     Some(r.map(tidy))
+}
+
+/// The settings of a thing under plain names, to compare before and after.
+type Flat = std::collections::BTreeMap<String, Value>;
+fn flatten(v: Value, name: &str, out: &mut Flat) {
+    match v {
+        Value::Object(o) => o.into_iter().for_each(|(k, v)| flatten(v, &k, out)),
+        v => _ = out.insert(name.into(), v),
+    }
+}
+fn insert_flat(x: &Insert) -> Flat {
+    let mut out = Flat::new();
+    for (k, v) in [
+        ("volume", json!(x.volume)),
+        ("pan", json!(x.pan)),
+        ("mute", json!(x.mute)),
+        ("solo", json!(x.solo)),
+        ("name", json!(x.name)),
+    ] {
+        out.insert(k.into(), v);
+    }
+    out.insert("output".into(), json!(x.output));
+    out.insert("sends".into(), json!(x.sends));
+    for s in &x.fx {
+        let switch = s.effect.kind().switch();
+        // Only the first of a kind has these short names, as in 'fx'.
+        if !out.contains_key(switch) {
+            out.insert(switch.into(), json!(s.on));
+            flatten(json!(s.effect), "", &mut out);
+        }
+    }
+    out
+}
+fn channel_flat(c: &Channel) -> Flat {
+    let mut out = Flat::new();
+    flatten(json!(c), "", &mut out);
+    out.remove("color");
+    out
+}
+fn changes(was: &Flat, is: &Flat) -> Vec<Value> {
+    let new = |(k, v): (&String, &Value)| {
+        let old = was.get(k).cloned().unwrap_or(json!("off"));
+        (old != *v).then(|| json!({"setting": k, "was": old, "is": v}))
+    };
+    is.iter().filter_map(new).collect()
 }
 
 pub fn run(p: &mut Project, name: &str, a: &Value, own: &[Preset]) -> Result<Option<Value>, String> {
@@ -1031,7 +1102,9 @@ pub fn run(p: &mut Project, name: &str, a: &Value, own: &[Preset]) -> Result<Opt
         }
         "get_sounds" => Ok(Some(sounds(a, own)?)),
         "get_style" => Ok(Some(crate::styles::guide(a, own)?)),
+        "get_skill" => Ok(Some(crate::skills::get(a)?)),
         "start_song" => Ok(Some(crate::styles::start(p, a, own)?)),
+        "apply_recipe" => Ok(Some(crate::skills::apply(p, a, own)?)),
         "clear_song" => {
             *p = Project::empty();
             while !p.channels.is_empty() {
@@ -2234,6 +2307,18 @@ mod tests {
             assert_eq!(p, before);
         }
         assert!(edit(&mut p, "format_disk", &json!({}), &[]).is_none());
+    }
+
+    #[test]
+    fn edits_tell_what_a_setting_was_and_is() {
+        let mut p = Project::demo();
+        let was = p.inserts[1].volume;
+        let r = call(&mut p, "set_mixer", json!({"insert": 1, "volume": 0.5, "fx": {"drive": 7}})).unwrap();
+        let find = |k: &str| r["changed"].as_array().unwrap().iter().find(|c| c["setting"] == k).cloned();
+        let v = find("volume").unwrap();
+        assert!((v["was"].as_f64().unwrap() - was as f64).abs() < 1e-3 && v["is"] == 0.5, "{v}");
+        assert_eq!(find("drive").unwrap()["is"], 7.0);
+        assert!(find("pan").is_none());
     }
 
     #[test]

@@ -194,6 +194,15 @@ fn bands(spec: &[f64], rate: f32) -> [f64; 7] {
     })
 }
 
+/// How much of a bass is buzz: its sound from 400 Hz to 6 kHz, in dB below the whole of it.
+#[cfg(test)]
+pub fn buzz(x: &[[f32; 2]], rate: f32) -> f64 {
+    let spec = spectrum(x);
+    let hz = |k: usize| k as f32 * rate / WINDOW as f32;
+    let part: f64 = spec.iter().enumerate().filter(|(k, _)| (400.0..6000.0).contains(&hz(*k))).map(|x| x.1).sum();
+    db(part / spec.iter().sum::<f64>().max(1e-12))
+}
+
 /// How strong each of the twelve notes is, strongest first.
 fn notes(spec: &[f64], rate: f32) -> Vec<(usize, f64)> {
     let mut sum = [0.0f64; 12];
@@ -261,8 +270,8 @@ pub fn report(p: &Project, r: &Rendered, rate: u32, bars: &[usize], from: u32) -
     match whole {
         None => say("This part is silent.".into()),
         Some(l) if l > -7.0 => say(format!("Very loud at {l} LUFS. Most beats sit between -14 and -8.")),
-        Some(l) if l < -18.0 => say(format!(
-            "Quiet at {l} LUFS. Most beats sit between -14 and -8. Raise the master or use its compressor."
+        Some(l) if l < -20.0 => say(format!(
+            "Quiet at {l} LUFS. Most beats sit between -14 and -8. Jazz, film music and ambient belong near this, as their skill says. Otherwise raise the master."
         )),
         _ => {}
     }
@@ -270,8 +279,11 @@ pub fn report(p: &Project, r: &Rendered, rate: u32, bars: &[usize], from: u32) -
         let (l, top) = (v["loudness"].as_f64().unwrap_or(-99.0), v["peak_db"].as_f64().unwrap_or(-99.0));
         if top > -6.0 && top - l > 14.5 {
             let n = v["name"].as_str().unwrap_or("");
+            if crate::styles::is_drum(n) {
+                continue;
+            }
             say(format!(
-                "{n} has short peaks far above its loudness, which use up room. If it is not a drum, give it a compressor with comp_attack 0.0005 and ratio 6 or more, or some drive."
+                "{n} has short peaks far above its loudness, which use up room. Give it a compressor with comp_attack 0.0005 and ratio 6 or more. Drive would do it too, but makes a bass buzz."
             ));
         }
     }

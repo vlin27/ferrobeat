@@ -5,7 +5,7 @@
 //! Options is on, and only to callers that know a random token kept in a file private to the user, so
 //! web pages and other users of the computer cannot reach it.
 
-use crate::tools;
+use crate::{skills, tools};
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
@@ -17,6 +17,8 @@ use std::time::Duration;
 
 const MODERN: &str = "2026-07-28";
 const LEGACY: [&str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
+/// The official extension for skills: https://modelcontextprotocol.io/extensions/skills/overview
+const SKILLS: &str = "io.modelcontextprotocol/skills";
 const MAX_LINE: u64 = 4 << 20;
 
 pub type Reply = Result<Value, String>;
@@ -143,6 +145,37 @@ fn call_app(tool: &str, args: &Value) -> Reply {
     }
 }
 
+fn abilities() -> Value {
+    json!({"tools": {}, "resources": {}, "prompts": {}, "extensions": {SKILLS: {}}})
+}
+/// What the person can pick from a menu in clients that show prompts.
+fn prompts() -> Value {
+    let arg = |about: &str| json!([{"name": "request", "description": about, "required": false}]);
+    json!([
+        {"name": "make_song", "title": "Make a song", "description": "Make a new song or beat in any genre",
+            "arguments": arg("What you want, such as: a dark, sparse drum and bass song")},
+        {"name": "change_song", "title": "Change this song", "description": "Change the song that is open in Ferrobeat",
+            "arguments": arg("What should change, such as: darker, and the snare quieter")},
+    ])
+}
+fn prompt(name: &str, args: &Value) -> Option<Value> {
+    let (skill, about, open) = match name {
+        "make_song" => {
+            ("make-a-song", "Make a new song in Ferrobeat.", "I have not said what kind of song yet, so ask me.")
+        }
+        "change_song" => (
+            "change-a-song",
+            "Change the song that is open in Ferrobeat.",
+            "I have not said what to change yet, so ask me.",
+        ),
+        _ => return None,
+    };
+    let wish = args["request"].as_str().map(str::trim).filter(|r| !r.is_empty());
+    let wish = wish.map_or(open.to_string(), |r| format!("What I want: {r}"));
+    let text = format!("{about} First call get_skill with name \"{skill}\" and follow it. {wish}");
+    Some(json!({"messages": [{"role": "user", "content": {"type": "text", "text": text}}]}))
+}
+
 /// Answers one MCP message. `None` for notifications.
 fn answer(m: &Value, call: &dyn Fn(&str, &Value) -> Reply) -> Option<Value> {
     let id = m.get("id").filter(|i| !i.is_null())?.clone();
@@ -165,11 +198,11 @@ fn answer(m: &Value, call: &dyn Fn(&str, &Value) -> Reply) -> Option<Value> {
         "initialize" => {
             let asked = params["protocolVersion"].as_str().unwrap_or("");
             let v = LEGACY.iter().find(|v| **v == asked).unwrap_or(&LEGACY[0]);
-            json!({"protocolVersion": v, "capabilities": {"tools": {}}, "serverInfo": info, "instructions": tools::INSTRUCTIONS})
+            json!({"protocolVersion": v, "capabilities": abilities(), "serverInfo": info, "instructions": tools::INSTRUCTIONS})
         }
         "ping" => json!({}),
         "server/discover" => json!({
-            "supportedVersions": [MODERN], "capabilities": {"tools": {}}, "instructions": tools::INSTRUCTIONS,
+            "supportedVersions": [MODERN], "capabilities": abilities(), "instructions": tools::INSTRUCTIONS,
             "ttlMs": 3_600_000, "cacheScope": "public"
         }),
         "tools/list" => json!({"tools": tools::list(), "ttlMs": 3_600_000, "cacheScope": "public"}),
@@ -179,12 +212,43 @@ fn answer(m: &Value, call: &dyn Fn(&str, &Value) -> Reply) -> Option<Value> {
                 return fail(-32602, &format!("Unknown tool: {name}"), Value::Null);
             }
             let args = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
-            let (text, bad) = match call(name, &args) {
+            // Skills are part of the program, so they can be read before the app is open.
+            let (text, bad) = match if name == "get_skill" { skills::get(&args) } else { call(name, &args) } {
+                // As plain text, which reads better than text inside JSON.
+                Ok(v) if v["skill"].is_string() => {
+                    let of = |k: &str| v[k].as_str().unwrap_or("");
+                    (format!("{}\n\n{}", of("song_type"), of("skill")).trim().to_string(), false)
+                }
                 Ok(v) => (v.to_string(), false),
                 Err(e) => (e, true),
             };
             json!({"content": [{"type": "text", "text": text}], "isError": bad})
         }
+        "skills/list" => {
+            let all: Vec<_> = skills::SKILLS.iter().map(|s| s.entry()).collect();
+            json!({"skills": all, "ttlMs": 3_600_000, "cacheScope": "public"})
+        }
+        "resources/list" => {
+            let one = |s: &skills::Skill| json!({"uri": s.uri(), "name": s.name, "description": s.description, "mimeType": "text/markdown", "size": s.text.len()});
+            json!({"resources": skills::SKILLS.iter().map(one).collect::<Vec<_>>(), "ttlMs": 3_600_000, "cacheScope": "public"})
+        }
+        "resources/templates/list" => json!({"resourceTemplates": [], "ttlMs": 3_600_000, "cacheScope": "public"}),
+        "skills/get" | "resources/read" => {
+            let uri = params["uri"].as_str().unwrap_or("");
+            let Some(s) = skills::SKILLS.iter().find(|s| s.uri() == uri) else {
+                return fail(-32602, "There is nothing at that address", json!({"uri": uri}));
+            };
+            if method == "skills/get" {
+                json!({"skill": s.entry()})
+            } else {
+                json!({"contents": [{"uri": uri, "mimeType": "text/markdown", "text": s.text}], "ttlMs": 3_600_000, "cacheScope": "public"})
+            }
+        }
+        "prompts/list" => json!({"prompts": prompts(), "ttlMs": 3_600_000, "cacheScope": "public"}),
+        "prompts/get" => match prompt(params["name"].as_str().unwrap_or(""), &params["arguments"]) {
+            Some(p) => p,
+            None => return fail(-32602, "Unknown prompt", Value::Null),
+        },
         _ => return fail(-32601, &format!("Unknown method: {method}"), Value::Null),
     };
     if version.is_some() || method == "server/discover" {
@@ -251,5 +315,40 @@ mod tests {
         assert_eq!(modern("tools/call", json!({"name": "undo"}), MODERN)["result"]["isError"], true);
         assert_eq!(modern("tools/call", json!({"name": "rm"}), MODERN)["error"]["code"], -32602);
         assert_eq!(modern("nope", json!({}), MODERN)["error"]["code"], -32601);
+    }
+
+    #[test]
+    fn someone_new_finds_the_skills() {
+        let get = |method: &str, params: Value| modern(method, params, MODERN);
+        // Whatever the client shows: the instructions, the tools, the resources, the menu or the skills.
+        let hello = get("server/discover", json!({}))["result"].clone();
+        let intro = hello["instructions"].as_str().unwrap();
+        assert!(intro.contains("get_skill") && intro.len() < 2000, "{} would be cut off", intro.len());
+        assert_eq!(get("tools/list", json!({}))["result"]["tools"][0]["name"], "get_skill");
+        for t in tools::list().as_array().unwrap() {
+            assert!(t["description"].as_str().unwrap().len() < 2000, "{} would be cut off", t["name"]);
+        }
+        // With the app closed, which the stand-in for the app would answer differently.
+        let r = get("tools/call", json!({"name": "get_skill", "arguments": {"name": "neurofunk"}}));
+        let text = r["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(text.starts_with("'neurofunk' is the song type Neurofunk") && text.contains("## Avoid"), "{text}");
+        assert!(hello["capabilities"]["extensions"][SKILLS].is_object());
+        let list = get("skills/list", json!({}))["result"]["skills"].clone();
+        for s in list.as_array().unwrap() {
+            let uri = s["uri"].as_str().unwrap();
+            let read = get("resources/read", json!({"uri": uri}))["result"]["contents"][0]["text"].clone();
+            let (text, file) = (read.as_str().unwrap(), &s["resources"][0]);
+            assert_eq!(file["size"], text.len());
+            assert!(uri.ends_with(&format!("/{}/SKILL.md", s["frontmatter"]["name"].as_str().unwrap())));
+            assert_eq!(get("skills/get", json!({"uri": uri}))["result"]["skill"], *s);
+        }
+        assert_eq!(
+            get("resources/list", json!({}))["result"]["resources"].as_array().unwrap().len(),
+            list.as_array().unwrap().len()
+        );
+        assert_eq!(get("resources/read", json!({"uri": "skill://ferrobeat/nope/SKILL.md"}))["error"]["code"], -32602);
+        let p = get("prompts/get", json!({"name": "make_song", "arguments": {"request": "a sad beat"}}));
+        assert!(p["result"]["messages"][0]["content"]["text"].as_str().unwrap().contains("a sad beat"));
+        assert_eq!(get("prompts/get", json!({"name": "nope"}))["error"]["code"], -32602);
     }
 }
