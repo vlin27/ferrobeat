@@ -252,15 +252,41 @@ impl App {
             let drums = all().all(|(_, n)| n.key == STEP_KEY);
             let row = |ch: usize, n: &Note| if drums { -(ch as f32) } else { n.key as f32 };
             let (lo, hi) = all().fold((f32::MAX, f32::MIN), |a, (c, n)| (a.0.min(row(c, n)), a.1.max(row(c, n))));
+            // Mark the pixels that notes cover, then draw each unbroken run once. A dense pattern has
+            // far more notes than this small picture can show.
+            let seen = body.intersect(grid);
+            let (cols, rows) = (seen.width().max(0.0) as usize + 1, body.height() as usize + 1);
+            let mut on = vec![false; cols * rows];
             let mut at = 0;
             while at < c.len {
+                if x_of((c.start + at + pat.len()) as f32) < seen.left() {
+                    at += pat.len();
+                    continue;
+                }
+                if x_of((c.start + at) as f32) > seen.right() {
+                    break;
+                }
                 for (ch, n) in all().filter(|(_, n)| n.start < pat.len() && at + n.start < c.len) {
                     let x = x_of((c.start + at + n.start) as f32);
                     let y = body.bottom() - (row(ch, n) - lo) / (hi - lo).max(1.0) * (body.height() - 2.0) - 2.0;
-                    let w = (n.len as f32 * zx).max(1.5);
-                    bp.rect_filled(Rect::from_min_size(pos2(x, y), vec2(w - 0.5, 2.0)), 0.0, color);
+                    // One pixel short, so that notes in a row stay apart.
+                    let from = (x - seen.left()).round();
+                    let to = (from + (n.len as f32 * zx - 1.0).round().max(1.0)).clamp(0.0, cols as f32) as usize;
+                    let from = (from.max(0.0) as usize).min(to);
+                    let row = ((y - body.top()).max(0.0) as usize).min(rows - 1) * cols;
+                    on[row + from..row + to].fill(true);
                 }
                 at += pat.len();
+            }
+            for (y, line) in on.chunks(cols).enumerate() {
+                let mut x = 0;
+                for run in line.chunk_by(|a, b| a == b) {
+                    if run[0] {
+                        let at = pos2(seen.left() + x as f32, body.top() + y as f32);
+                        bp.rect_filled(Rect::from_min_size(at, vec2(run.len() as f32, 2.0)), 0.0, color);
+                    }
+                    x += run.len();
+                }
             }
             if c.pattern == self.pattern {
                 g.rect_stroke(b, 3.0, Stroke::new(1.0, TEXT), StrokeKind::Inside);

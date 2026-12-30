@@ -216,12 +216,15 @@ impl Node {
             return false;
         }
         let Some(main) = b.outputs.first().filter(|o| !o.channels.is_empty()) else { return false };
+        // One bad number would stay in every echo and reverb after it, so drop the whole block. An
+        // effect then lets the sound through as it was instead of silencing the track.
+        if main.channels.iter().take(2).flatten().any(|v| !v.is_finite()) {
+            return false;
+        }
         let right = main.channels.len().min(2) - 1;
         for (i, f) in buf.iter_mut().enumerate() {
             for (side, c) in [0, right].into_iter().enumerate() {
-                let v = main.channels[c][i];
-                // One bad number from a plugin would otherwise stay in every echo and reverb after it.
-                f[side] = if v.is_finite() { v.clamp(-8.0, 8.0) } else { 0.0 };
+                f[side] = main.channels[c][i].clamp(-8.0, 8.0);
             }
         }
         true
@@ -398,21 +401,35 @@ mod tests {
         assert!(locate(&r).is_err());
     }
 
-    /// Needs a real plugin (Ubuntu package dpf-plugins-vst3) and passes without checking if there is none.
-    #[test]
-    fn plugin_notes_start_and_stop() {
-        let Some(path) = installed().into_iter().find(|p| p.ends_with("Kars.vst3")) else {
-            eprintln!("Kars.vst3 is not installed, nothing checked");
-            return;
+    /// Finds a plugin from the Ubuntu package dpf-plugins-vst3. Tests that need one check nothing without it.
+    fn real(file: &str) -> Option<PluginRef> {
+        let Some(path) = installed().into_iter().find(|p| p.ends_with(file)) else {
+            eprintln!("{file} is not installed, nothing checked");
+            return None;
         };
         let class_id = vst3_host::list_plugin_classes(&path).unwrap().classes[0].class_id.clone();
-        let r = PluginRef {
+        Some(PluginRef {
             id: 7,
-            name: "Kars".into(),
+            name: file.into(),
             path: path.to_string_lossy().into(),
             class_id,
             state: Blob::default(),
-        };
+        })
+    }
+
+    /// This one answers with "not a number" for every sample until its knobs are turned.
+    #[test]
+    fn a_broken_effect_lets_the_sound_through() {
+        let Some(r) = real("ZamEQ2.vst3") else { return };
+        let live = Live::load(&r, 48000.0).unwrap();
+        let mut buf = [[0.25, -0.5]; 128];
+        live.node.effect(true, &mut buf, Moment { playing: true, bpm: 120.0, ticks: 0.0, rate: 48000.0 }, false);
+        assert_eq!(buf, [[0.25, -0.5]; 128]);
+    }
+
+    #[test]
+    fn plugin_notes_start_and_stop() {
+        let Some(r) = real("Kars.vst3") else { return };
         let live = Live::load(&r, 48000.0).unwrap();
         let mut p = Project::demo();
         p.channels.truncate(1);
