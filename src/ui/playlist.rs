@@ -292,6 +292,7 @@ impl App {
                 g.rect_stroke(b, 3.0, Stroke::new(1.0, TEXT), StrokeKind::Inside);
             }
         }
+        let tempo = auto::Tempo::new(&self.project);
         for (i, c) in self.project.audio.iter().enumerate() {
             let b = Rect::from_min_max(
                 pos2(x_of(c.start as f32), y_of(c.lane) + 1.0),
@@ -309,12 +310,14 @@ impl App {
             let mid = b.top() + 15.0 + (b.height() - 16.0) / 2.0;
             match self.samples.get(&c.path) {
                 Some(Ok(s)) => {
-                    // Frames of the file per pixel.
-                    let per = 60.0 / (self.project.bpm * PPQ as f32) / zx * s.rate;
-                    let skip = c.offset * s.rate;
+                    let begin = tempo.secs(c.start as f64);
+                    let frame = |x: f32| {
+                        let secs = tempo.secs(c.start as f64 + ((x - b.left()) / zx) as f64) - begin;
+                        ((secs + c.offset as f64) * s.rate as f64).max(0.0) as usize
+                    };
                     for px in seen.left() as i32..seen.right() as i32 {
-                        let from = ((px as f32 - b.left()) * per + skip).max(0.0) as usize;
-                        let pk = s.peak(from, (per as usize).max(1)) * c.volume * c.volume;
+                        let from = frame(px as f32);
+                        let pk = s.peak(from, (frame(px as f32 + 1.0) - from).max(1)) * c.volume * c.volume;
                         let h = pk.min(1.0) * (b.height() - 18.0) / 2.0;
                         bp.vline(px as f32 + 0.5, mid - h..=mid + h + 0.5, Stroke::new(1.0, color));
                     }

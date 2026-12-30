@@ -1,7 +1,7 @@
 //! What an AI assistant can do to a song. Pure edits on a `Project`, with no UI or audio, so every
 //! one can be checked and undone. Nothing here saves or opens project files.
 
-use crate::auto::{self, Curve, Owner, Point};
+use crate::auto::{self, Curve, Owner, Point, Target};
 use crate::model::*;
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Map, Value, json};
@@ -124,7 +124,7 @@ pub fn list() -> Value {
         tool(
             "write_automation",
             "Make one setting move over time while the song plays. Replaces the curves that setting has; an empty list removes them. \
-             Give 'channel' or 'insert', and a setting that get_song shows as a number there, such as volume, pan, cutoff or reverb_mix.",
+             Give 'channel' or 'insert', and a setting that get_song shows as a number there, such as volume, pan, cutoff or reverb_mix. For the song's tempo in BPM, give only the setting 'tempo'.",
             json!({"channel": int, "insert": int, "setting": text, "lane": {"type": "integer", "minimum": 0, "maximum": LANES - 1}, "points": {"type": "array", "items": {"type": "object", "properties": {
                 "bar": {"type": "number", "minimum": 0, "description": "Counted in bars from 0"},
                 "value": {"type": "number", "description": "In the setting's own units"},
@@ -453,8 +453,10 @@ fn run(p: &mut Project, name: &str, a: &Value) -> Result<Option<Value>, String> 
             let s = crate::files::load_audio(std::path::Path::new(&path))?;
             let offset = number(a, "skip_seconds", 0.0, 36000.0)?.unwrap_or(0.0);
             let secs = (s.frames.len() as f64 / s.rate as f64 - offset).max(0.0);
-            let bars = number(a, "bars", 0.0625, 2000.0)?.unwrap_or(secs * p.bpm as f64 / 240.0);
+            let bars = number(a, "bars", 0.0625, 2000.0)?;
             let start = (number(a, "bar", 0.0, 1999.0)?.ok_or("'bar' is required")? * BAR as f64).round() as u32;
+            let bars =
+                bars.unwrap_or_else(|| (auto::Tempo::new(p).after(start as f64, secs) - start as f64) / BAR as f64);
             let len = ((bars * BAR as f64).ceil() as u32).clamp(STEP, MAX_TICK);
             let lane = a.get("lane").map(|_| index(a, "lane", LANES)).transpose()?;
             let insert = a.get("insert").map(|_| index(a, "insert", INSERTS)).transpose()?.unwrap_or(0);
@@ -471,12 +473,17 @@ fn run(p: &mut Project, name: &str, a: &Value) -> Result<Option<Value>, String> 
         "write_automation" => {
             no_strangers(a, &["channel", "insert", "setting", "lane", "points"])?;
             let owner = match (a.get("channel"), a.get("insert")) {
-                (Some(_), None) => Owner::Channel(index(a, "channel", p.channels.len())?),
-                (None, Some(_)) => Owner::Insert(index(a, "insert", INSERTS)?),
+                (Some(_), None) => Some(Owner::Channel(index(a, "channel", p.channels.len())?)),
+                (None, Some(_)) => Some(Owner::Insert(index(a, "insert", INSERTS)?)),
+                (None, None) => None,
                 _ => return Err("Give either 'channel' or 'insert'.".into()),
             };
             let name: String = need(a, "setting")?;
-            let target = owner.target(&name);
+            let target = match owner {
+                Some(o) => o.target(&name),
+                None if name == "tempo" => Target::Tempo,
+                None => return Err("Give either 'channel' or 'insert'. Only 'tempo' needs neither.".into()),
+            };
             let s = auto::setting(p, &target).ok_or_else(|| format!("'{name}' cannot be automated there."))?;
             let mut points = vec![];
             for q in need::<Vec<Value>>(a, "points")? {

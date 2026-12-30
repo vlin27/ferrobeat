@@ -8,7 +8,7 @@ mod rack;
 mod widgets;
 
 use crate::audio::{self, Audio};
-use crate::auto::Owner;
+use crate::auto::{self, Owner, Target};
 use crate::dsp::Sample;
 use crate::engine::{self, Cmd, Shared, Song};
 use crate::files;
@@ -920,7 +920,17 @@ impl App {
                 self.send(Cmd::Metronome(self.metronome));
             }
             ui.separator();
-            ui.add(DragValue::new(&mut self.project.bpm).range(20.0..=400.0).speed(0.2).max_decimals(2).suffix(" BPM"));
+            let moving = self.project.curves.iter().any(|c| c.target == Target::Tempo);
+            if moving && self.playing && self.song_mode {
+                let now = auto::Tempo::new(&self.project).bpm(self.shared.pos());
+                ui.add(Button::new(RichText::new(format!("{now:.1} BPM")).color(GREEN)))
+                    .on_hover_text("A curve controls the tempo");
+            } else {
+                let v = DragValue::new(&mut self.project.bpm);
+                let r = ui.add(v.range(20.0..=400.0).speed(0.2).max_decimals(2).suffix(" BPM"));
+                automate_menu(&r, || (Target::Tempo, None));
+                r.on_hover_text("Tempo. Right-click to change it during the song");
+            }
             ui.add(Knob::new(&mut self.project.swing, 0.0..=1.0, 0.0, "Swing").size(24.0).fmt(pct));
             ui.separator();
 

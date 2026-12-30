@@ -10,6 +10,7 @@ pub enum Target {
     Channel { channel: usize, setting: String },
     Insert { insert: usize, setting: String },
     Plugin { id: u64, param: u32, name: String },
+    Tempo,
 }
 
 /// Whose knob it is, without the name of the knob.
@@ -54,6 +55,7 @@ impl Setting<'_> {
     }
 }
 
+const BPM: (f32, f32, bool) = (20.0, 400.0, false);
 const TIMES: (f32, f32, bool) = (0.01, 4.0, true);
 
 /// Finds the setting a curve controls. Runs on the audio thread, so it must not allocate.
@@ -111,6 +113,7 @@ pub fn setting<'a>(p: &'a mut Project, t: &Target) -> Option<Setting<'a>> {
                 _ => return None,
             }
         }
+        Target::Tempo => (&mut p.bpm, BPM),
         Target::Plugin { .. } => return None,
     };
     Some(Setting { value, lo, hi, log })
@@ -170,6 +173,80 @@ pub fn height<'a>(curves: impl Iterator<Item = &'a Curve>, tick: f64) -> Option<
     Some(c.at((tick - c.start as f64).min(c.len as f64)))
 }
 
+/// A stretch of the song over which the tempo stays put or changes evenly.
+struct Span {
+    tick: f64,
+    secs: f64,
+    bpm: f64,
+    /// BPM gained per tick.
+    slope: f64,
+}
+const PER_MIN: f64 = 60.0 / PPQ as f64;
+impl Span {
+    fn secs(&self, tick: f64) -> f64 {
+        let (t, r) = (tick - self.tick, self.slope / self.bpm);
+        self.secs + PER_MIN / self.bpm * if self.slope == 0.0 { t } else { (r * t).ln_1p() / r }
+    }
+    fn tick(&self, secs: f64) -> f64 {
+        let (t, r) = ((secs - self.secs) * self.bpm / PER_MIN, self.slope / self.bpm);
+        self.tick + if self.slope == 0.0 { t } else { (r * t).exp_m1() / r }
+    }
+}
+
+/// Where every moment of the song falls in time.
+pub struct Tempo(Vec<Span>);
+impl Tempo {
+    pub fn flat(bpm: f32) -> Tempo {
+        Tempo(vec![Span { tick: 0.0, secs: 0.0, bpm: bpm as f64, slope: 0.0 }])
+    }
+    pub fn new(p: &Project) -> Tempo {
+        let curves = || p.curves.iter().filter(|c| c.target == Target::Tempo);
+        let mut marks: Vec<u32> = curves()
+            .flat_map(|c| {
+                let inside = c.points.iter().map(|q| q.tick).filter(|t| *t < c.len);
+                inside.chain([0, c.len]).map(|t| c.start + t)
+            })
+            .chain([0])
+            .collect();
+        marks.sort();
+        marks.dedup();
+        let bpm = |tick: f64| match height(curves(), tick) {
+            Some(h) => (BPM.0 + (BPM.1 - BPM.0) * h) as f64,
+            None => p.bpm as f64,
+        };
+        let mut out: Vec<Span> = vec![];
+        for (i, &m) in marks.iter().enumerate() {
+            let tick = m as f64;
+            let secs = out.last().map_or(0.0, |s| s.secs(tick));
+            let from = bpm(tick);
+            // Look just before the next mark, because the tempo may jump there.
+            let slope = marks.get(i + 1).map_or(0.0, |&e| {
+                let wide = (e - m) as f64;
+                (bpm(tick + wide * 0.999) - from) / (wide * 0.999)
+            });
+            out.push(Span { tick, secs, bpm: from, slope: if slope.abs() < 1e-7 { 0.0 } else { slope } });
+        }
+        Tempo(out)
+    }
+    pub fn secs(&self, tick: f64) -> f64 {
+        self.0[self.0.partition_point(|s| s.tick <= tick).max(1) - 1].secs(tick)
+    }
+    pub fn tick(&self, secs: f64) -> f64 {
+        self.0[self.0.partition_point(|s| s.secs <= secs).max(1) - 1].tick(secs)
+    }
+    /// The place `secs` later than `tick`.
+    pub fn after(&self, tick: f64, secs: f64) -> f64 {
+        self.tick(self.secs(tick) + secs)
+    }
+    pub fn bpm(&self, tick: f64) -> f64 {
+        let s = &self.0[self.0.partition_point(|s| s.tick <= tick).max(1) - 1];
+        s.bpm + s.slope * (tick - s.tick)
+    }
+    pub fn changes(&self) -> bool {
+        self.0.len() > 1
+    }
+}
+
 impl Project {
     /// Adds a flat curve over the whole song, at the setting's present value.
     pub fn add_curve(&mut self, target: Target, value: f32) -> usize {
@@ -182,6 +259,7 @@ impl Project {
 
     pub fn target_name(&self, t: &Target) -> String {
         match t {
+            Target::Tempo => "Tempo".into(),
             Target::Channel { channel, setting } => {
                 let c = self.channels.get(*channel).map_or("?", |c| &c.name);
                 format!("{c}: {}", setting.replace('_', " "))
@@ -217,6 +295,28 @@ mod tests {
         assert_eq!(h(170.0), Some(1.0));
         assert_eq!(h(300.0), Some(0.5));
         assert_eq!(h(400.0), Some(0.2));
+    }
+
+    #[test]
+    fn tempo_changes_add_up() {
+        let mut p = Project::empty();
+        p.bpm = 120.0;
+        // Two beats at 120, then an even climb to 240 over four beats, a jump to 60, and on at 60.
+        let h = |bpm: f32| (bpm - 20.0) / 380.0;
+        let mut c = curve(PPQ * 2, &[(0, h(120.0), false), (PPQ * 4, h(240.0), true), (PPQ * 6, h(60.0), false)]);
+        (c.target, c.len) = (Target::Tempo, PPQ * 8);
+        p.curves.push(c);
+        let t = Tempo::new(&p);
+        let at = |beat: f64| t.secs(beat * PPQ as f64);
+        assert!((at(2.0) - 1.0).abs() < 1e-6);
+        // The climb takes 4 beats * 60 * ln(2) / 120 seconds.
+        assert!((at(6.0) - 1.0 - 2.0 * 2f64.ln()).abs() < 1e-3, "{}", at(6.0));
+        assert!((at(8.0) - at(6.0) - 0.5).abs() < 1e-3);
+        assert!((at(30.0) - at(8.0) - 22.0).abs() < 1e-3);
+        for beat in [0.0, 1.5, 3.3, 5.99, 7.0, 25.0] {
+            assert!((t.tick(at(beat)) / PPQ as f64 - beat).abs() < 1e-6);
+        }
+        assert!((t.bpm(PPQ as f64 * 4.0) - 180.0).abs() < 1e-3);
     }
 
     #[test]
