@@ -744,6 +744,8 @@ mod tests {
         let mut names = std::collections::HashSet::new();
         for s in all() {
             assert!(names.insert(s.name.to_lowercase()), "{} is listed twice", s.name);
+        }
+        let check = |s: &Preset| {
             // Measured instruments are judged where the real one plays.
             let key = s.instrument.range().map_or(48, |(lo, hi)| (lo + hi) / 2);
             let (_, r) = hear(s, key);
@@ -752,7 +754,12 @@ mod tests {
             assert!((0.01..=1.0).contains(&top), "{}: {top}", s.name);
             let end = r.master.last().unwrap()[0].abs();
             assert!(end < 0.02, "{} does not end: {end}", s.name);
-        }
+        };
+        std::thread::scope(|t| {
+            for part in all().chunks(all().len().div_ceil(4)) {
+                t.spawn(move || part.iter().for_each(check));
+            }
+        });
     }
 
     /// Prints level and pitch of each preset, for balancing them by hand.

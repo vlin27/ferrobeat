@@ -90,7 +90,7 @@ Violin	1.00
 Fiddle	0.97
 Viola	0.99
 Cello	1.06
-Brass section	0.98
+Brass	0.98
 Pop horns	0.84
 Soft brass	2.87
 Epic brass	0.75

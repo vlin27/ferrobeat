@@ -94,7 +94,7 @@ pub fn all() -> Vec<Preset> {
         ],
     );
     family(
-        "Electric pianos and keys",
+        "Electric pianos",
         vec![
             ("Electric piano", "Warm tines, for soul, R&B and lo-fi", None, hit("rhodes", |s| s.width = 0.4)),
             (
@@ -530,7 +530,7 @@ pub fn all() -> Vec<Preset> {
         "Brass",
         vec![
             (
-                "Brass section",
+                "Brass",
                 "Trumpets, trombones and tuba together",
                 None,
                 held("brass", |s| {

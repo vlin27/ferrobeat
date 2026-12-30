@@ -473,9 +473,15 @@ impl App {
                     dial(ui, owner, s, "noise", "Pick", pct);
                     dial(ui, owner, s, "drive", "Drive", pct);
                 }),
-                Instrument::Struck(s) => sound::struck(ui, owner, s),
-                Instrument::Held(s) => sound::held(ui, owner, s),
-                Instrument::Organ(s) => sound::organ(ui, owner, s),
+                Instrument::Struck(s) => {
+                    ui.push_id("struck", |ui| sound::struck(ui, owner, s));
+                }
+                Instrument::Held(s) => {
+                    ui.push_id("held", |ui| sound::held(ui, owner, s));
+                }
+                Instrument::Organ(s) => {
+                    ui.push_id("organ", |ui| sound::organ(ui, owner, s));
+                }
                 Instrument::Drum(d) => section(ui, "Drum", |ui| {
                     ComboBox::from_id_salt("drum").width(90.0).selected_text(d.kind.label()).show_ui(ui, |ui| {
                         for k in DrumKind::ALL {

@@ -647,3 +647,88 @@ impl Voice {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sounds::Settings;
+
+    fn play(ins: &Instrument, key: u8, vel: f32, secs: f32, rate: f32) -> Vec<[f32; 2]> {
+        let mut v = Voice::ready();
+        v.start(0, key, vel, (secs * 0.6 * rate) as f64, 0, 7);
+        let mut out = vec![[0.0; 2]; (secs * rate) as usize];
+        for part in out.chunks_mut(300) {
+            if v.active {
+                v.render(part, &Play { ins, sample: None, rate, ticks: 1.0, pitch: 0.0 });
+            }
+        }
+        out
+    }
+
+    /// Turns one knob at a time as far as it goes, at the ends of the keyboard and at odd sample rates.
+    #[test]
+    fn no_setting_breaks_the_sound() {
+        fn all<S: Settings>(s: S, wrap: fn(S) -> Instrument) {
+            let names: Vec<String> = S::describe().as_object().unwrap().keys().cloned().collect();
+            for n in &names {
+                for top in [false, true] {
+                    let mut s = s.clone();
+                    let Some((v, r)) = s.knob(n) else { continue };
+                    *v = if top { r.hi } else { r.lo };
+                    let i = wrap(s);
+                    for (key, rate) in [(0, 44100.0), (60, 96000.0), (127, 48000.0)] {
+                        let y = play(&i, key, 1.0, 0.12, rate);
+                        let peak = y.iter().flatten().fold(0.0f32, |m, v| m.max(v.abs()));
+                        assert!(y.iter().flatten().all(|v| v.is_finite()) && peak < 12.0, "{n} {top} {key}: {peak}");
+                    }
+                }
+            }
+        }
+        for b in ["grand", "rock_crash", "steel"] {
+            all(Struck { body: Body::new(b).unwrap(), ..Struck::default() }, Instrument::Struck);
+        }
+        for b in ["violins", "flute", "choir"] {
+            let body = Breath::new(b).unwrap();
+            body.prepare();
+            all(Held { body, ..Held::default() }, Instrument::Held);
+        }
+        all(Organ::default(), Instrument::Organ);
+    }
+
+    /// The strongest pitch near a key, from how often a filtered note crosses zero, is the key's own.
+    #[test]
+    fn instruments_are_in_tune() {
+        let mut held = Held { body: Breath::new("violins").unwrap(), vibrato: 0.0, human: 0.0, ..Held::default() };
+        held.body.prepare();
+        let check = |i: &Instrument, what: &str| {
+            for key in [57u8, 69] {
+                let rate = 48000.0;
+                let y = play(i, key, 0.8, 1.5, rate);
+                let power = |cents: f32| {
+                    let w = TAU * key_hz(key as f32 + cents / 100.0) / rate;
+                    let (mut a, mut b) = (0.0f64, 0.0f64);
+                    for (n, v) in y[4800..40000].iter().enumerate() {
+                        let win = (std::f64::consts::PI * n as f64 / 35200.0).sin();
+                        let p = w as f64 * n as f64;
+                        a += v[0] as f64 * win * p.cos();
+                        b += v[0] as f64 * win * p.sin();
+                    }
+                    a * a + b * b
+                };
+                let best: i32 =
+                    (-60..=60).step_by(3).max_by(|a, b| power(*a as f32).total_cmp(&power(*b as f32))).unwrap();
+                assert!(best.abs() <= 9, "{what} at {key} is {best} cents off");
+            }
+        };
+        check(&Instrument::Held(held.clone()), "violins");
+        for b in ["flute", "choir", "alto_sax"] {
+            held.body = Breath::new(b).unwrap();
+            held.body.prepare();
+            check(&Instrument::Held(held.clone()), b);
+        }
+        for b in ["grand", "steel", "rhodes", "vibes", "nylon", "harp"] {
+            check(&Instrument::Struck(Struck { body: Body::new(b).unwrap(), ..Struck::default() }), b);
+        }
+        check(&Instrument::Organ(Organ { bar_16: 0.0, bar_5: 0.0, rotor: 0.0, ..Organ::default() }), "organ");
+    }
+}

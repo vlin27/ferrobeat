@@ -27,7 +27,6 @@ fn plain_knobs(i: &Instrument) -> &'static [Plain] {
             ("damping", "Muted", pct),
             ("knock", "Hit noise", times),
             ("release", "Fade-out", secs),
-            ("trem_depth", "Swing", pct),
             ("drive", "Drive", pct),
         ],
         Instrument::Held(_) => &[
@@ -35,7 +34,6 @@ fn plain_knobs(i: &Instrument) -> &'static [Plain] {
             ("tone", "Brightness", pct),
             ("attack", "Slow start", times),
             ("vibrato", "Vibrato", cents),
-            ("breath", "Breath", times),
             ("players", "Players", whole),
             ("release", "Fade-out", secs),
         ],
@@ -52,7 +50,6 @@ fn plain_knobs(i: &Instrument) -> &'static [Plain] {
             ("attack", "Slow start", secs),
             ("release", "Fade-out", secs),
             ("spread", "Thickness", cents),
-            ("lfo_pitch", "Vibrato", semis),
             ("lfo_cutoff", "Wobble", octaves),
             ("drive", "Drive", pct),
         ],
@@ -97,7 +94,7 @@ fn wet(fx: &mut Fx, k: FxKind) -> (&mut bool, &mut f32) {
 fn wet_knob(ui: &mut Ui, fx: &mut Fx, k: FxKind, name: &str) {
     let (on, mix) = wet(fx, k);
     let mut v = if *on { *mix } else { 0.0 };
-    if ui.add(Knob::new(&mut v, 0.0..=0.7, 0.0, name).size(44.0).fmt(pct)).changed() {
+    if ui.add(Knob::new(&mut v, 0.0..=0.7, 0.0, name).size(36.0).fmt(pct)).changed() {
         (*on, *mix) = (v > 0.0, if v > 0.0 { v } else { *mix });
     }
 }
@@ -105,7 +102,7 @@ fn wet_knob(ui: &mut Ui, fx: &mut Fx, k: FxKind, name: &str) {
 fn row(ui: &mut Ui, on: bool, text: &str) -> Response {
     let t = RichText::new(text).color(if on { Color32::BLACK } else { TEXT });
     let b = Button::new(t).fill(if on { ACCENT } else { Color32::TRANSPARENT }).stroke(Stroke::NONE).truncate();
-    ui.add_sized([ui.available_width(), 19.0], b)
+    ui.add(b)
 }
 
 impl App {
@@ -151,8 +148,13 @@ impl App {
             let family = if self.settings.presets.iter().any(|p| p.name == now) {
                 MINE.to_string()
             } else {
-                let drum = matches!(self.project.channels[self.channel].instrument, Instrument::Drum(_));
-                let start = if drum { "Drum machines" } else { all[0].group.as_str() };
+                let start = match self.project.channels[self.channel].instrument {
+                    Instrument::Drum(_) => "Drum machines",
+                    Instrument::Synth(_) => "Synth leads",
+                    Instrument::Fm(_) => "Synth keys",
+                    Instrument::Pluck(_) => "Synth plucks",
+                    _ => all[0].group.as_str(),
+                };
                 all.iter().find(|p| p.name == now).map_or(start, |p| p.group.as_str()).to_string()
             };
             self.browsing = (self.channel, family);
@@ -166,11 +168,11 @@ impl App {
                     ui.set_width(wide);
                     ScrollArea::vertical().id_salt(id).max_height(high).auto_shrink([false, false]).show(ui, |ui| {
                         ui.spacing_mut().item_spacing.y = 1.0;
-                        ui.vertical(|ui| add(ui));
+                        ui.with_layout(Layout::top_down_justified(Align::LEFT), |ui| add(ui));
                     });
                 });
             };
-            list(ui, "families", 168.0, &mut |ui| {
+            list(ui, "families", 148.0, &mut |ui| {
                 if !self.settings.presets.is_empty() && row(ui, self.browsing.1 == MINE, MINE).clicked() {
                     self.browsing.1 = MINE.into();
                 }
@@ -180,7 +182,7 @@ impl App {
                     }
                 }
             });
-            list(ui, "sounds", 178.0, &mut |ui| {
+            list(ui, "sounds", 146.0, &mut |ui| {
                 if self.browsing.1 == MINE {
                     for (i, p) in self.settings.presets.iter().enumerate() {
                         let r = row(ui, p.name == now, &p.name).on_hover_text("Right-click to delete");
@@ -205,7 +207,7 @@ impl App {
             ui.vertical(|ui| {
                 let about = all.iter().find(|p| p.name == now).map_or("", |p| &p.about);
                 let c = &mut self.project.channels[self.channel];
-                let title = if now.is_empty() { "Pick a sound on the left, or shape this one" } else { &now };
+                let title = if now.is_empty() { "Pick a sound, or shape this one" } else { &now };
                 ui.label(RichText::new(title).size(16.0).strong());
                 let range = c.instrument.range().map(|(lo, hi)| {
                     let shift = |k: u8| (k as f32 - c.pitch).round().clamp(0.0, 127.0) as u8;
@@ -218,10 +220,10 @@ impl App {
                     .collect::<Vec<_>>();
                 let line = line.iter().map(|s| s.trim_end_matches('.')).collect::<Vec<_>>().join(". ");
                 ui.label(RichText::new(line).color(DIM));
-                ui.add_space(8.0);
+                ui.add_space(4.0);
                 let owner = Owner::Channel(self.channel);
                 ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing = vec2(6.0, 8.0);
+                    ui.spacing_mut().item_spacing = vec2(0.0, 6.0);
                     for (name, label, fmt) in plain_knobs(&c.instrument) {
                         let mut turn = |ui: &mut Ui| match &mut c.instrument {
                             Instrument::Struck(s) => big_dial(ui, owner, s, name, label, *fmt),

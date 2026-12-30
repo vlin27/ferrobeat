@@ -93,7 +93,7 @@ pub fn big_dial<S: Settings>(
     label: &str,
     fmt: fn(f32) -> String,
 ) -> Response {
-    sized_dial(ui, owner, s, name, label, fmt, 44.0)
+    sized_dial(ui, owner, s, name, label, fmt, 36.0)
 }
 fn sized_dial<S: Settings>(
     ui: &mut Ui,
@@ -113,7 +113,7 @@ fn sized_dial<S: Settings>(
 pub fn section(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui)) {
     // Moves to the next row when it did not fit in this much room the last time.
     let id = ui.scope_id().with(title);
-    let last = ui.data(|d| d.get_temp::<f32>(id)).unwrap_or(200.0);
+    let last = ui.data(|d| d.get_temp::<f32>(id)).unwrap_or(f32::INFINITY);
     if ui.available_size_before_wrap().x < last && ui.cursor().left() > ui.max_rect().left() + 1.0 {
         ui.end_row();
     }
