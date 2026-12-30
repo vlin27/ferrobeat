@@ -23,7 +23,12 @@ impl App {
         ScrollArea::both().id_salt("rack").auto_shrink([false, false]).show(ui, |ui| {
             ui.spacing_mut().item_spacing = vec2(5.0, 2.0);
             for i in some {
-                ui.push_id(i, |ui| ui.horizontal(|ui| self.rack_row(ui, i, &mut act)));
+                ui.push_id(i, |ui| {
+                    ui.horizontal(|ui| self.rack_row(ui, i, &mut act));
+                    if i == self.channel {
+                        self.pad_rows(ui, i);
+                    }
+                });
             }
         });
         if !ui.input(|i| i.pointer.any_down()) {
@@ -119,7 +124,7 @@ impl App {
         let steps = pat.steps;
         let len = pat.len();
         let notes = &mut pat.notes[i];
-        let plain = is_steps(notes);
+        let plain = is_steps(notes) && !self.project.channels[i].instrument.is_drums();
         let (rect, r) = ui.allocate_exact_size(vec2(steps as f32 * CELL, ROW), Sense::click_and_drag());
         if !ui.is_rect_visible(rect) {
             return;
@@ -185,6 +190,73 @@ impl App {
                 self.piano.selection.clear();
                 self.editor = Editor::Piano;
             }
+        }
+    }
+
+    /// A row of steps for each pad of a Drums channel.
+    fn pad_rows(&mut self, ui: &mut Ui, ch: usize) {
+        let Instrument::Drums(d) = &self.project.channels[ch].instrument else { return };
+        let used = &self.project.patterns[self.pattern].notes[ch];
+        let pads: Vec<_> = (d.pads.iter().enumerate())
+            .filter(|(_, p)| p.sounds() || used.iter().any(|n| n.key == p.key))
+            .map(|(i, p)| (i, p.title(i), p.key))
+            .collect();
+        let color = col(self.project.channels[ch].color);
+        let play = (self.playing && !self.song_mode).then(|| (self.shared.pos() / STEP as f64) as u32);
+        let mut hit = None;
+        for (i, name, key) in pads {
+            ui.push_id(i, |ui| {
+                ui.horizontal(|ui| {
+                    // As wide as what stands before the steps of a channel.
+                    ui.add_space(74.0);
+                    let b = Button::selectable(self.pad == i, RichText::new(name).size(12.0)).truncate();
+                    if ui.add_sized([110.0, 18.0], b).on_hover_text("Click to hear it").clicked() {
+                        self.pad = i;
+                        hit = Some(key);
+                    }
+                    let pat = &mut self.project.patterns[self.pattern];
+                    let steps = pat.steps;
+                    let notes = &mut pat.notes[ch];
+                    let (rect, r) = ui.allocate_exact_size(vec2(steps as f32 * CELL, 20.0), Sense::click_and_drag());
+                    if !ui.is_rect_visible(rect) {
+                        return;
+                    }
+                    let within = |n: &Note, s: u32| n.key == key && n.start / STEP == s;
+                    let p = ui.painter_at(rect);
+                    for s in 0..steps {
+                        let q = Rect::from_min_size(rect.min + vec2(s as f32 * CELL, 1.0), vec2(CELL - 3.0, 18.0));
+                        let base = if (s / 4) % 2 == 0 { Color32::from_rgb(86, 83, 78) } else { Color32::from_rgb(64, 61, 57) };
+                        let on = notes.iter().filter(|n| within(n, s)).map(|n| n.vel).fold(None, |a: Option<f32>, v| Some(a.unwrap_or(0.0).max(v)));
+                        p.rect_filled(q, 3.0, on.map_or(base, |v| base.lerp_to_gamma(color, 0.45 + 0.55 * v)));
+                        let many = notes.iter().filter(|n| within(n, s)).count();
+                        if many > 1 {
+                            p.text(q.center(), Align2::CENTER_CENTER, many.to_string(), FontId::proportional(11.0), INK);
+                        }
+                        if play == Some(s) {
+                            p.rect_stroke(q, 3.0, Stroke::new(1.5, Color32::WHITE), StrokeKind::Inside);
+                        }
+                    }
+                    let (down, pressed) = ui.input(|i| (i.pointer.primary_down() || i.pointer.primary_pressed(), i.pointer.primary_pressed()));
+                    let over = ui.input(|i| i.pointer.interact_pos()).filter(|q| rect.contains(*q));
+                    if down
+                        && r.contains_pointer()
+                        && (pressed || self.rack_paint.is_some())
+                        && let Some(q) = over
+                    {
+                        let s = ((q.x - rect.left()) / CELL) as u32;
+                        let has = notes.iter().any(|n| within(n, s));
+                        let add = *self.rack_paint.get_or_insert(!has);
+                        if add && !has {
+                            notes.push(Note::new(s * STEP, STEP, key, 0.8));
+                        } else if !add && has {
+                            notes.retain(|n| !within(n, s));
+                        }
+                    }
+                });
+            });
+        }
+        if let Some(k) = hit {
+            self.test_key(ui, k);
         }
     }
 
@@ -296,6 +368,16 @@ impl App {
             return;
         }
         self.channel_row(ui);
+        if self.project.channels[self.channel].instrument.is_large() {
+            // The large one is open already.
+            if self.editor == Editor::Sampler && (self.settings.full_view || self.table.big()) {
+                ui.label(RichText::new("All of its knobs are on the left.").color(DIM));
+            } else {
+                self.large(ui);
+            }
+            self.test_sound(ui, preview);
+            return;
+        }
         let c = &mut self.project.channels[self.channel];
         let owner = Owner::Channel(self.channel);
         let mut plugin = None;
@@ -304,6 +386,7 @@ impl App {
             ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
             match &mut c.instrument {
                 Instrument::Plugin(p) => plugin = Some(p.id),
+                Instrument::Bass(_) | Instrument::SuperSynth(_) | Instrument::Drums(_) => {}
                 Instrument::Synth(s) => {
                     section(ui, "Oscillators", |ui| {
                         ui.vertical(|ui| {
@@ -442,6 +525,8 @@ impl App {
             let c = &self.project.channels[self.channel];
             let key = match &c.instrument {
                 Instrument::Sampler(s) if !s.slices.is_empty() => s.root,
+                Instrument::Bass(_) => 36,
+                Instrument::Drums(d) => d.pads.get(self.pad).map_or(36, |p| p.key),
                 i => i.range().map_or(STEP_KEY, |(lo, hi)| STEP_KEY.clamp(lo.min(hi), hi)),
             };
             self.test_key(ui, key);
@@ -454,12 +539,24 @@ impl App {
         }
     }
     pub fn test_key(&mut self, ui: &Ui, key: u8) {
+        self.test_hit(ui, key, 0.8);
+    }
+    /// The page of an instrument that has one of its own.
+    pub fn large(&mut self, ui: &mut Ui) {
+        // Something wider above it must not make it wider than what can be seen.
+        let seen = ui.clip_rect().right() - ui.cursor().left() - 6.0;
+        ui.set_max_width(ui.available_width().min(seen.max(240.0)));
+        self.bass(ui);
+        self.super_synth(ui);
+        self.drums(ui);
+    }
+    pub fn test_hit(&mut self, ui: &Ui, key: u8, vel: f32) {
         // On and off together would cancel out, so let the note ring for a moment.
         let ch = self.channel;
         if let Some((c, k, _)) = self.piano.pending_off.take() {
             self.note_off(c, k);
         }
-        self.note_on(ch, key, 0.8);
+        self.note_on(ch, key, vel);
         self.piano.pending_off = Some((ch, key, ui.input(|i| i.time) + 0.6));
     }
 
@@ -471,8 +568,10 @@ impl App {
             let dim = |ui: &mut Ui, t: &str| ui.label(RichText::new(t).color(DIM));
             ui.add(Knob::new(&mut c.pitch, -24.0..=24.0, 0.0, "Pitch").auto(owner, "pitch").size(22.0).fmt(semis));
             dim(ui, "Pitch");
-            toggle(ui, &mut c.mono, "Mono", ACCENT, "One note at a time, for basses and leads");
-            ui.add_enabled_ui(c.mono, |ui| {
+            // These have knobs of their own for it.
+            let free = !c.instrument.is_large();
+            ui.add_enabled_ui(free, |ui| toggle(ui, &mut c.mono, "Mono", ACCENT, "One note at a time, for basses and leads"));
+            ui.add_enabled_ui(c.mono && free, |ui| {
                 ui.add(Knob::new(&mut c.glide, 0.0..=2.0, 0.0, "Glide between notes").size(22.0).fmt(secs));
                 dim(ui, "Glide");
             });

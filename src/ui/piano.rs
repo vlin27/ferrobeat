@@ -28,14 +28,18 @@ enum Bars {
     Fine,
     Filter,
     Release,
+    Sweep,
+    Bend,
 }
 impl Bars {
-    const ALL: [(Bars, &str, &str); 5] = [
+    const ALL: [(Bars, &str, &str); 7] = [
         (Bars::Velocity, "Velocity", "How hard each note is struck"),
         (Bars::Pan, "Pan", "Each note further left (down) or right (up)"),
         (Bars::Fine, "Fine tune", "Each note a little higher or lower than its key"),
         (Bars::Filter, "Filter", "Each note darker (down) or thinner (up)"),
         (Bars::Release, "Release", "A shorter or longer fade-out for each note"),
+        (Bars::Sweep, "Sweep", "Bass and Synth only: each note sweeps up or down. Further from the middle takes longer"),
+        (Bars::Bend, "Bend", "Bass and Synth only: each note bends up or down by its end"),
     ];
     fn of(self, n: &mut Note) -> (&mut f32, Range) {
         match self {
@@ -44,6 +48,8 @@ impl Bars {
             Bars::Fine => (&mut n.feel.fine, Feel::FINE),
             Bars::Filter => (&mut n.feel.filter, Feel::FILTER),
             Bars::Release => (&mut n.feel.release, Feel::RELEASE),
+            Bars::Sweep => (&mut n.feel.sweep, Feel::SWEEP),
+            Bars::Bend => (&mut n.feel.bend, Feel::BEND),
         }
     }
     fn height(self, mut n: Note) -> f32 {
@@ -62,6 +68,9 @@ impl Bars {
             Bars::Filter if v.abs() < 0.005 => "As it is".into(),
             Bars::Filter => format!("{:.0}% {}", v.abs() * 100.0, if v < 0.0 { "darker" } else { "thinner" }),
             Bars::Release => times(v),
+            Bars::Bend => format!("{v:+.1} st"),
+            Bars::Sweep if v == 0.0 => "No sweep".into(),
+            Bars::Sweep => format!("{} over {:.1} steps", if v < 0.0 { "Down" } else { "Up" }, v.abs()),
         }
     }
 }
@@ -235,7 +244,13 @@ impl App {
             return;
         }
         let color = col(self.project.channels[ch].color);
-        let grid = Rect::from_min_max(full.min + vec2(KEYS, RULER), full.max - vec2(0.0, VEL));
+        // Only a bass plays the last two kinds of bars.
+        let kinds = Bars::ALL.len() - if matches!(self.project.channels[ch].instrument, Instrument::Bass(_)) { 0 } else { 2 };
+        if !Bars::ALL[..kinds].iter().any(|b| b.0 == self.piano.bars) {
+            self.piano.bars = Bars::Velocity;
+        }
+        let strip = VEL + 14.0 * (kinds as f32 - 5.0);
+        let grid = Rect::from_min_max(full.min + vec2(KEYS, RULER), full.max - vec2(0.0, strip));
         let vel = Rect::from_min_max(pos2(grid.left(), grid.bottom() + 4.0), full.max);
         let plen = self.project.patterns[self.pattern].len();
         let max_x = (plen + BAR) as f32 - grid.width() / self.piano.view.zx * 0.5;
@@ -530,6 +545,13 @@ impl App {
                 }
             }
         }
+        // The keys of a drum kit are its pads.
+        let pads: HashMap<u8, String> = match self.project.channels.get(ch).map(|c| &c.instrument) {
+            Some(Instrument::Drums(d)) => {
+                d.pads.iter().enumerate().filter(|(_, p)| p.sounds()).map(|(i, p)| (p.key, p.title(i))).collect()
+            }
+            _ => HashMap::new(),
+        };
         for (i, n) in notes.iter().enumerate() {
             let y = y_of(n.key as i32);
             let x0 = x_of(n.start as f32);
@@ -554,7 +576,7 @@ impl App {
                 g.with_clip_rect(b).text(
                     b.left_center() + vec2(3.0, 0.0),
                     Align2::LEFT_CENTER,
-                    key_name(n.key),
+                    pads.get(&n.key).cloned().unwrap_or_else(|| key_name(n.key)),
                     FontId::proportional(10.0),
                     Color32::BLACK,
                 );
@@ -573,7 +595,7 @@ impl App {
             let at = pos2((q.x + 12.0).min(vel.right() - 80.0), vel.top() + 2.0);
             vp.text(at, Align2::LEFT_TOP, self.piano.bars.text(*n), FontId::proportional(11.0), TEXT);
         }
-        for (i, (b, name, tip)) in Bars::ALL.into_iter().enumerate() {
+        for (i, (b, name, tip)) in Bars::ALL.into_iter().take(kinds).enumerate() {
             let at = pos2(full.left() + 1.0, vel.top() + i as f32 * 14.0);
             let row = Rect::from_min_size(at, vec2(KEYS - 3.0, 13.0));
             let t = ui.interact(row, r.id.with(("bars", i)), Sense::click()).on_hover_text(tip);
@@ -610,7 +632,10 @@ impl App {
                     ACCENT
                 },
             );
-            if k % 12 == 0 {
+            if let Some(name) = pads.get(&(k as u8)) {
+                let c = if black(k) && !lit { TEXT } else { Color32::BLACK };
+                kp.with_clip_rect(b).text(b.left_center() + vec2(3.0, 0.0), Align2::LEFT_CENTER, name, FontId::proportional(10.0), c);
+            } else if k % 12 == 0 {
                 kp.text(
                     b.right_center() - vec2(3.0, 0.0),
                     Align2::RIGHT_CENTER,

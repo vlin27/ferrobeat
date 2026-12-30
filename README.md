@@ -53,6 +53,17 @@ Press F1 in the app for the shortcuts.
 - Synth with unison, sub, noise, pitch drop, filter and wobble; FM synth; plucked strings; 14 synthesised drums; sampler
 - Samples have a filter, and an envelope and wobble each for volume, pan, filter and pitch
 - 808s with slide notes, mono channels with glide, cut groups for hats
+- Bass: a clean low layer under a body of two tones, an acid tone, FM or a bass guitar, with six filters, distortion, its
+  own effects, step patterns and an arpeggiator. A Character switch (Clean, Warm, Vintage, Aggressive) changes how it is
+  worked out, not what the knobs mean. Wobbles, envelopes, eight macro knobs and a pad can turn any other knob. 40 sounds
+  and 24 patterns come with it
+- Synth: six tones that can bend each other (FM), sounds drawn or copied from a recording or a picture as up to 256
+  overtones, two filters, a rhythm gate, step patterns and an arpeggiator, up to four layers, and the same Character
+  switch. It can roll a new sound by chance and keep the parts you like. 40 sounds, 16 patterns and 12 gate rhythms come
+  with it
+- Drums: 32 pads, each made of a sliding tone, a second tone, a click, noise or metal, a worked-out drum skin, a real
+  drum's measurements and your own sound files, in any mix. A filter, drive, repeats, cut groups and a mixer track for each
+  pad, 16 step patterns, and the same Character switch and movement as Bass. 42 drums, 12 kits and 25 beats come with it
 - Sampler: record or load a sound, trim it, loop it, and play it in tune from the keys. It can find the note by itself
 - Slice a recording at every hit, by beats or by hand, and give each slice its own loudness, panning, pitch and direction
 - Stretch a sample to the song's tempo, or move its pitch and leave its speed alone
@@ -84,6 +95,20 @@ Press F1 in the app for the shortcuts.
 - Up to 32 effects on each track, in any order, the same one more than once if you like. Drag to reorder
 - Filter, three-band EQ and a seven-band one with a curve to drag, compressor, multiband compressor, transient shaper,
   limiter, soft clipper, drive, bit crusher, chorus, phaser, tremolo, delay, reverb, width and ducking (sidechain)
+- EQ and filters, one effect for all shaping of tone: eight exact bands, a tone curve drawn by hand with eight versions to
+  blend between, eight filters in a row or side by side with distortion, comb and vowel sounds, and movements, drawn
+  patterns, a follower, macro knobs and a pad that turn any of it. With a Character switch, 27 ready-made sounds, a view
+  of the sound as it plays, and two versions to compare
+- Distortion, one effect for everything from warmth to destruction: three stages with nine curves and one to draw, three
+  bands, digital damage, five pedals, and an amplifier with a speaker box. It keeps the volume even, so more is not louder
+- Movement, one effect for all that moves: chorus, flanger, phaser and frequency shifter, chops and pumps along drawn
+  volume patterns, half speed, stops, rewinds and scratches along drawn time patterns, stutters, and a pad to play by hand
+- Stereo and volume: place, width for bass, middle and treble apart, a spread that is still whole in mono, mixing,
+  delaying and turning each side, a guard against sound that vanishes in mono, and a view of left and right
+- Echo and room, one effect for all echoes and rooms: eight echoes with exact times, each with its own filter, distortion,
+  blur and way of moving between left and right; a room, hall, plate, spring or slow bloom that fades in the time you
+  set; and a space made from any sound file or from five built-in shapes. It can step back while the sound plays, or hold
+  it for ever. The same Character switch and movements, and 23 ready-made sounds
 - Tracks stay in time when a plugin delays its sound
 
 **Files**
@@ -102,8 +127,14 @@ Then ask for anything, exact or loose:
 - "Make me a drum and bass song" starts with a few questions about mood, energy, main sound and length, so the track
   fits you. The less you say, the more typical it gets. Say "just make it" to skip the questions.
 
-It knows how 25 styles are usually made: tempo, chords, drums, sounds, arrangement and levels. A new song comes out
-different every time. The assistant can then change every part of it, and its `listen` and `balance` tools measure the
+An assistant that has never seen Ferrobeat can start right away, because the app teaches it. The knowledge is in
+skills: short guides for making a song, changing one and mixing, and one for each of 38 genres, from neurofunk to bossa
+nova. Each genre guide says what defines the style, its song types, what to ask you, what to avoid and how to check the
+result. A song type such as "neurofunk", or a word such as "darker" or "too muddy", turns the right knobs in one go.
+Skills reach every kind of client: through the tool `get_skill`, as MCP resources, and through the MCP skills extension.
+The prompts `make_song` and `change_song` start things off in clients with a prompt menu.
+
+A new song comes out different every time. The assistant can then change every part of it, and its `listen` and `balance` tools measure the
 result and set the levels.
 
 It can sample too. "Chop up the piano" makes a recording of the song's own piano, cuts it and plays the pieces in a new
@@ -157,6 +188,14 @@ note only reach the built-in instruments, not VST3 ones. A sampler plays one rec
 | `src/measured.rs` | What was measured on the real instruments: `struck.bin`, `held.bin` |
 | `src/notes.rs` | Chords, scales and tools that change notes |
 | `src/dsp.rs` | Voices and effects |
+| `src/eqfilter.rs`, `src/dsp/eqfilter.rs` | EQ and filters: its settings, and its sound |
+| `src/distortion.rs`, `src/dsp/distortion.rs` | Distortion |
+| `src/movement.rs`, `src/movement.json`, `src/dsp/movement.rs` | Movement, and its drawn patterns |
+| `src/stereo.rs`, `src/dsp/stereo.rs` | Stereo and volume |
+| `src/parts.rs` | Makes the settings of a large effect out of parts |
+| `src/echoroom.rs`, `src/dsp/echoroom.rs`, `src/dsp/space.rs` | Echo and room: its settings, its sound, and the space made from a sound file |
+| `src/moves.rs`, `src/dsp/moves.rs` | What turns the knobs of a large effect by itself |
+| `src/effects.rs`, `src/effects.json` | Ready-made sounds and patterns for the large effects |
 | `src/dsp/acoustic.rs` | Struck, plucked, bowed, blown and sung sounds, and the organ |
 | `src/engine.rs` | Real-time engine: scheduling, mixing, offline render |
 | `src/auto.rs` | Automation curves and what they can control |
@@ -172,6 +211,8 @@ note only reach the built-in instruments, not VST3 ones. A sampler plays one rec
 | `src/tracks.rs` | A track's name, icon, color and place |
 | `src/tools.rs` | The edits an AI assistant can make |
 | `src/styles.rs`, `src/styles.json` | How styles of music are made, and the first version of a song |
+| `src/skills.rs`, `src/skills/` | The skills an AI assistant reads, and the knobs a song type or a word turns |
+| `src/genres.json` | Song types and words, as data. A new one needs no code; the tests check every knob |
 | `src/mcp.rs` | The MCP server and its link to the open app |
 | `src/ui/` | The window. `easy.rs` is the easy view; `panels.rs`, `heads.rs` and `playlist.rs` the advanced one; `sampler.rs` the sampler |
 | `measure/` | Python that measured the real instruments. Not needed to build |

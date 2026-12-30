@@ -5,6 +5,7 @@
 use crate::model::*;
 use crate::notes;
 use crate::presets::{self, Preset};
+use crate::skills;
 use crate::tools;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -68,6 +69,12 @@ pub struct Style {
     /// Sounds to add to the kit: name to preset.
     #[serde(default)]
     add: BTreeMap<String, String>,
+    /// Parts and effects this style does not have.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    without: Vec<String>,
+    /// The bass is meant to growl.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    grit: bool,
     beats: Vec<Beat>,
     #[serde(default)]
     fills: Vec<Beat>,
@@ -95,16 +102,23 @@ struct Book {
     levels: BTreeMap<String, f64>,
     fx: BTreeMap<String, Map<String, Value>>,
     sends: BTreeMap<String, f64>,
+    /// Settings that take the buzz out of a synthetic bass, by its sound.
+    clean: BTreeMap<String, Map<String, Value>>,
     styles: Vec<Style>,
 }
 static BOOK: LazyLock<Book> =
     LazyLock::new(|| serde_json::from_str(include_str!("styles.json")).expect("the built-in styles are valid"));
 
+/// Settings that take the buzz out of a synthetic bass, if this sound has any.
+pub fn clean(sound: &str) -> Option<&'static Map<String, Value>> {
+    BOOK.clean.get(sound)
+}
+
 /// The parts a song can have, in the order they are added.
 const PARTS: [&str; 6] = ["bass", "chords", "pad", "strings", "pluck", "lead"];
 
 /// Lower case words with single spaces around each, so whole words can be searched for.
-fn words(s: &str) -> String {
+pub fn words(s: &str) -> String {
     let plain: String =
         s.to_lowercase().chars().map(|c| if c.is_alphanumeric() || c == '&' { c } else { ' ' }).collect();
     format!(" {} ", plain.split_whitespace().collect::<Vec<_>>().join(" "))
@@ -115,10 +129,51 @@ pub fn find(text: &str) -> Option<&'static Style> {
     let text = words(text);
     let score = |s: &Style| {
         let names = s.also.iter().chain([&s.name]).map(|n| words(n));
-        names.filter(|n| text.contains(n.as_str())).map(|n| n.len()).max().unwrap_or(0)
+        let own = names.filter(|n| text.contains(n.as_str())).map(|n| n.len()).max().unwrap_or(0);
+        own.max(skills::score(&s.name, &text))
     };
     let best = BOOK.styles.iter().rev().max_by_key(|s| score(s))?;
     (score(best) > 0).then_some(best)
+}
+pub fn named(name: &str) -> Option<&'static Style> {
+    BOOK.styles.iter().find(|s| s.name == name)
+}
+#[cfg(test)]
+pub fn all() -> &'static [Style] {
+    &BOOK.styles
+}
+impl Style {
+    pub fn about(&self) -> &str {
+        &self.about
+    }
+    pub fn loudness(&self) -> f64 {
+        self.loudness
+    }
+    /// Tempo, chords, drums and instruments in words, for the genre's skill.
+    pub fn facts(&self) -> String {
+        let [slow, usual, fast] = self.bpm;
+        let mut s =
+            format!("- Tempo: {usual} BPM, from {slow} to {fast}. Swing: {} to {}\n", self.swing[0], self.swing[1]);
+        s += &format!("- Scales: {}. Bars per chord: {}\n", self.scales.join(", "), self.bars_per_chord);
+        let rows: Vec<_> = self.beats[0].iter().map(|(n, r)| format!("{n} `{r}`")).collect();
+        s += &format!("- Drum kit: {}. A typical bar, 16 steps: {}\n", self.kit, rows.join(", "));
+        for part in PARTS {
+            if let Some(p) = self.parts.get(part) {
+                s += &format!("- {part}: {}\n", installed(&p.sounds, &[]).join(", "));
+            }
+        }
+        s += &format!("- Arrangements: {}\n- {}\n", self.forms.join(", "), self.tips);
+        s
+    }
+    pub fn questions_text(&self) -> String {
+        let q = questions(self, &[]);
+        let all = q["questions"].as_array().into_iter().flatten();
+        all.map(|x| {
+            let [ask, sets] = ["ask", "sets"].map(|k| x[k].as_str().unwrap_or(""));
+            format!("- {ask} Sets {sets}.\n")
+        })
+        .collect()
+    }
 }
 fn need_style(a: &Value) -> Result<&'static Style, String> {
     let name: String = tools::need(a, "style")?;
@@ -152,7 +207,7 @@ pub fn guide(a: &Value, own: &[Preset]) -> Result<Value, String> {
         "bpm": "slowest, usual, fastest",
         "beats": "one row per drum, as 'hits' in write_notes",
         "parts": "the instruments. 'sounds' lists fitting presets, best first",
-        "bass rows": "1 root, 3 third, 5 fifth, 7 seventh, 8 octave, n next chord's root, s slide to the next root, S slide up an octave, = hold, - rest",
+        "bass rows": "1 root, 3 third, 5 fifth, 7 seventh, 8 octave, n next chord's root, a half a step below it, s slide to the next root, S slide up an octave, = hold, - rest",
         "chord, pad, strings and lead rows": "x or X starts a chord or note, = holds it, - rest",
         "pluck rows": "numbers count the chord's notes from the lowest up",
         "progressions": "semitones above the key, and the chord there",
@@ -171,7 +226,7 @@ fn questions(s: &Style, own: &[Preset]) -> Value {
         .collect();
     let [slow, usual, fast] = s.bpm;
     json!({
-        "how": "Leave out whatever the person already said. Send the rest in one short message, in their language, and tell them they can skip any or say 'just make it'.",
+        "how": "If there is little detail, suggest once that the person describes more. Give the two or three of these that matter most as examples, in one short message in their language, and leave out what they already said. If they are happy with little, build from what there is.",
         "questions": [
             {"ask": "What mood?", "examples": ["dark and cold", "warm and hopeful", "sad", "aggressive"], "sets": "brightness, scale, chords, sounds"},
             {"ask": "Is there a song or artist it should feel like?", "examples": ["a title", "no"], "sets": "everything. You cannot hear it, so go by what you know and what they say about it"},
@@ -194,11 +249,16 @@ fn levels(s: Option<&Style>) -> BTreeMap<String, f64> {
 }
 /// How loud a track of this name should be, or `None` when the name says nothing.
 pub fn target(name: &str, style: Option<&Style>) -> Option<f64> {
-    let l = levels(style);
-    if let Some((_, v)) = l.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)) {
-        return Some(*v);
+    let own = style.and_then(|s| s.levels.get(name)); // such as Timpani, which only some styles have
+    own.copied().or_else(|| levels(style).get(role(name)?).copied())
+}
+/// Which kind of track a name stands for, such as Kick, bass or lead.
+pub fn role(name: &str) -> Option<&'static str> {
+    let l = &BOOK.levels;
+    if let Some((k, _)) = l.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)) {
+        return Some(k);
     }
-    const ALIKE: [(&str, &str); 38] = [
+    const ALIKE: &[(&str, &str)] = &[
         ("ghost", "Ghost snare"),
         ("open", "Open hat"),
         ("hat", "Hat"),
@@ -214,9 +274,20 @@ pub fn target(name: &str, style: Option<&Style>) -> Option<f64> {
         ("tom", "Tom"),
         ("cowbell", "Cowbell"),
         ("vinyl", "Vinyl"),
+        ("side stick", "Rim"),
+        ("claves", "Rim"),
+        ("maracas", "Shaker"),
+        ("guiro", "Shaker"),
+        ("bongo", "Conga"),
+        ("tumba", "Conga"),
+        ("djembe", "Conga"),
+        ("tabla", "Conga"),
+        ("taiko", "Tom"),
+        ("timpani", "Tom"),
         ("sub", "bass"),
         ("808", "bass"),
         ("log drum", "bass"),
+        ("bass drum", "Kick"),
         ("bass", "bass"),
         ("rumble", "bass"),
         ("reese", "bass"),
@@ -239,7 +310,11 @@ pub fn target(name: &str, style: Option<&Style>) -> Option<f64> {
         ("guitar", "chords"),
     ];
     let name = name.to_lowercase();
-    ALIKE.iter().find(|(part, _)| name.contains(part)).and_then(|(_, k)| l.get(*k).copied())
+    ALIKE.iter().find(|(part, _)| name.contains(part)).map(|(_, k)| *k)
+}
+/// Whether a track of this name is a drum, which may peak far above its loudness.
+pub fn is_drum(name: &str) -> bool {
+    role(name).is_some_and(|r| !PARTS.contains(&r))
 }
 pub fn loudness(s: &Style) -> f64 {
     s.loudness
@@ -472,6 +547,7 @@ impl Maker<'_> {
             let slide = c == 's' || c == 'S';
             let key = match c {
                 'n' | 's' => after,
+                'a' => after - 1, // leads into the next root by a half step
                 'S' => root + 12,
                 c => root + now.degree(c.to_digit(10).unwrap_or(1)),
             };
@@ -594,8 +670,10 @@ fn installed(names: &[String], own: &[Preset]) -> Vec<String> {
     names.iter().filter(|n| presets::find(n, own).is_some()).cloned().collect()
 }
 
-pub const START_ARGS: [&str; 15] = [
+pub const START_ARGS: [&str; 17] = [
     "style",
+    "kind",
+    "words",
     "brief",
     "key",
     "scale",
@@ -616,10 +694,14 @@ pub const START_ARGS: [&str; 15] = [
 pub fn start(p: &mut Project, a: &Value, own: &[Preset]) -> Result<Value, String> {
     tools::no_strangers(a, &START_ARGS)?;
     let style = need_style(a)?;
+    let recipes = skills::asked(style, a)?;
+    // A bass sound that the caller names is taken as it is.
+    let own_bass = a["sounds"]["bass"].is_string();
+    let a = &skills::fill(a, &recipes);
     if tools::arg::<String>(a, "brief")?.is_none_or(|b| b.trim().is_empty()) {
         return Err(
-            "Say in 'brief' what the person wants. If they have not said, ask them first: get_style lists the \
-                    questions. If they told you to just make it, write that."
+            "Say in 'brief' what the person wants. If they have not said, ask them first: get_skill with the genre lists \
+                    the questions. If they told you to just make it, write that."
                 .into(),
         );
     }
@@ -630,8 +712,9 @@ pub fn start(p: &mut Project, a: &Value, own: &[Preset]) -> Result<Value, String
     let mut dice = Dice(style.name.bytes().fold(seed, |h, b| (h ^ b as u64).wrapping_mul(0x100_0000_01B3)));
     let energy = tools::number(a, "energy", 0.0, 1.0)?.unwrap_or(0.5);
     let bright = tools::number(a, "brightness", 0.0, 1.0)?.unwrap_or(0.5);
-    let without: BTreeSet<String> =
-        tools::arg::<Vec<String>>(a, "without")?.unwrap_or_default().iter().map(|s| s.trim().to_lowercase()).collect();
+    let mut without = tools::arg::<Vec<String>>(a, "without")?.unwrap_or_default();
+    without.extend(style.without.clone());
+    let without: BTreeSet<String> = without.iter().map(|s| s.trim().to_lowercase()).collect();
     let wanted = tools::arg::<BTreeMap<String, String>>(a, "sounds")?.unwrap_or_default();
     if let Some(k) = wanted.keys().find(|k| !PARTS.contains(&k.as_str())) {
         return Err(format!(
@@ -736,8 +819,21 @@ pub fn start(p: &mut Project, a: &Value, own: &[Preset]) -> Result<Value, String
         // The busier of the two comes second.
         let busy = |i: usize| style.beats[i].values().flat_map(|r| r.chars()).filter(|c| *c != '-').count();
         let (x, y) = if busy(count) <= busy(j) { (count, j) } else { (j, count) };
-        [&style.beats[x], &style.beats[y]]
+        [x, y].map(|i| {
+            let mut b = style.beats[i].clone();
+            for (n, row) in recipes.iter().flat_map(|r| &r.drums) {
+                if row.is_empty() {
+                    b.remove(n)
+                } else {
+                    b.insert(n.clone(), row.clone())
+                };
+            }
+            b
+        })
     };
+    let beats = [&beats[0], &beats[1]];
+    // A drum the song type leaves out stays out of the fills too.
+    let gone = |n: &str| recipes.iter().any(|r| r.drums.get(n).is_some_and(String::is_empty));
     let from_kit: Vec<&str> = style.parts.values().filter_map(|p| p.use_drum.as_deref()).collect();
     if !no_drums {
         let made = m.call("add_kit", json!({"kit": kit}))?;
@@ -755,13 +851,14 @@ pub fn start(p: &mut Project, a: &Value, own: &[Preset]) -> Result<Value, String
         }
     }
     // A small one every eight bars, and another into the next section.
-    let fills: Vec<&Beat> = if style.fills.is_empty() {
+    let fills: Vec<Beat> = if style.fills.is_empty() {
         vec![]
     } else {
         let (x, y) = m.dice.two(&style.fills);
-        vec![x, y]
+        let keep = |b: &Beat| b.iter().filter(|(n, _)| !gone(n)).map(|(n, r)| (n.clone(), r.clone())).collect();
+        vec![keep(x), keep(y)]
     };
-    let used: BTreeSet<String> = (beats.iter().chain(&fills))
+    let used: BTreeSet<String> = (beats.into_iter().chain(&fills))
         .flat_map(|b| b.keys().cloned())
         .filter(|n| !without.contains(&n.to_lowercase()))
         .collect();
@@ -823,6 +920,11 @@ pub fn start(p: &mut Project, a: &Value, own: &[Preset]) -> Result<Value, String
         };
         if s.mono {
             m.call("set_channel", json!({"channel": ch, "mono": true, "glide": s.glide}))?;
+        }
+        // Buzz is easy to add and tiring to hear, so only a sound that asks for it keeps it.
+        let gritty = style.grit || recipes.iter().any(|r| r.grit) || own_bass;
+        if let Some(settings) = clean(&sound).filter(|_| *part == *"bass" && !gritty) {
+            m.call("set_channel", json!({"channel": ch, "settings": settings}))?;
         }
         if s.sub && presets::find("Sub bass", own).is_some() {
             let r = m.call(
@@ -974,7 +1076,7 @@ pub fn start(p: &mut Project, a: &Value, own: &[Preset]) -> Result<Value, String
     for part in PARTS {
         let Some(ch) = parts.get(part).copied() else { continue };
         let s = &style.parts[part];
-        let (ra, rb) = m.dice.two(&s.rows);
+        let (ra, rb) = m.dice.two(recipes.iter().rev().find_map(|r| r.rows.get(part)).unwrap_or(&s.rows));
         let title = format!("{}{}", part[..1].to_uppercase(), &part[1..]);
         let make = |m: &mut Maker, row: &str| match part {
             "bass" => m.bass(row, s.low),
@@ -1074,6 +1176,7 @@ pub fn start(p: &mut Project, a: &Value, own: &[Preset]) -> Result<Value, String
     let mut at = 0u32;
     let mut busiest = (0u32, 0u32, 0usize);
     let mut mains = 0;
+    let here = |v: &str| v.split(' ').filter(|p| melodic.contains_key(p)).collect::<Vec<_>>().join(" ");
     let empty = String::new();
     for (n, (name, bars, drum, on, late)) in form.iter().enumerate() {
         let bars = ((*bars as f64 * factor / 4.0).round() as u32 * 4).max(4);
@@ -1164,7 +1267,7 @@ pub fn start(p: &mut Project, a: &Value, own: &[Preset]) -> Result<Value, String
             put(b, 8, at, 2, 0);
         }
         sections
-            .push(json!({"name": name, "bar": at, "bars": bars, "drums": drum, "parts": on, "joins_halfway": late}));
+            .push(json!({"name": name, "bar": at, "bars": bars, "drums": drum, "parts": here(on), "joins_halfway": here(late)}));
         at += bars;
     }
     m.call("write_clips", json!({"clips": clips, "replace": true}))?;
@@ -1189,6 +1292,20 @@ pub fn start(p: &mut Project, a: &Value, own: &[Preset]) -> Result<Value, String
         }
     }
 
+    // The knobs of the song type and the words come last, so they have the last word.
+    let (mut turned, mut not_turned) = (vec![], vec![]);
+    for r in &recipes {
+        let (done, skipped) = skills::turn(m.p, r, None, own);
+        turned.extend(done);
+        not_turned.extend(skipped);
+    }
+    let levels = skills::levels(m.p, &recipes, style);
+    let (kind, moods) = match recipes.split_first() {
+        Some((k, w)) if a.get("kind").is_some() || skills::is_kind(style, k) => (Some(k.name.as_str()), w),
+        _ => (None, &recipes[..]),
+    };
+    let moods: Vec<&str> = moods.iter().map(|r| r.name.as_str()).collect();
+
     let written: Vec<String> =
         m.song.iter().map(|h| format!("{} {}", NAMES[h.root.rem_euclid(12) as usize], h.name)).collect();
     let key_name = format!("{} {}", NAMES[key as usize], scale_name.to_lowercase());
@@ -1199,13 +1316,17 @@ pub fn start(p: &mut Project, a: &Value, own: &[Preset]) -> Result<Value, String
             .map(|(i, c)| json!({"channel": i, "name": c.name, "insert": c.insert}))
             .collect();
     Ok(json!({
-        "done": format!("Started a {} song in {key_name} at {bpm} BPM", style.name),
+        "done": format!("Started a song: {}, {key_name}, {bpm} BPM", style.name),
+        // Full force is a little louder than calm, unless the song type names its own loudness.
+        "loudness": recipes.iter().find_map(|r| r.loudness).unwrap_or(style.loudness + (energy - 0.5) * 2.0),
         "style": style.name, "seed": seed, "bpm": bpm, "swing": swing, "key": key_name,
         "chords": written, "bars_per_chord": m.chord / 16, "round_of_chords_bars": cycle,
         "sounds": chosen, "channels": channels, "form": form_name, "sections": sections, "bars": at,
         "minutes": (at as f64 * 4.0 / bpm * 100.0).round() / 100.0,
-        "tips": style.tips,
-        "next": "This is a first version. Change whatever does not fit the brief, then listen.",
+        "kind": kind, "words": moods, "turned": turned, "not_turned": not_turned, "levels": levels,
+        "by_hand": skills::by_hand(&recipes), "tips": style.tips,
+        "next": "This is a first version, typical and not yet special. Do what by_hand says, rewrite the main melody or riff so it has one idea of its own, \
+                 change whatever does not fit the brief, then follow the skill mix-and-check.",
     }))
 }
 

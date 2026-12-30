@@ -45,6 +45,36 @@ pub fn plain_knobs(i: &Instrument) -> &'static [Plain] {
             ("vibrato", "Vibrato", pct),
             ("release", "Fade-out", secs),
         ],
+        Instrument::Bass(_) => &[
+            ("sub_level", "Low end", dbs),
+            ("body_level", "Body", dbs),
+            ("cutoff", "Brightness", hz),
+            ("drive", "Growl", dbs),
+            ("wobble", "Wobble", octaves),
+            ("glide", "Slide", secs),
+            ("length", "Length", pct),
+            ("dip", "Kick dip", pct),
+        ],
+        Instrument::SuperSynth(_) => &[
+            ("brightness", "Brightness", octaves),
+            ("filter1.resonance", "Sharpness", pct),
+            ("filter1.env", "Opens by", octaves),
+            ("attack", "Slow start", secs),
+            ("release", "Fade-out", secs),
+            ("detune", "Thickness", times),
+            ("bend_all", "Metal", times),
+            ("glide", "Slide", secs),
+        ],
+        Instrument::Drums(_) => &[
+            ("kicks", "Kicks", dbs),
+            ("snares", "Snares", dbs),
+            ("hats", "Hi-hats", dbs),
+            ("cymbals", "Cymbals", dbs),
+            ("tune", "Pitch", semis),
+            ("decay", "Length", times),
+            ("tone", "Brightness", dbs),
+            ("drive", "Drive", dbs),
+        ],
         Instrument::Synth(_) => &[
             ("cutoff", "Brightness", hz),
             ("attack", "Slow start", secs),
@@ -91,28 +121,28 @@ fn mix(e: &mut Effect) -> Option<&mut f32> {
         _ => None,
     }
 }
-/// How much of a reverb or echo an insert has.
-pub fn wet(insert: &mut Insert, k: FxKind) -> f32 {
-    let found = insert.fx.iter_mut().find(|s| s.effect.kind() == k).filter(|s| s.on);
+/// How much of a reverb or echo a chain of effects has.
+pub fn wet(fx: &mut Vec<Slot>, k: FxKind) -> f32 {
+    let found = fx.iter_mut().find(|s| s.effect.kind() == k).filter(|s| s.on);
     found.and_then(|s| mix(&mut s.effect).copied()).unwrap_or(0.0)
 }
 /// Turning it up from nothing adds the effect or switches it on.
-pub fn set_wet(insert: &mut Insert, k: FxKind, v: f32) {
-    if insert.fx.len() >= MAX_SLOTS && !insert.fx.iter().any(|s| s.effect.kind() == k) {
+pub fn set_wet(fx: &mut Vec<Slot>, k: FxKind, v: f32) {
+    if fx.len() >= MAX_SLOTS && !fx.iter().any(|s| s.effect.kind() == k) {
         return;
     }
-    let s = insert.effect(k);
+    let s = slot_of(fx, k);
     s.on = v > 0.0;
     if let Some(m) = mix(&mut s.effect).filter(|_| v > 0.0) {
         *m = v;
     }
 }
-/// An effect of the insert as a single knob.
-pub fn wet_knob(ui: &mut Ui, insert: &mut Insert, k: FxKind, name: &str, size: f32) {
-    let mut v = wet(insert, k);
-    let room = insert.fx.len() < MAX_SLOTS || insert.fx.iter().any(|s| s.effect.kind() == k);
+/// An effect of a chain as a single knob.
+pub fn wet_knob(ui: &mut Ui, fx: &mut Vec<Slot>, k: FxKind, name: &str, size: f32) {
+    let mut v = wet(fx, k);
+    let room = fx.len() < MAX_SLOTS || fx.iter().any(|s| s.effect.kind() == k);
     if ui.add_enabled(room, Knob::new(&mut v, 0.0..=0.7, 0.0, name).size(size).fmt(pct)).changed() {
-        set_wet(insert, k, v);
+        set_wet(fx, k, v);
     }
 }
 
@@ -168,6 +198,9 @@ impl App {
                 let start = match self.project.channels[self.channel].instrument {
                     Instrument::Drum(_) => "Drum machines",
                     Instrument::Synth(_) => "Synth leads",
+                    Instrument::Bass(_) => "Bass: held low",
+                    Instrument::SuperSynth(_) => "Synth: leads",
+                    Instrument::Drums(_) => "Drum kits in one",
                     Instrument::Fm(_) => "Synth keys",
                     Instrument::Pluck(_) => "Synth plucks",
                     _ => all[0].group.as_str(),
@@ -251,6 +284,9 @@ impl App {
                             Instrument::Held(s) => big_dial(ui, owner, s, name, label, *fmt),
                             Instrument::Organ(s) => big_dial(ui, owner, s, name, label, *fmt),
                             Instrument::Synth(s) => big_dial(ui, owner, s, name, label, *fmt),
+                            Instrument::Bass(s) => big_dial(ui, owner, &mut **s, name, label, *fmt),
+                            Instrument::SuperSynth(s) => big_dial(ui, owner, &mut **s, name, label, *fmt),
+                            Instrument::Drums(s) => big_dial(ui, owner, &mut **s, name, label, *fmt),
                             Instrument::Fm(s) => big_dial(ui, owner, s, name, label, *fmt),
                             Instrument::Pluck(s) => big_dial(ui, owner, s, name, label, *fmt),
                             Instrument::Drum(s) => big_dial(ui, owner, s, name, label, *fmt),
@@ -258,10 +294,17 @@ impl App {
                         };
                         turn(ui);
                     }
-                    if c.insert > 0 {
-                        let insert = &mut self.project.inserts[c.insert];
-                        wet_knob(ui, insert, FxKind::Reverb, "Reverb", 36.0);
-                        wet_knob(ui, insert, FxKind::Delay, "Echo", 36.0);
+                    // A bass has effects of its own, which leave its low layer clean.
+                    let fx = match &mut c.instrument {
+                        Instrument::Bass(b) => Some(&mut b.fx),
+                        Instrument::SuperSynth(s) => Some(&mut s.core.fx),
+                        Instrument::Drums(d) => Some(&mut d.fx),
+                        _ if c.insert > 0 => Some(&mut self.project.inserts[c.insert].fx),
+                        _ => None,
+                    };
+                    if let Some(fx) = fx {
+                        wet_knob(ui, fx, FxKind::Reverb, "Reverb", 36.0);
+                        wet_knob(ui, fx, FxKind::Delay, "Echo", 36.0);
                     }
                 });
                 if let Instrument::Organ(s) = &mut c.instrument {
@@ -431,6 +474,9 @@ mod tests {
                     Instrument::Held(s) => s.knob(name).is_some(),
                     Instrument::Organ(s) => s.knob(name).is_some(),
                     Instrument::Synth(s) => s.knob(name).is_some(),
+                    Instrument::Bass(s) => s.knob(name).is_some(),
+                    Instrument::SuperSynth(s) => s.knob(name).is_some(),
+                    Instrument::Drums(s) => s.knob(name).is_some(),
                     Instrument::Fm(s) => s.knob(name).is_some(),
                     Instrument::Pluck(s) => s.knob(name).is_some(),
                     Instrument::Drum(s) => s.knob(name).is_some(),

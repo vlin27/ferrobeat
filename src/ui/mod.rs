@@ -1,10 +1,20 @@
 mod ai;
+mod bass;
+mod shared;
+mod super_synth;
 mod browser;
 mod curve;
+mod drums;
 mod easy;
+mod distortion;
+mod echoroom;
+mod eqfilter;
 mod heads;
 mod icons;
+mod large;
 mod mixer;
+mod movement;
+mod moves;
 mod panels;
 mod piano;
 mod playlist;
@@ -13,6 +23,7 @@ mod rack;
 mod sampler;
 mod shape;
 mod sound;
+mod stereo;
 mod widgets;
 
 use crate::audio::{self, Audio};
@@ -64,6 +75,10 @@ enum Job {
     MidiIn(PathBuf),
     MidiOut(PathBuf),
     Relink(usize, PathBuf),
+    /// A recording or picture for a set of overtones: channel, layer and which set.
+    Frames(usize, usize, usize, PathBuf, bool),
+    /// Sound files for a pad of a Drums channel.
+    PadSamples(usize, usize, Vec<PathBuf>),
     Export(PathBuf, bool, bool),
     Exported(Result<PathBuf, String>),
     Stretched(u64, String, Arc<Sample>),
@@ -72,6 +87,8 @@ enum Job {
     Scanned(Vec<crate::plugins::Found>, Vec<String>),
     /// A round of a balance, with what was heard in each stretch.
     Heard(Box<ai::Balance>, Vec<ai::Heard>),
+    /// What an insert sounds like, for the curve that evens it out.
+    Toned(Box<ai::Tone>, Result<[f32; crate::eqfilter::POINTS], String>),
 }
 
 pub struct App {
@@ -85,6 +102,10 @@ pub struct App {
     /// What the engine last received.
     sent: Option<(Project, usize)>,
     samples: HashMap<String, Result<Arc<Sample>, String>>,
+    /// The pad of a Drums channel that is picked, whether it waits for its key, and which one the pointer is on.
+    pad: usize,
+    learn: bool,
+    over_pad: Option<usize>,
     /// Recordings stretched to the tempo, by `Plan::key`.
     stretched: HashMap<u64, Arc<Sample>>,
     /// The newest stretched version of each file, to play while a better one is made.
@@ -178,6 +199,9 @@ impl App {
             path: None,
             sent: None,
             samples: HashMap::new(),
+            pad: 0,
+            learn: false,
+            over_pad: None,
             stretched: HashMap::new(),
             latest: HashMap::new(),
             stretching: false,
@@ -360,8 +384,11 @@ impl App {
                 self.made(Plan::new(c, &tempo), &c.path, c.path.clone(), s, whole, &mut used)
             })
             .collect();
+        let files: Vec<Vec<String>> =
+            self.project.channels.iter().map(|c| c.instrument.pad_files().map(String::from).collect()).collect();
+        let layers = files.iter().map(|l| l.iter().map(|f| self.sound(f)).collect()).collect();
         self.stretched.retain(|k, _| used.contains(k));
-        Song::compile(&self.project, list, self.pattern).with_plugins(&self.nodes()).with_audio(audio)
+        Song::compile(&self.project, list, self.pattern).with_layers(layers).with_plugins(&self.nodes()).with_audio(audio)
     }
 
     fn sync_engine(&mut self) {
@@ -554,6 +581,12 @@ impl App {
                 }
                 continue;
             }
+            if c.tool == "match_tone" {
+                if let Err(e) = self.ai_match_tone(&c) {
+                    let _ = c.reply.send(Err(e));
+                }
+                continue;
+            }
             if c.tool == "balance" {
                 if let Err(e) = self.ai_balance(&c.args, None, c.reply.clone()) {
                     let _ = c.reply.send(Err(e));
@@ -570,11 +603,8 @@ impl App {
             }
             // A new song still needs its levels set, which takes some listening.
             if let (Ok(v), "start_song") = (&r, c.tool.as_str()) {
-                let args = serde_json::json!({"style": v["style"]});
-                let energy = c.args["energy"].as_f64().unwrap_or(0.5);
-                let goal =
-                    crate::styles::find(v["style"].as_str().unwrap_or("")).map_or(-11.0, crate::styles::loudness);
-                let goal = goal + (energy - 0.5) * 2.0;
+                let args = serde_json::json!({"style": v["style"], "levels": v["levels"]});
+                let goal = v["loudness"].as_f64().unwrap_or(-11.0);
                 if self.ai_balance(&args, Some((goal, v.clone())), c.reply.clone()).is_ok() {
                     continue;
                 }
@@ -752,6 +782,7 @@ impl App {
         self.pattern = self.pattern.min(self.project.patterns.len() - 1);
     }
     fn replace(&mut self, p: Project, path: Option<PathBuf>) {
+        large::forget(&self.ctx);
         self.set_playing_quiet();
         self.retire_plugins();
         self.forget_backup();
@@ -917,7 +948,10 @@ impl App {
                 }
                 Job::Folder(p) => self.add_folder(p),
                 Job::Heard(b, all) => self.heard(b, all),
+                Job::Toned(t, curve) => self.toned(*t, curve),
                 Job::Grabbed(g, made, reply) => self.grabbed(g, made, reply),
+                Job::Frames(ch, layer, over, p, picture) => self.take_frames(ch, layer, over, &p, picture),
+                Job::PadSamples(ch, pad, v) => self.pad_samples(ch, pad, v),
                 Job::Relink(ch, p) => match files::load_audio(&p) {
                     Ok(s) => {
                         let path = p.to_string_lossy().into_owned();
@@ -1505,6 +1539,7 @@ impl eframe::App for App {
         let playlist = self.playlist.area;
         match (playlist, ctx.input(|i| i.pointer.latest_pos())) {
             (Some(r), Some(p)) if r.contains(p) => wavs.iter().for_each(|w| self.add_audio(w, None, 0)),
+            _ if self.over_pad.is_some() => self.pad_samples(self.channel, self.over_pad.unwrap_or(0), wavs),
             _ => self.add_samples(wavs),
         }
         if let Some(p) = projects.into_iter().next() {
@@ -1517,6 +1552,9 @@ impl eframe::App for App {
 
     fn ui(&mut self, ui: &mut Ui, _: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        // For the effects that draw the sound they work on.
+        ctx.data_mut(|d| d.insert_temp(Id::unique("shared"), self.shared.clone()));
+        ctx.data_mut(|d| d.insert_temp(Id::unique("bpm"), self.project.bpm));
         self.shortcuts(&ctx);
         if self.settings.full_view {
             Panel::top("bar").show(ui, |ui| {
@@ -1539,6 +1577,7 @@ impl eframe::App for App {
         // Ends a test note even when no panel with sounds is open.
         self.test_sound(ui, false);
         self.windows(&ctx);
+        self.effect_window(&ctx);
         self.knob_news(&ctx);
         self.track_undo(&ctx);
 

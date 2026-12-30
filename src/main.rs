@@ -2,8 +2,16 @@
 
 mod audio;
 mod auto;
+mod bass;
+mod basses;
+mod drumkits;
+mod drums;
+mod distortion;
 mod dsp;
+mod echoroom;
+mod effects;
 mod engine;
+mod eqfilter;
 mod files;
 mod flac;
 mod instruments;
@@ -12,15 +20,25 @@ mod mcp;
 mod measured;
 mod midi;
 mod model;
+mod motion;
+mod movement;
+mod moves;
 mod notes;
+mod overtones;
+mod parts;
 mod plugins;
 mod presets;
 mod record;
+mod roll;
 mod sampling;
 mod sections;
+mod skills;
 mod sounds;
+mod stereo;
 mod stretch;
 mod styles;
+mod super_synth;
+mod super_synths;
 mod tools;
 mod tracks;
 mod ui;
@@ -42,6 +60,14 @@ fn ready(project: &Path) -> Result<(engine::Song, Vec<plugins::Live>), String> {
             _ => None,
         });
     }
+    let mut layers = vec![];
+    for c in &p.channels {
+        let mut mine = vec![];
+        for f in c.instrument.pad_files() {
+            mine.push(if f.is_empty() { None } else { Some(files::load_audio(Path::new(f))?.into()) });
+        }
+        layers.push(mine);
+    }
     let mut loaded = vec![];
     let mut nodes = plugins::Nodes::new();
     for r in p.plugins() {
@@ -56,7 +82,7 @@ fn ready(project: &Path) -> Result<(engine::Song, Vec<plugins::Live>), String> {
     });
     let audio = audio.collect::<Result<_, String>>()?;
     let t = std::time::Instant::now();
-    let song = engine::Song::compile(&p, samples, 0).with_plugins(&nodes).with_audio(audio);
+    let song = engine::Song::compile(&p, samples, 0).with_layers(layers).with_plugins(&nodes).with_audio(audio);
     if std::env::args().any(|a| a == "--bench") {
         println!("Preparing the song after an edit: {:.2} ms", t.elapsed().as_secs_f32() * 1000.0);
     }

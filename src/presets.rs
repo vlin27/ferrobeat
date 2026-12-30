@@ -17,7 +17,26 @@ pub struct Preset {
 }
 impl Preset {
     pub fn put_on(&self, c: &mut Channel) {
-        (c.instrument, c.mono, c.glide) = (self.instrument.clone(), self.mono, self.glide);
+        let old = std::mem::replace(&mut c.instrument, self.instrument.clone());
+        // The ready-made basses are sounds only, so what the song plays with them stays.
+        match (old, &mut c.instrument) {
+            (Instrument::Bass(old), Instrument::Bass(new)) => {
+                new.dip_from = old.dip_from;
+                if new.patterns.is_empty() {
+                    (new.patterns, new.line) = (old.patterns, old.line);
+                }
+            }
+            (Instrument::Drums(old), Instrument::Drums(new)) if new.patterns.is_empty() => {
+                (new.patterns, new.line) = (old.patterns, old.line);
+            }
+            (Instrument::SuperSynth(old), Instrument::SuperSynth(new)) => {
+                let mut kept = *old;
+                kept.replace(new);
+                **new = kept;
+            }
+            _ => {}
+        }
+        (c.mono, c.glide) = (self.mono, self.glide);
         c.sound = self.name.clone();
     }
 }
@@ -66,6 +85,9 @@ pub fn all() -> &'static [Preset] {
     static ALL: std::sync::OnceLock<Vec<Preset>> = std::sync::OnceLock::new();
     ALL.get_or_init(|| {
         let mut v = crate::instruments::all();
+        v.extend(crate::basses::sounds());
+        v.extend(crate::super_synths::sounds());
+        v.extend(crate::drumkits::sounds());
         v.extend(synthetic());
         v
     })
@@ -747,7 +769,11 @@ mod tests {
         }
         let check = |s: &Preset| {
             // Measured instruments are judged where the real one plays.
-            let key = s.instrument.range().map_or(48, |(lo, hi)| (lo + hi) / 2);
+            let key = match &s.instrument {
+                // Not every kit fills every pad.
+                Instrument::Drums(d) => d.pads.iter().find(|p| p.sounds()).unwrap().key,
+                i => i.range().map_or(48, |(lo, hi)| (lo + hi) / 2),
+            };
             let (_, r) = hear(s, key);
             let top = r.master.iter().flatten().fold(0f32, |a, v| a.max(v.abs()));
             assert!(r.master.iter().flatten().all(|v| v.is_finite()), "{}", s.name);

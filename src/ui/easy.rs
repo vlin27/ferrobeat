@@ -115,7 +115,7 @@ fn slide<S: Settings>(ui: &mut Ui, owner: Owner, s: &mut S, k: &(&'static str, &
     let Some((v, r)) = s.knob(k.0) else { return };
     let text = k.2(*v);
     let resp = slider(ui, k.1, v, (r.lo, r.hi), r.log, start, text);
-    automate_menu(&resp, || (owner.target(k.0), None));
+    type_menu(ui, &resp, v, (r.lo, r.hi), k.2, owner.target(k.0));
 }
 
 fn speaker(p: &Painter, r: Rect, mute: bool, color: Color32) {
@@ -522,6 +522,15 @@ impl App {
                 if self.project.channels[self.channel].instrument.is_sampler() {
                     ui.selectable_value(&mut self.editor, Editor::Sampler, "Sample")
                         .on_hover_text("The recording it plays, to trim, loop and slice");
+                } else if self.project.channels[self.channel].instrument.is_bass() {
+                    ui.selectable_value(&mut self.editor, Editor::Sampler, "Bass")
+                        .on_hover_text("Everything the bass can do: its sound, movement, patterns and effects");
+                } else if self.project.channels[self.channel].instrument.is_drums() {
+                    ui.selectable_value(&mut self.editor, Editor::Sampler, "Drums")
+                        .on_hover_text("Everything the drums can do: pads, sounds, samples, movement, beats and effects");
+                } else if self.project.channels[self.channel].instrument.is_large() {
+                    ui.selectable_value(&mut self.editor, Editor::Sampler, "Synth")
+                        .on_hover_text("Everything the synth can do: its tones, filters, movement, notes, layers and effects");
                 } else if self.editor == Editor::Sampler {
                     self.editor = Editor::Piano;
                 }
@@ -723,15 +732,47 @@ impl App {
             {
                 (self.table.notes, self.editor) = (true, Editor::Sampler);
             }
+            let open = match &self.project.channels[self.channel].instrument {
+                Instrument::Bass(_) => Some("Open the bass"),
+                Instrument::Drums(_) => Some("Open the drums"),
+                Instrument::SuperSynth(_) => Some("Open the synth"),
+                _ => None,
+            };
+            if let Some(name) = open
+                && wide_button(ui, name, wide, false).on_hover_text("Everything it can do: all its knobs, movement, patterns and effects").clicked()
+            {
+                (self.table.notes, self.editor) = (true, Editor::Sampler);
+            }
             ui.add_space(6.0);
             let owner = Owner::Channel(self.channel);
             let c = &mut self.project.channels[self.channel];
+            if let Instrument::Drums(d) = &mut c.instrument {
+                ui.horizontal(|ui| {
+                    ui.label("Character");
+                    super::drums::all_character(ui, d);
+                });
+            }
+            if let Instrument::Bass(b) = &mut c.instrument {
+                ui.horizontal(|ui| {
+                    ui.label("Character");
+                    super::bass::all_character(ui, b);
+                });
+            }
+            if let Instrument::SuperSynth(s) = &mut c.instrument {
+                ui.horizontal(|ui| {
+                    ui.label("Character");
+                    super::super_synth::all_character(ui, &mut s.core);
+                });
+            }
             for k in sound::plain_knobs(&c.instrument) {
                 match &mut c.instrument {
                     Instrument::Struck(s) => slide(ui, owner, s, k),
                     Instrument::Held(s) => slide(ui, owner, s, k),
                     Instrument::Organ(s) => slide(ui, owner, s, k),
                     Instrument::Synth(s) => slide(ui, owner, s, k),
+                    Instrument::Bass(s) => slide(ui, owner, &mut **s, k),
+                    Instrument::SuperSynth(s) => slide(ui, owner, &mut **s, k),
+                    Instrument::Drums(s) => slide(ui, owner, &mut **s, k),
                     Instrument::Fm(s) => slide(ui, owner, s, k),
                     Instrument::Pluck(s) => slide(ui, owner, s, k),
                     Instrument::Drum(s) => slide(ui, owner, s, k),
@@ -742,11 +783,18 @@ impl App {
         let own = self.insert;
         if own > 0 {
             for (kind, name) in [(FxKind::Reverb, "Reverb"), (FxKind::Delay, "Echo")] {
-                let ins = &mut self.project.inserts[own];
-                let mut v = sound::wet(ins, kind);
+                let bass = !audio && self.project.channels.get(self.channel).is_some_and(|c| c.instrument.is_large());
+                let fx = match self.project.channels.get_mut(self.channel).map(|c| &mut c.instrument) {
+                    // It has effects of its own, which leave its low layer clean.
+                    Some(Instrument::Bass(b)) if bass => &mut b.fx,
+                    Some(Instrument::SuperSynth(s)) if bass => &mut s.core.fx,
+                    Some(Instrument::Drums(d)) if bass => &mut d.fx,
+                    _ => &mut self.project.inserts[own].fx,
+                };
+                let mut v = sound::wet(fx, kind);
                 let text = pct(v);
                 if slider(ui, name, &mut v, (0.0, 0.7), false, 0.0, text).changed() {
-                    sound::set_wet(ins, kind, v);
+                    sound::set_wet(fx, kind, v);
                 }
             }
         }

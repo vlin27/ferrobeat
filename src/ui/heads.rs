@@ -218,7 +218,7 @@ impl App {
         let used: Vec<_> = notes.iter().filter(|n| !n.is_empty()).collect();
         let steps = !used.is_empty() && used.iter().all(|n| is_steps(n));
         let drum = used.is_empty()
-            && matches!(self.project.channels.get(self.channel), Some(c) if matches!(c.instrument, Instrument::Drum(_)));
+            && matches!(self.project.channels.get(self.channel), Some(c) if matches!(c.instrument, Instrument::Drum(_) | Instrument::Drums(_)));
         let sampler =
             used.is_empty() && self.project.channels.get(self.channel).is_some_and(|c| c.instrument.is_sampler());
         self.editor = if sampler {
@@ -270,7 +270,10 @@ impl App {
             });
             ui.menu_button("Empty synth", |ui| {
                 for (name, i) in [
-                    ("Synth", Instrument::Synth(Synth::default())),
+                    ("Synth", Instrument::SuperSynth(Box::default())),
+                    ("Simple synth", Instrument::Synth(Synth::default())),
+                    ("Bass", Instrument::Bass(Box::default())),
+                    ("Drums", Instrument::Drums(Box::default())),
                     ("FM synth", Instrument::Fm(Fm::default())),
                     ("Plucked string", Instrument::Pluck(Pluck::default())),
                     ("Struck or plucked", Instrument::Struck(Struck::default())),
@@ -821,7 +824,7 @@ impl App {
             if main > 0 {
                 let mut wet = |x: f32, kind: FxKind, name: &str| {
                     let mut c = ui.new_child(UiBuilder::new().id_salt(name).max_rect(k(x)));
-                    sound::wet_knob(&mut c, ins, kind, name, 22.0);
+                    sound::wet_knob(&mut c, &mut ins.fx, kind, name, 22.0);
                 };
                 wet(MIX - 62.0, FxKind::Reverb, "Reverb");
                 wet(MIX - 24.0, FxKind::Delay, "Echo");
@@ -871,7 +874,7 @@ impl App {
             c.visuals_mut().widgets.inactive.weak_bg_fill = Color32::TRANSPARENT;
             let new = c
                 .add_enabled_ui(count < MAX_SLOTS, |ui| {
-                    ui.menu_button(RichText::new("+").color(DIM), |ui| mixer::fx_menu(ui, ins)).inner.flatten()
+                    ui.menu_button(RichText::new("+").color(DIM), |ui| mixer::fx_menu(ui, &mut ins.fx, |_| true)).inner.flatten()
                 })
                 .inner;
             if let Some(id) = new {

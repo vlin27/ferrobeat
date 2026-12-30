@@ -57,6 +57,10 @@ impl App {
     /// The recording over the whole space, for the panels where notes otherwise are.
     pub fn sampler_page(&mut self, ui: &mut Ui) {
         Frame::new().inner_margin(8.0).show(ui, |ui| {
+            if self.project.channels.get(self.channel).is_some_and(|c| c.instrument.is_large()) {
+                ScrollArea::vertical().id_salt("large").auto_shrink([false, false]).show(ui, |ui| self.large(ui));
+                return;
+            }
             if !self.project.channels.get(self.channel).is_some_and(|c| c.instrument.is_sampler()) {
                 let t = "This instrument is not a sampler. Make one of it with Sample it, in its sound settings.";
                 ui.label(RichText::new(t).color(DIM));

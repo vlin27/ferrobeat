@@ -133,6 +133,9 @@ fn open_midi(ring: rtrb::Producer<Cmd>, shared: Arc<Shared>) -> (Vec<midir::Midi
                     return;
                 }
                 let channel = shared.midi_channel.load(Relaxed);
+                if m[0] & 0xF0 == 0x90 && m[2] > 0 {
+                    shared.last_key.store(m[1], Relaxed);
+                }
                 let key = m[1] & 127;
                 let cmd = match m[0] & 0xF0 {
                     0x90 if m[2] > 0 => Cmd::NoteOn { channel, key, vel: m[2] as f32 / 127.0 },

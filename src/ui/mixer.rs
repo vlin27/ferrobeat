@@ -11,10 +11,18 @@ impl App {
         let names: Vec<String> =
             self.project.inserts.iter().enumerate().map(|(i, x)| format!("{i}  {}", x.name)).collect();
         ui.vertical(|ui| {
-            self.chain(ui, insert);
+            chain(ui, &mut self.project.inserts[insert].fx, &mut self.slot, |_| true);
             ui.separator();
             let ins = &mut self.project.inserts[insert];
+            let window = large::apart(ui.ctx()) == Some((insert, self.slot));
             ui.horizontal_wrapped(|ui| {
+                if window {
+                    ui.label(RichText::new("This effect is open in its own window.").color(DIM));
+                    if ui.button("Bring it back").clicked() {
+                        large::set_apart(ui.ctx(), None);
+                    }
+                    return;
+                }
                 let Some(s) = ins.fx.iter_mut().find(|s| s.id == self.slot) else {
                     let hint = "The sound runs through the effects from left to right.\nAdd one with the button above, and drag it to where you want it.";
                     ui.label(RichText::new(hint).color(DIM));
@@ -31,97 +39,20 @@ impl App {
         });
     }
 
-    /// The effects of an insert as a row, in the order the sound runs through them.
-    fn chain(&mut self, ui: &mut Ui, insert: usize) {
-        enum Do {
-            Move(usize, usize),
-            Copy(usize),
-            Remove(usize),
-        }
+    /// The large effect that has a window of its own.
+    pub fn effect_window(&mut self, ctx: &Context) {
+        let Some((insert, slot)) = large::apart(ctx) else { return };
         let ins = &mut self.project.inserts[insert];
-        if !ins.fx.iter().any(|s| s.id == self.slot) {
-            self.slot = ins.fx.first().map_or(0, |s| s.id);
-        }
-        let mut change = None;
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing.x = 4.0;
-            ui.style_mut().wrap_mode = Some(TextWrapMode::Extend);
-            let n = ins.fx.len();
-            let (mut middles, mut held) = (vec![], None);
-            for i in 0..n {
-                let name = ins.slot_name(i);
-                let s = &mut ins.fx[i];
-                let font = FontId::proportional(12.5);
-                let text = ui.painter().layout_no_wrap(name, font, if s.on { TEXT } else { DIM });
-                let (r, _) = ui.allocate_exact_size(vec2(text.size().x + 32.0, 24.0), Sense::hover());
-                let c = ui.interact(r, ui.scope_id().with(("slot", s.id)), Sense::click_and_drag());
-                let chosen = self.slot == s.id;
-                let fill = if chosen { HOVER } else { RAISED };
-                let edge = Stroke::new(1.0, if chosen { ACCENT } else { LINE_BAR });
-                let p = ui.painter();
-                p.rect(r, 2.0, fill, edge, StrokeKind::Inside);
-                let dot = r.left_center() + vec2(13.0, 0.0);
-                p.circle(dot, 4.5, if s.on { ACCENT } else { BG }, Stroke::new(1.0, LINE_BAR));
-                p.galley(pos2(r.left() + 22.0, r.center().y - text.size().y / 2.0), text, TEXT);
-                if i + 1 < n {
-                    p.hline(r.right()..=r.right() + 4.0, r.center().y, Stroke::new(1.0, LINE_BAR));
-                }
-                if c.clicked() {
-                    self.slot = s.id;
-                    if c.interact_pointer_pos().is_some_and(|q| q.x < r.left() + 22.0) {
-                        s.on = !s.on;
-                    }
-                }
-                if c.dragged() {
-                    self.slot = s.id;
-                    held = Some((i, c.interact_pointer_pos()));
-                }
-                middles.push(r.center().x);
-                let about = s.effect.kind().about();
-                c.context_menu(|ui| {
-                    for (text, can, to) in [
-                        ("Move earlier", i > 0, Do::Move(i, i.saturating_sub(1))),
-                        ("Move later", i + 1 < n, Do::Move(i, i + 1)),
-                        ("Duplicate", n < MAX_SLOTS, Do::Copy(i)),
-                        ("Remove", true, Do::Remove(i)),
-                    ] {
-                        if ui.add_enabled(can, Button::new(text)).clicked() {
-                            change = Some(to);
-                        }
-                    }
-                });
-                c.on_hover_text(format!("{about}\nClick the dot to switch it off or on, drag to move it"));
-            }
-            if let Some((i, Some(q))) = held {
-                let to = middles.iter().enumerate().filter(|(j, x)| *j != i && **x < q.x).count();
-                if to != i {
-                    change = Some(Do::Move(i, to));
-                }
-            }
-            ui.add_enabled_ui(n < MAX_SLOTS, |ui| {
-                if let Some(id) = ui.menu_button("+ Effect", |ui| fx_menu(ui, ins)).inner.flatten() {
-                    self.slot = id;
-                }
-            });
+        let Some(s) = ins.fx.iter_mut().find(|s| s.id == slot && s.effect.kind().large()) else {
+            return large::set_apart(ctx, None);
+        };
+        let title = format!("{} on {}", s.effect.kind().label(), ins.name);
+        let mut open = true;
+        Window::new(title).id(Id::unique("effect window")).open(&mut open).default_size([620.0, 560.0]).min_width(330.0).show(ctx, |ui| {
+            ScrollArea::vertical().show(ui, |ui| effect(ui, Owner::Effect(insert, slot), &mut s.effect, &[]));
         });
-        match change {
-            Some(Do::Move(a, b)) => {
-                let s = ins.fx.remove(a);
-                ins.fx.insert(b, s);
-            }
-            Some(Do::Copy(i)) => {
-                let s = ins.fx[i].clone();
-                self.slot = ins.add_effect(s.effect.kind()).id;
-                if let Some(mut new) = ins.fx.pop() {
-                    (new.effect, new.on) = (s.effect, s.on);
-                    ins.fx.insert(i + 1, new);
-                }
-            }
-            Some(Do::Remove(i)) => {
-                ins.fx.remove(i);
-                self.slot = ins.fx.get(i).or(ins.fx.last()).map_or(0, |s| s.id);
-            }
-            None => {}
+        if !open {
+            large::set_apart(ctx, None);
         }
     }
 
@@ -132,7 +63,7 @@ impl App {
             return;
         }
         let mut changed = false;
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             let ins = &mut self.project.inserts[insert];
             ui.label("Goes to");
             ComboBox::from_id_salt("output").width(100.0).selected_text(&names[ins.output]).show_ui(ui, |ui| {
@@ -181,16 +112,114 @@ impl App {
     }
 }
 
+/// Effects as a row, in the order the sound runs through them.
+pub fn chain(ui: &mut Ui, fx: &mut Vec<Slot>, chosen: &mut u32, fits: fn(FxKind) -> bool) {
+    enum Do {
+        Move(usize, usize),
+        Copy(usize),
+        Remove(usize),
+    }
+    if !fx.iter().any(|s| s.id == *chosen) {
+        *chosen = fx.first().map_or(0, |s| s.id);
+    }
+    let mut change = None;
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 4.0;
+        ui.style_mut().wrap_mode = Some(TextWrapMode::Extend);
+        let n = fx.len();
+        let (mut middles, mut held) = (vec![], None);
+        for i in 0..n {
+            let name = slot_name(fx, i);
+            let s = &mut fx[i];
+            let font = FontId::proportional(12.5);
+            let text = ui.painter().layout_no_wrap(name, font, if s.on { TEXT } else { DIM });
+            let (r, _) = ui.allocate_exact_size(vec2(text.size().x + 32.0, 24.0), Sense::hover());
+            let c = ui.interact(r, ui.scope_id().with(("slot", s.id)), Sense::click_and_drag());
+            let lit = *chosen == s.id;
+            let fill = if lit { HOVER } else { RAISED };
+            let edge = Stroke::new(1.0, if lit { ACCENT } else { LINE_BAR });
+            let p = ui.painter();
+            p.rect(r, 2.0, fill, edge, StrokeKind::Inside);
+            let dot = r.left_center() + vec2(13.0, 0.0);
+            p.circle(dot, 4.5, if s.on { ACCENT } else { BG }, Stroke::new(1.0, LINE_BAR));
+            p.galley(pos2(r.left() + 22.0, r.center().y - text.size().y / 2.0), text, TEXT);
+            if i + 1 < n {
+                p.hline(r.right()..=r.right() + 4.0, r.center().y, Stroke::new(1.0, LINE_BAR));
+            }
+            if c.clicked() {
+                *chosen = s.id;
+                if c.interact_pointer_pos().is_some_and(|q| q.x < r.left() + 22.0) {
+                    s.on = !s.on;
+                }
+            }
+            if c.dragged() {
+                *chosen = s.id;
+                held = Some((i, c.interact_pointer_pos()));
+            }
+            middles.push(r.center().x);
+            let about = s.effect.kind().about();
+            c.context_menu(|ui| {
+                for (text, can, to) in [
+                    ("Move earlier", i > 0, Do::Move(i, i.saturating_sub(1))),
+                    ("Move later", i + 1 < n, Do::Move(i, i + 1)),
+                    ("Duplicate", n < MAX_SLOTS, Do::Copy(i)),
+                    ("Remove", true, Do::Remove(i)),
+                ] {
+                    if ui.add_enabled(can, Button::new(text)).clicked() {
+                        change = Some(to);
+                    }
+                }
+            });
+            c.on_hover_text(format!("{about}\nClick the dot to switch it off or on, drag to move it"));
+        }
+        if let Some((i, Some(q))) = held {
+            let to = middles.iter().enumerate().filter(|(j, x)| *j != i && **x < q.x).count();
+            if to != i {
+                change = Some(Do::Move(i, to));
+            }
+        }
+        ui.add_enabled_ui(n < MAX_SLOTS, |ui| {
+            if let Some(id) = ui.menu_button("+ Effect", |ui| fx_menu(ui, fx, fits)).inner.flatten() {
+                *chosen = id;
+            }
+        });
+    });
+    match change {
+        Some(Do::Move(a, b)) => {
+            let s = fx.remove(a);
+            fx.insert(b, s);
+        }
+        Some(Do::Copy(i)) => {
+            let s = fx[i].clone();
+            *chosen = {
+                let at = fx.len();
+                put_slot(fx, at, s.effect.kind()).id
+            };
+            if let Some(mut new) = fx.pop() {
+                (new.effect, new.on) = (s.effect, s.on);
+                fx.insert(i + 1, new);
+            }
+        }
+        Some(Do::Remove(i)) => {
+            fx.remove(i);
+            *chosen = fx.get(i).or(fx.last()).map_or(0, |s| s.id);
+        }
+        None => {}
+    }
+}
+
 /// The list of effects to add. Gives the new one.
-pub fn fx_menu(ui: &mut Ui, ins: &mut Insert) -> Option<u32> {
+pub fn fx_menu(ui: &mut Ui, fx: &mut Vec<Slot>, fits: fn(FxKind) -> bool) -> Option<u32> {
     let mut new = None;
     ui.horizontal_top(|ui| {
-        for half in FxKind::ALL.chunks(FxKind::ALL.len().div_ceil(2)) {
+        let all: Vec<_> = FxKind::ALL.iter().filter(|k| fits(**k)).collect();
+        for half in all.chunks(all.len().div_ceil(2)) {
             ui.vertical(|ui| {
                 ui.set_width(130.0);
                 for k in half {
                     if ui.button(k.label()).on_hover_text(k.about()).clicked() {
-                        new = Some(ins.add_effect(*k).id);
+                        let at = fx.len();
+                        new = Some(put_slot(fx, at, **k).id);
                         ui.close();
                     }
                 }
@@ -200,7 +229,7 @@ pub fn fx_menu(ui: &mut Ui, ins: &mut Insert) -> Option<u32> {
     new
 }
 
-fn effect(ui: &mut Ui, owner: Owner, e: &mut Effect, names: &[String]) {
+pub fn effect(ui: &mut Ui, owner: Owner, e: &mut Effect, names: &[String]) {
     ui.spacing_mut().item_spacing.x = 1.0;
     macro_rules! dials {
         ($ui:ident, $f:expr, $($name:literal $label:literal $fmt:expr),* $(,)?) => {{ $(dial($ui, owner, $f, $name, $label, $fmt);)* }};
@@ -216,11 +245,17 @@ fn effect(ui: &mut Ui, owner: Owner, e: &mut Effect, names: &[String]) {
         }
         Effect::Crush(f) => dials!(ui, f, "crush_bits" "Bits" plain, "crush_rate" "Hold" times, "crush_mix" "Mix" pct),
         Effect::Drive(f) => {
-            dials!(ui, f, "drive" "Amount" dbs, "drive_mix" "Mix" pct);
+            dials!(ui, f, "drive" "Amount" dbs, "drive_low_cut" "Low cut" hz, "drive_tone" "High cut" hz, "drive_mix" "Mix" pct,
+                "drive_level" "Level" dbs);
             ui.checkbox(&mut f.drive_hard, "Hard");
         }
         Effect::Eq(f) => dials!(ui, f, "low" "Low" dbs, "mid" "Mid" dbs, "mid_freq" "Mid freq" hz, "high" "High" dbs),
         Effect::Bands(f) => eq_curve(ui, owner, f),
+        Effect::EqFilter(x) => eqfilter::show(ui, owner, x),
+        Effect::Distortion(x) => distortion::show(ui, owner, x),
+        Effect::Movement(x) => movement::show(ui, owner, x),
+        Effect::Stereo(x) => stereo::show(ui, owner, x),
+        Effect::EchoRoom(x) => echoroom::show(ui, owner, x),
         Effect::Comp(f) => {
             dials!(ui, f, "threshold" "Threshold" dbs, "ratio" "Ratio" to_one, "comp_attack" "Attack" secs,
             "comp_release" "Release" secs, "makeup" "Makeup" dbs, "comp_mix" "Mix" pct)
@@ -245,10 +280,14 @@ fn effect(ui: &mut Ui, owner: Owner, e: &mut Effect, names: &[String]) {
             if dial(ui, owner, f, "delay_steps", "Time", |v| format!("{v:.0} steps")).drag_stopped() {
                 f.delay_steps = f.delay_steps.round();
             }
-            dials!(ui, f, "feedback" "Feedback" pct, "delay_tone" "Tone" pct, "delay_mix" "Mix" pct);
+            let free = |v: f32| if v == 0.0 { "by steps".into() } else { secs(v) };
+            dials!(ui, f, "delay_secs" "Free time" free, "delay_right" "Right side" times, "delay_stereo" "Bounce" pct,
+                "feedback" "Feedback" pct, "delay_tone" "Tone" pct, "delay_low_cut" "Low cut" hz, "delay_mix" "Mix" pct);
         }
         Effect::Reverb(f) => dials!(ui, f, "size" "Size" pct, "damp" "Damping" pct, "predelay" "Pre-delay" secs,
-            "reverb_low_cut" "Low cut" hz, "reverb_mix" "Mix" pct),
+            "reverb_repeat" "Repeat" pct, "reverb_early" "First echoes" pct, "reverb_diffusion" "Smoothness" pct,
+            "reverb_low_cut" "Low cut" hz, "reverb_high_cut" "High cut" hz, "reverb_width" "Width" pct,
+            "reverb_mix" "Mix" pct, "reverb_dry" "Dry" pct),
         Effect::Width(f) => dials!(ui, f, "width" "Width" pct),
         Effect::Duck(f) => {
             ui.vertical(|ui| {
