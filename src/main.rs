@@ -26,6 +26,8 @@ mod sections;
 mod sounds;
 mod stretch;
 mod styles;
+mod strings_keys;
+mod strings_keys_presets;
 mod super_synth;
 mod super_synths;
 mod tools;

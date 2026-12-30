@@ -38,8 +38,8 @@ impl Bars {
         (Bars::Fine, "Fine tune", "Each note a little higher or lower than its key"),
         (Bars::Filter, "Filter", "Each note darker (down) or thinner (up)"),
         (Bars::Release, "Release", "A shorter or longer fade-out for each note"),
-        (Bars::Sweep, "Sweep", "Bass and Synth only: each note sweeps up or down. Further from the middle takes longer"),
-        (Bars::Bend, "Bend", "Bass and Synth only: each note bends up or down by its end"),
+        (Bars::Sweep, "Sweep", "Bass, Synth and Strings, guitar and keys only: each note sweeps up or down. Further from the middle takes longer"),
+        (Bars::Bend, "Bend", "Bass, Synth and Strings, guitar and keys only: each note bends up or down by its end"),
     ];
     fn of(self, n: &mut Note) -> (&mut f32, Range) {
         match self {
@@ -244,8 +244,8 @@ impl App {
             return;
         }
         let color = col(self.project.channels[ch].color);
-        // Only a bass plays the last two kinds of bars.
-        let kinds = Bars::ALL.len() - if matches!(self.project.channels[ch].instrument, Instrument::Bass(_)) { 0 } else { 2 };
+        // Only some instruments play the last two kinds of bars.
+        let kinds = Bars::ALL.len() - if matches!(self.project.channels[ch].instrument, Instrument::Bass(_) | Instrument::SuperSynth(_) | Instrument::StringsKeys(_)) { 0 } else { 2 };
         if !Bars::ALL[..kinds].iter().any(|b| b.0 == self.piano.bars) {
             self.piano.bars = Bars::Velocity;
         }

@@ -61,6 +61,7 @@ impl App {
                 ScrollArea::vertical().id_salt("large bass").auto_shrink([false, false]).show(ui, |ui| {
                     self.bass(ui);
                     self.super_synth(ui);
+                    self.strings_keys(ui);
                 });
                 return;
             }

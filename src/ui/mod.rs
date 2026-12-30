@@ -1,6 +1,7 @@
 mod ai;
 mod bass;
 mod shared;
+mod strings_keys;
 mod super_synth;
 mod browser;
 mod curve;

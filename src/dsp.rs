@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 mod acoustic;
 pub mod bass;
+pub mod strings_keys;
 pub mod super_synth;
 
 pub fn db(x: f32) -> f32 {
@@ -160,6 +161,8 @@ pub struct Voice {
     tone: [Svf; 2],
     /// When a sample's note was let go.
     off: Option<f32>,
+    /// Which overtone of a struck string alone is left, for harmonics. 0 is the plain string.
+    harmonic: f32,
     /// For plugin channels: the note as the plugin knows it, once it has been told.
     pub note: Option<vst3_host::NoteId>,
 }
@@ -248,6 +251,7 @@ impl Voice {
             feel: Feel::default(),
             tone: Default::default(),
             off: None,
+            harmonic: 0.0,
             note: None,
         }
     }
@@ -359,7 +363,7 @@ impl Voice {
             match play.ins {
                 Instrument::Synth(s) => self.synth(part, s, key, play),
                 // Has a player of its own, see `bass`.
-                Instrument::Bass(_) | Instrument::SuperSynth(_) => self.active = false,
+                Instrument::Bass(_) | Instrument::SuperSynth(_) | Instrument::StringsKeys(_) => self.active = false,
                 Instrument::Fm(s) => self.fm(part, s, key, play),
                 Instrument::Pluck(s) => self.pluck(part, s, key, play),
                 Instrument::Drum(s) => self.drum(part, s, key, play),

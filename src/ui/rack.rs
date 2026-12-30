@@ -303,6 +303,7 @@ impl App {
             } else {
                 self.bass(ui);
                 self.super_synth(ui);
+                self.strings_keys(ui);
             }
             self.test_sound(ui, preview);
             return;
@@ -315,7 +316,7 @@ impl App {
             ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
             match &mut c.instrument {
                 Instrument::Plugin(p) => plugin = Some(p.id),
-                Instrument::Bass(_) | Instrument::SuperSynth(_) => {}
+                Instrument::Bass(_) | Instrument::SuperSynth(_) | Instrument::StringsKeys(_) => {}
                 Instrument::Synth(s) => {
                     section(ui, "Oscillators", |ui| {
                         ui.vertical(|ui| {

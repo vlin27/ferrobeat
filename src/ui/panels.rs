@@ -151,6 +151,8 @@ impl App {
             (Editor::Sampler, "Bass", "Everything the bass can do: its sound, movement, patterns and effects")
         } else if self.project.channels.get(self.channel).is_some_and(|c| matches!(c.instrument, Instrument::SuperSynth(_))) {
             (Editor::Sampler, "Synth", "Everything the synth can do: its tones, filters, movement, notes, layers and effects")
+        } else if self.project.channels.get(self.channel).is_some_and(|c| matches!(c.instrument, Instrument::StringsKeys(_))) {
+            (Editor::Sampler, "Instrument", "Everything Strings, guitar and keys can do: its sound, playing, body, amplifier, movement, patterns and effects")
         } else {
             (Editor::Sampler, "Sampler", "The recording a sampler plays, to trim, loop and slice")
         };

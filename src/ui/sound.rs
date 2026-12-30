@@ -65,6 +65,8 @@ pub fn plain_knobs(i: &Instrument) -> &'static [Plain] {
             ("bend_all", "Metal", times),
             ("glide", "Slide", secs),
         ],
+        // Its screen begins with its main controls.
+        Instrument::StringsKeys(_) => &[],
         Instrument::Synth(_) => &[
             ("cutoff", "Brightness", hz),
             ("attack", "Slow start", secs),
@@ -190,6 +192,7 @@ impl App {
                     Instrument::Synth(_) => "Synth leads",
                     Instrument::Bass(_) => "Bass: held low",
                     Instrument::SuperSynth(_) => "Synth: leads",
+                    Instrument::StringsKeys(_) => "Strings, guitar, keys: guitars",
                     Instrument::Fm(_) => "Synth keys",
                     Instrument::Pluck(_) => "Synth plucks",
                     _ => all[0].group.as_str(),
