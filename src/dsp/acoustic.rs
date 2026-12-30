@@ -4,7 +4,7 @@
 use super::*;
 use crate::measured::{BANDS, *};
 
-const OSC: usize = 128;
+const OSC: usize = 224;
 const LANES: usize = 8;
 const PLAYERS: usize = 12;
 
@@ -33,6 +33,7 @@ pub struct Ring {
     since: f32,
     /// The pitch everything was set up for.
     base: f32,
+    glide: (f32, f32),
     rise: f32,
     players: [Player; PLAYERS],
     starts: [f32; 3],
@@ -82,11 +83,12 @@ impl Noise {
         let k = 1.0 / out.len() as f32;
         let step: [f32; 12] = std::array::from_fn(|b| (goal[b] - self.gain[b]) * k);
         for o in out.iter_mut() {
-            let x = rng.next() * self.boost;
+            // Neighbouring bands get noise of their own, or they would cancel where they overlap.
+            let x = [rng.next() * self.boost, rng.next() * self.boost];
             let mut y = [0.0f32; 12];
             for b in 0..12 {
                 let (g, a) = (self.g[b], self.a[b]);
-                let v1 = a * (self.z[0][b] + g * (x - self.z[1][b]));
+                let v1 = a * (self.z[0][b] + g * (x[b % 2] - self.z[1][b]));
                 let v2 = self.z[1][b] + g * v1;
                 self.z[0][b] = 2.0 * v1 - self.z[0][b];
                 self.z[1][b] = 2.0 * v2 - self.z[1][b];
@@ -126,6 +128,7 @@ impl Ring {
             hiss: [Hiss::default(); 12],
             since: 0.0,
             base: 0.0,
+            glide: (0.0, 1.0),
             rise: 0.001,
             players: [Player::default(); PLAYERS],
             starts: [0.01; 3],
@@ -226,6 +229,7 @@ impl Voice {
         let base = if pitched { key_hz(key) } else { 2f32.powf((key - STEP_KEY as f32) / 12.0) };
         r.base = key;
         r.rise = hit.rise;
+        r.glide = hit.glide;
         r.since = 0.0;
         r.seen = [f32::NAN; 6];
         let soft = ((1.0 - self.vel) / 0.7).clamp(0.0, 1.3) * s.velocity / 0.7;
@@ -239,8 +243,8 @@ impl Voice {
                 }
                 let mut q = *p;
                 if pitched && t > 0.02 {
-                    let near = other
-                        .partials
+                    let at = other.partials.partition_point(|o| o.ratio < p.ratio);
+                    let near = other.partials[at.saturating_sub(1)..(at + 1).min(other.partials.len())]
                         .iter()
                         .min_by(|a, b| (a.ratio - p.ratio).abs().total_cmp(&(b.ratio - p.ratio).abs()));
                     if let Some(o) = near.filter(|o| (o.ratio / p.ratio - 1.0).abs() < 0.02) {
@@ -309,7 +313,9 @@ impl Voice {
         self.pa = (self.pa + s.trem_rate * dt * len as f32).fract();
         let bend = if s.bend != 0.0 { s.bend * (-t / (s.bend_time * 0.4)).exp() } else { 0.0 };
         let vib = s.vibrato / 100.0 * (self.lfo * TAU).sin() * ((t - 0.1) / 0.3).clamp(0.0, 1.0);
-        let pitch = key + s.tune + bend + vib;
+        let steady = key + s.tune + bend + vib;
+        let sharp = r.glide.0 * (-r.since / r.glide.1).exp();
+        let pitch = steady + if sharp > 0.005 { sharp } else { 0.0 };
         let again = if !self.again {
             0.0
         } else if pitched {
@@ -337,8 +343,9 @@ impl Voice {
                     }
                 }
             }
-            if turn && !pitched && !r.seen[0].is_nan() {
-                r.noise.tune(hz, play.rate);
+            if !pitched && (steady - r.base).abs() > 0.02 {
+                r.noise.tune(2f32.powf((steady - STEP_KEY as f32) / 12.0), play.rate);
+                r.base = steady;
             }
             r.seen = now;
         }

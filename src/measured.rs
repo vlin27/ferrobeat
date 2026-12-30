@@ -44,6 +44,9 @@ pub struct Hit {
     /// 0 for drums, which have no pitch of their own.
     pub key: f32,
     pub rise: f32,
+    /// How many semitones sharp a skin starts, and the seconds in which it settles.
+    pub glide: (f32, f32),
+    /// From low to high.
     pub partials: Vec<Partial>,
     pub noise: [Hiss; 12],
 }
@@ -121,7 +124,9 @@ fn hits() -> &'static Vec<(String, Vec<Hit>)> {
                 let name = b.name();
                 let notes = (0..b.u8())
                     .map(|_| {
-                        let (key, gain, rise, n) = (b.u8() as f32, b.f32(), b.f32(), b.u8());
+                        let (key, gain, rise) = (b.u8() as f32, b.f32(), b.f32());
+                        let glide = (b.u8() as f32 / 200.0 * 12.0, b.time());
+                        let n = b.u8();
                         let partials = (0..n)
                             .map(|_| Partial {
                                 ratio: b.f32(),
@@ -148,7 +153,7 @@ fn hits() -> &'static Vec<(String, Vec<Hit>)> {
                             h.soft = b.signed() / 2.5;
                             h
                         });
-                        Hit { key, rise, partials, noise }
+                        Hit { key, rise, glide, partials, noise }
                     })
                     .collect();
                 (name, notes)
@@ -419,7 +424,7 @@ mod tests {
         for b in Body::all() {
             assert!(!b.notes().is_empty(), "{}", b.name());
             for h in b.notes() {
-                assert!(h.partials.len() <= 48 && h.rise.is_finite() && h.rise < 0.2, "{} {}", b.name(), h.key);
+                assert!(h.partials.len() <= 112 && h.rise.is_finite() && h.rise < 0.2, "{} {}", b.name(), h.key);
                 assert!(h.partials.iter().all(|p| p.ratio > 0.0 && p.level.is_finite()), "{}", b.name());
             }
             assert_eq!(serde_json::from_value::<Body>(serde_json::json!(b)).unwrap(), b);
