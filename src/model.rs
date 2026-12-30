@@ -3,6 +3,7 @@
 use crate::auto::Target;
 pub use crate::bass::Bass;
 pub use crate::sounds::*;
+pub use crate::super_sampler::SuperSampler;
 pub use crate::super_synth::SuperSynth;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::sync::Arc;
@@ -14,7 +15,7 @@ pub const INSERTS: usize = 33; // 0 is the master
 pub const LANES: usize = 24;
 pub const STEP_KEY: u8 = 60;
 pub const MAX_CHANNELS: usize = 128;
-pub const FORMAT_VERSION: u32 = 11;
+pub const FORMAT_VERSION: u32 = 14;
 pub const MAX_TICK: u32 = BAR * 2000;
 
 /// A plugin's own settings, as the plugin wrote them. Shared, so copies of a project stay cheap.
@@ -67,6 +68,7 @@ pub enum Instrument {
     Synth(Synth),
     Bass(Box<Bass>),
     SuperSynth(Box<SuperSynth>),
+    SuperSampler(Box<SuperSampler>),
     Fm(Fm),
     Pluck(Pluck),
     Drum(Drum),
@@ -83,7 +85,7 @@ impl Instrument {
     }
     /// Whether it plays its notes itself, with effects of its own.
     pub fn plays_itself(&self) -> bool {
-        matches!(self, Instrument::Bass(_) | Instrument::SuperSynth(_))
+        matches!(self, Instrument::Bass(_) | Instrument::SuperSynth(_) | Instrument::SuperSampler(_))
     }
     pub fn is_sampler(&self) -> bool {
         matches!(self, Instrument::Sampler(_))
@@ -648,6 +650,7 @@ impl Project {
                 Instrument::Synth(s) => s.tame(),
                 Instrument::Bass(s) => s.tame(),
                 Instrument::SuperSynth(s) => s.tame(),
+                Instrument::SuperSampler(s) => s.tame(),
                 Instrument::Fm(s) => s.tame(),
                 Instrument::Pluck(s) => s.tame(),
                 Instrument::Drum(s) => s.tame(),

@@ -2,6 +2,7 @@
 
 mod audio;
 mod auto;
+mod banks;
 mod bass;
 mod basses;
 mod dsp;
@@ -10,6 +11,7 @@ mod files;
 mod flac;
 mod instruments;
 mod listen;
+mod made;
 mod mcp;
 mod measured;
 mod midi;
@@ -26,6 +28,8 @@ mod sections;
 mod sounds;
 mod stretch;
 mod styles;
+mod super_sampler;
+mod super_samplers;
 mod super_synth;
 mod super_synths;
 mod tools;
@@ -33,13 +37,29 @@ mod tracks;
 mod ui;
 
 use eframe::egui;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 /// Loads a song with everything it uses. The plugins must outlive the song.
 fn ready(project: &Path) -> Result<(engine::Song, Vec<plugins::Live>), String> {
     let p = files::load(project)?;
     let mut samples = vec![];
+    let mut recs = vec![];
+    let mut known = HashMap::<&str, Arc<dsp::super_sampler::Rec>>::new();
     for c in &p.channels {
+        let mut own = vec![];
+        if let model::Instrument::SuperSampler(s) = &c.instrument {
+            for r in &s.recs {
+                let path = r.set.path.as_str();
+                if !path.is_empty() && !known.contains_key(path) {
+                    let x = files::load_audio(Path::new(path))?;
+                    known.insert(path, Arc::new(dsp::super_sampler::Rec::new(Arc::new(x))));
+                }
+                own.push(known.get(path).cloned());
+            }
+        }
+        recs.push(own);
         samples.push(match &c.instrument {
             model::Instrument::Sampler(s) if !s.path.is_empty() => {
                 let x = files::load_audio(Path::new(&s.path))?;
@@ -63,7 +83,7 @@ fn ready(project: &Path) -> Result<(engine::Song, Vec<plugins::Live>), String> {
     });
     let audio = audio.collect::<Result<_, String>>()?;
     let t = std::time::Instant::now();
-    let song = engine::Song::compile(&p, samples, 0).with_plugins(&nodes).with_audio(audio);
+    let song = engine::Song::compile(&p, samples, 0).with_recs(recs).with_plugins(&nodes).with_audio(audio);
     if std::env::args().any(|a| a == "--bench") {
         println!("Preparing the song after an edit: {:.2} ms", t.elapsed().as_secs_f32() * 1000.0);
     }

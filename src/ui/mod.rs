@@ -21,6 +21,7 @@ mod widgets;
 use crate::audio::{self, Audio};
 use crate::auto::{self, Owner, Target};
 use crate::dsp::Sample;
+use crate::dsp::super_sampler::Rec;
 use crate::engine::{self, Cmd, Shared, Song};
 use crate::files;
 use crate::mcp;
@@ -90,6 +91,8 @@ pub struct App {
     /// What the engine last received.
     sent: Option<(Project, usize)>,
     samples: HashMap<String, Result<Arc<Sample>, String>>,
+    /// The same made ready for the large Sampler. None is a file that could not be read.
+    recs: HashMap<String, Option<Arc<Rec>>>,
     /// Recordings stretched to the tempo, by `Plan::key`.
     stretched: HashMap<u64, Arc<Sample>>,
     /// The newest stretched version of each file, to play while a better one is made.
@@ -183,6 +186,7 @@ impl App {
             path: None,
             sent: None,
             samples: HashMap::new(),
+            recs: HashMap::new(),
             stretched: HashMap::new(),
             latest: HashMap::new(),
             stretching: false,
@@ -336,6 +340,35 @@ impl App {
         }
         last
     }
+    /// The recordings that all Samplers play, made ready to be read at any speed. Those not known yet are loaded side by side.
+    fn recordings(&mut self) -> Vec<Vec<Option<Arc<Rec>>>> {
+        let paths = |c: &Channel| match &c.instrument {
+            Instrument::SuperSampler(s) => s.recs.iter().map(|r| r.set.path.clone()).collect(),
+            _ => vec![],
+        };
+        let all: Vec<Vec<String>> = self.project.channels.iter().map(paths).collect();
+        let used: std::collections::HashSet<&String> = all.iter().flatten().filter(|p| !p.is_empty()).collect();
+        self.recs.retain(|p, _| used.contains(p));
+        let new: Vec<&String> = used.into_iter().filter(|p| !self.recs.contains_key(*p)).collect();
+        let many = std::thread::available_parallelism().map_or(2, |n| n.get());
+        let made: Vec<_> = std::thread::scope(|t| {
+            let samples = &self.samples;
+            let one = move |p: &String| {
+                // The file may have been read already, or have failed.
+                let s = samples.get(p).cloned().unwrap_or_else(|| files::load_audio(Path::new(p)).map(Arc::new));
+                (p.clone(), s.map(|s| Arc::new(Rec::new(s))))
+            };
+            let runs: Vec<_> = new.chunks(new.len().div_ceil(many).max(1)).map(|l| t.spawn(move || l.iter().map(|p| one(p)).collect::<Vec<_>>())).collect();
+            runs.into_iter().flat_map(|r| r.join().unwrap_or_default()).collect()
+        });
+        for (p, r) in made {
+            if let Err(e) = &r {
+                self.fail(e.clone());
+            }
+            self.recs.insert(p, r.ok());
+        }
+        all.iter().map(|v| v.iter().map(|p| self.recs.get(p).cloned().flatten()).collect()).collect()
+    }
     /// Gets the song ready to play. `whole` waits for anything that still has to be worked out.
     fn compile(&mut self, whole: bool) -> Song {
         let sampler = |c: &Channel| match &c.instrument {
@@ -366,7 +399,8 @@ impl App {
             })
             .collect();
         self.stretched.retain(|k, _| used.contains(k));
-        Song::compile(&self.project, list, self.pattern).with_plugins(&self.nodes()).with_audio(audio)
+        let recs = self.recordings();
+        Song::compile(&self.project, list, self.pattern).with_recs(recs).with_plugins(&self.nodes()).with_audio(audio)
     }
 
     fn sync_engine(&mut self) {
@@ -769,6 +803,7 @@ impl App {
         self.undo.clear();
         self.redo.clear();
         self.samples.clear();
+        self.recs.clear();
         self.piano = Default::default();
         self.playlist = Default::default();
         self.table = Default::default();

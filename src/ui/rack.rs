@@ -315,7 +315,7 @@ impl App {
             ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
             match &mut c.instrument {
                 Instrument::Plugin(p) => plugin = Some(p.id),
-                Instrument::Bass(_) | Instrument::SuperSynth(_) => {}
+                Instrument::Bass(_) | Instrument::SuperSynth(_) | Instrument::SuperSampler(_) => {}
                 Instrument::Synth(s) => {
                     section(ui, "Oscillators", |ui| {
                         ui.vertical(|ui| {

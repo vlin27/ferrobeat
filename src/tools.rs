@@ -47,7 +47,7 @@ fn tool(name: &str, about: &str, props: Value, required: &[&str]) -> Value {
     })
 }
 
-const KINDS: [&str; 11] = ["synth", "super_synth", "bass", "fm", "pluck", "drum", "struck", "held", "organ", "sample", "effects"];
+const KINDS: [&str; 12] = ["synth", "super_synth", "super_sampler", "bass", "fm", "pluck", "drum", "struck", "held", "organ", "sample", "effects"];
 
 pub fn list() -> Value {
     let int = json!({"type": "integer", "minimum": 0});
@@ -592,6 +592,11 @@ pub fn turn_bass(b: &mut Bass, patch: &Value, channels: usize) -> Result<(), Str
 pub fn turn_synth(s: &mut SuperSynth, patch: &Value) -> Result<(), String> {
     turn_large(s, patch, "super_synth", &["stack", "keep", "roll", "character"], |s, k| s.layer_mut(k).map(|x| &mut x.0.fx), SuperSynth::put)
 }
+/// The same for a Sampler, whose names can start with the recording they belong to, such as `rec2.slice3.tune`.
+pub fn turn_sampler(s: &mut SuperSampler, patch: &Value) -> Result<(), String> {
+    let first = ["recs", "paths", "cuts", "ready", "keep", "character"];
+    turn_large(s, patch, "super_sampler", &first, |s, k| (k == "effects").then_some(&mut s.fx), SuperSampler::put)
+}
 /// Turns the settings of an instrument that has effects of its own and settings that are not numbers. Those in
 /// `first` come before the rest, because they change what the others then turn.
 fn turn_large<T: Settings>(
@@ -749,6 +754,7 @@ fn sound_of(i: &Instrument) -> (&'static str, Value) {
         Instrument::Synth(s) => ("synth", changed(s, &Synth::default())),
         Instrument::Bass(s) => ("bass", s.changed()),
         Instrument::SuperSynth(s) => ("super_synth", s.changed()),
+        Instrument::SuperSampler(s) => ("super_sampler", s.changed()),
         Instrument::Fm(s) => ("fm", changed(s, &Fm::default())),
         Instrument::Pluck(s) => ("pluck", changed(s, &Pluck::default())),
         Instrument::Drum(d) => ("drum", changed(d, &Drum::default())),
@@ -1665,6 +1671,7 @@ fn set_channel(p: &mut Project, i: usize, mut patch: Map<String, Value>, own: &[
             Instrument::Synth(x) => turn(x, &s)?,
             Instrument::Bass(x) => turn_bass(x, &s, channels)?,
             Instrument::SuperSynth(x) => turn_synth(x, &s)?,
+            Instrument::SuperSampler(x) => turn_sampler(x, &s)?,
             Instrument::Fm(x) => turn(x, &s)?,
             Instrument::Pluck(x) => turn(x, &s)?,
             Instrument::Drum(x) => turn(x, &s)?,
@@ -1790,6 +1797,7 @@ fn sounds(a: &Value, own: &[Preset]) -> Result<Value, String> {
             "synth" => Synth::describe(),
             "bass" => Bass::describe(),
             "super_synth" => SuperSynth::describe(),
+            "super_sampler" => SuperSampler::describe(),
             "fm" => Fm::describe(),
             "pluck" => Pluck::describe(),
             "drum" => Drum::describe(),

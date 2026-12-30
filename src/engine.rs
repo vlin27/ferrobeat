@@ -4,6 +4,7 @@
 
 use crate::auto::{self, Curve, Target, Tempo};
 use crate::dsp::bass::{Beat, Hit, Player};
+use crate::dsp::super_sampler::{Rec, SamplerPlayer};
 use crate::dsp::super_synth::SuperPlayer;
 use crate::dsp::*;
 use crate::model::*;
@@ -35,6 +36,8 @@ pub struct Event {
 pub struct Song {
     pub project: Project,
     pub samples: Vec<Option<Arc<Sample>>>,
+    /// The recordings of each channel that is a Sampler.
+    recs: Vec<Vec<Option<Arc<Rec>>>>,
     pub pattern: (Vec<Event>, f64),
     pub song: (Vec<Event>, f64),
     /// The loaded plugin of each channel, and of each insert's slots that are switched on.
@@ -57,6 +60,7 @@ pub struct Song {
 struct Own {
     player: Option<Box<Player>>,
     synth: Option<Box<SuperPlayer>>,
+    sampler: Option<Box<SamplerPlayer>>,
     fx: Vec<FxState>,
     /// Pushes the channel down when another one hits.
     dip: Option<Box<FxState>>,
@@ -283,6 +287,7 @@ impl Song {
         }
         Song {
             samples,
+            recs: vec![],
             autos,
             audio: vec![None; project.audio.len()],
             tempo: [Tempo::flat(project.bpm), Tempo::new(&project)],
@@ -304,6 +309,12 @@ impl Song {
         self
     }
 
+    /// Gives each Sampler its recordings, in the order it lists them.
+    pub fn with_recs(mut self, list: Vec<Vec<Option<Arc<Rec>>>>) -> Song {
+        self.recs = list;
+        self
+    }
+
     /// Makes room for the effects to work in. Without it, those the engine does not know yet are skipped.
     pub fn prepare(&mut self, rate: f32) {
         let slots = |i: &Insert| i.fx.iter().map(|s| FxState::new(s.id, s.effect.kind(), rate)).collect();
@@ -314,8 +325,10 @@ impl Song {
                 fx: b.fx.iter().map(|s| FxState::new(s.id, s.effect.kind(), rate)).collect(),
                 dip: Some(Box::new(FxState::new(0, FxKind::Duck, rate))),
                 synth: None,
+                sampler: None,
             },
             Instrument::SuperSynth(s) => Own { synth: Some(Box::new(SuperPlayer::new(s, rate))), ..Own::default() },
+            Instrument::SuperSampler(s) => Own { sampler: Some(Box::new(SamplerPlayer::new(s, rate))), ..Own::default() },
             _ => Own::default(),
         };
         self.own = self.project.channels.iter().map(own).collect();
@@ -687,6 +700,13 @@ impl Engine {
             }
             return;
         }
+        if let Instrument::SuperSampler(_) = &c.instrument {
+            if let Some(p) = self.own.get_mut(ev.channel).and_then(|o| o.sampler.as_mut()) {
+                self.born += !ev.slide as u64;
+                p.play(Hit { key: ev.key, vel: ev.vel, gate: ev.len, slide: ev.slide, feel: ev.feel }, delay);
+            }
+            return;
+        }
         if ev.slide {
             for v in self.voices.iter_mut().filter(|v| v.channel == ev.channel && v.held()) {
                 v.slide_to(ev.key as f32 + ev.feel.fine / 100.0, (ev.len / frame) as f32);
@@ -736,6 +756,10 @@ impl Engine {
         self.voices.iter_mut().for_each(Voice::release);
         self.players().for_each(Player::let_go_all);
         self.synths().for_each(SuperPlayer::let_go_all);
+        self.samplers().for_each(SamplerPlayer::let_go_all);
+    }
+    fn samplers(&mut self) -> impl Iterator<Item = &mut SamplerPlayer> {
+        self.own.iter_mut().filter_map(|o| o.sampler.as_deref_mut())
     }
     fn synths(&mut self) -> impl Iterator<Item = &mut SuperPlayer> {
         self.own.iter_mut().filter_map(|o| o.synth.as_deref_mut())
@@ -769,6 +793,9 @@ impl Engine {
                         std::mem::swap(&mut n.dip, &mut o.dip);
                     }
                     if let (Some(n), Some(o)) = (&mut n.synth, &mut o.synth) {
+                        n.go_on(o);
+                    }
+                    if let (Some(n), Some(o)) = (&mut n.sampler, &mut o.sampler) {
                         n.go_on(o);
                     }
                     for n in &mut n.fx {
@@ -849,12 +876,16 @@ impl Engine {
                 if let Some(p) = self.own.get_mut(channel).and_then(|o| o.synth.as_mut()) {
                     p.let_go(key);
                 }
+                if let Some(p) = self.own.get_mut(channel).and_then(|o| o.sampler.as_mut()) {
+                    p.let_go(key);
+                }
                 self.record(false, channel, key, 0.0);
             }
             Cmd::Panic => {
                 self.voices.iter_mut().for_each(Voice::kill);
                 self.players().for_each(Player::silence);
                 self.synths().for_each(SuperPlayer::silence);
+                self.samplers().for_each(SamplerPlayer::silence);
                 self.own.iter_mut().flat_map(|o| &mut o.fx).for_each(FxState::clear);
                 self.fx.iter_mut().flatten().for_each(FxState::clear);
                 self.reset_plugins = true;
@@ -885,6 +916,7 @@ impl Engine {
         s.playing.store(self.playing, Relaxed);
         let playing = self.own.iter().filter(|o| o.player.as_ref().is_some_and(|p| p.sounding)).count();
         let more: usize = self.own.iter().filter_map(|o| o.synth.as_ref()).map(|p| p.sounding()).sum();
+        let more = more + self.own.iter().filter_map(|o| o.sampler.as_ref()).map(|p| p.sounding()).sum::<usize>();
         s.voices.store(self.voices.iter().filter(|v| v.active).count() + playing + more, Relaxed);
         let load = t0.elapsed().as_secs_f32() * self.rate / out.len().max(1) as f32;
         let old = f32::from_bits(s.load.load(Relaxed));
@@ -1063,6 +1095,14 @@ impl Engine {
                 let scene = Scene { rate, bpm, pos, ticks: tps, key: &[] };
                 // Even in silence, so that what never starts over keeps running.
                 player.render(&mut tmp[..n], s, &Beat { rate, ticks: tps, pitch: c.pitch }, &scene);
+                any |= player.busy();
+            } else if let Instrument::SuperSampler(s) = &c.instrument {
+                let Some(player) = self.own.get_mut(ci).and_then(|o| o.sampler.as_mut()) else { continue };
+                any = player.busy();
+                let pos = self.playing.then_some(self.at);
+                let scene = Scene { rate, bpm, pos, ticks: tps, key: &[] };
+                let recs = song.recs.get(ci).map_or(&[][..], |v| v);
+                player.render(&mut tmp[..n], s, recs, &Beat { rate, ticks: tps, pitch: c.pitch }, &scene);
                 any |= player.busy();
             } else {
                 let sample = song.samples.get(ci).and_then(|s| s.as_ref());

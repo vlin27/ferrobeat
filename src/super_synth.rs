@@ -240,7 +240,7 @@ impl Default for Knobs {
 pub struct Spot(u8, u8);
 
 /// Splits `osc3.level` into `osc`, 2 and `level`.
-fn split(name: &str) -> Option<(&str, usize, &str)> {
+pub(crate) fn split(name: &str) -> Option<(&str, usize, &str)> {
     let (head, rest) = name.split_once('.')?;
     let at = head.find(|c: char| c.is_ascii_digit())?;
     Some((&head[..at], head[at..].parse::<usize>().ok()?.checked_sub(1)?, rest))
@@ -347,7 +347,7 @@ fn read<T: serde::de::DeserializeOwned>(k: &str, v: &Value) -> Result<T, String>
     serde_json::from_value(v.clone()).map_err(|e| format!("'{k}' is not valid: {e}"))
 }
 /// Sets one of the settings of `t` by its name.
-fn within<T: Serialize + serde::de::DeserializeOwned>(t: &mut T, name: &str, k: &str, v: &Value) -> Option<Result<(), String>> {
+pub(crate) fn within<T: Serialize + serde::de::DeserializeOwned>(t: &mut T, name: &str, k: &str, v: &Value) -> Option<Result<(), String>> {
     let mut all = json!(t);
     all.as_object()?.get(k)?;
     all[k] = v.clone();

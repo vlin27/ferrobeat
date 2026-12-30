@@ -25,10 +25,24 @@ impl Preset {
                 (new.patterns, new.line) = (old.patterns.clone(), old.line);
             }
         }
-        if let (Instrument::SuperSynth(old), Instrument::SuperSynth(new)) = (old, &mut c.instrument) {
-            let mut kept = *old;
-            kept.replace(new);
-            **new = kept;
+        match (old, &mut c.instrument) {
+            (Instrument::SuperSynth(old), Instrument::SuperSynth(new)) => {
+                let mut kept = *old;
+                kept.replace(new);
+                **new = kept;
+            }
+            (Instrument::SuperSampler(old), Instrument::SuperSampler(new)) => {
+                let mut kept = *old;
+                kept.replace(new);
+                **new = kept;
+            }
+            // A way to play a recording also suits the one of the simple sampler.
+            (Instrument::Sampler(old), Instrument::SuperSampler(new)) if new.recs.is_empty() => {
+                let mut kept = SuperSampler::from_old(&old);
+                kept.replace(new);
+                **new = kept;
+            }
+            _ => {}
         }
         (c.mono, c.glide) = (self.mono, self.glide);
         c.sound = self.name.clone();
@@ -81,6 +95,7 @@ pub fn all() -> &'static [Preset] {
         let mut v = crate::instruments::all();
         v.extend(crate::basses::sounds());
         v.extend(crate::super_synths::sounds());
+        v.extend(crate::super_samplers::sounds());
         v.extend(synthetic());
         v
     })
