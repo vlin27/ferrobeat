@@ -43,7 +43,8 @@ def struck():
             else:
                 d = -7 * np.log2(1 + f / 1200); d = d - (np.sum(d * loud) / loud.sum() if len(ps) else 0)
                 dn = -7 * np.log2(1 + K.BANDS / 1200)
-            out += struct.pack("<BffB", k, gain, m["rise"], len(ps))
+            g, tau = m.get("glide", (0, 0.1))
+            out += struct.pack("<BffBBB", k, gain, m["rise"], u8(g * 200), time(tau), len(ps))
             for p, s in zip(ps, d):
                 r = p[0] / f0 if k else p[0]
                 out += struct.pack("<fBBBBbb", r, fall(p[1]), time(p[2]), time(p[3]), u8(p[4] * 255), signed(s), int(np.clip(p[5] / np.pi * 127, -127, 127)))
