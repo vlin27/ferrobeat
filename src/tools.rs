@@ -109,10 +109,11 @@ pub fn list() -> Value {
         ),
         tool(
             "add_audio_clip",
-            "Place a sound file (WAV, FLAC, MP3 or OGG) on the playlist, at its own speed.",
+            "Place a sound file (WAV, FLAC, MP3 or OGG) on the playlist, at its own speed unless 'file_bpm' is given.",
             json!({"path": text, "bar": {"type": "number", "minimum": 0, "description": "Start, counted in bars from 0"},
                 "bars": {"type": "number", "description": "Length. Default: the whole file"},
-                "lane": {"type": "integer", "minimum": 0, "maximum": LANES - 1}, "insert": int, "volume": num, "skip_seconds": num}),
+                "lane": {"type": "integer", "minimum": 0, "maximum": LANES - 1}, "insert": int, "volume": num, "skip_seconds": num,
+                "file_bpm": {"type": "number", "minimum": 20, "maximum": 400, "description": "The file's own tempo. Give it to stretch the file to the song's tempo, at the same pitch"}}),
             &["path", "bar"]
         ),
         tool(
@@ -260,7 +261,7 @@ pub fn describe(p: &Project) -> Value {
         })
         .collect();
     let audio: Vec<_> = p.audio.iter().enumerate().map(|(i, c)| {
-        json!({"clip": i, "path": c.path, "lane": c.lane, "bar": bar(c.start), "bars": bar(c.len), "skip_seconds": c.offset, "volume": c.volume, "insert": c.insert})
+        json!({"clip": i, "path": c.path, "lane": c.lane, "bar": bar(c.start), "bars": bar(c.len), "skip_seconds": c.offset, "volume": c.volume, "insert": c.insert, "file_bpm": Some(c.bpm).filter(|b| *b > 0.0)})
     }).collect();
     json!({"audio_clips": audio, "automation": automation, "bpm": p.bpm, "swing": p.swing, "song_bars": bar(p.song_len()), "channels": channels, "patterns": patterns, "clips": clips, "mixer": mixer})
 }
@@ -448,22 +449,28 @@ fn run(p: &mut Project, name: &str, a: &Value) -> Result<Option<Value>, String> 
             ok(format!("Placed {count} clips; the playlist has {}", p.clips.len()))
         }
         "add_audio_clip" => {
-            no_strangers(a, &["path", "bar", "bars", "lane", "insert", "volume", "skip_seconds"])?;
+            no_strangers(a, &["path", "bar", "bars", "lane", "insert", "volume", "skip_seconds", "file_bpm"])?;
             let path: String = need(a, "path")?;
             let s = crate::files::load_audio(std::path::Path::new(&path))?;
             let offset = number(a, "skip_seconds", 0.0, 36000.0)?.unwrap_or(0.0);
             let secs = (s.frames.len() as f64 / s.rate as f64 - offset).max(0.0);
+            let bpm = number(a, "file_bpm", 20.0, 400.0)?.unwrap_or(0.0) as f32;
             let bars = number(a, "bars", 0.0625, 2000.0)?;
             let start = (number(a, "bar", 0.0, 1999.0)?.ok_or("'bar' is required")? * BAR as f64).round() as u32;
-            let bars =
-                bars.unwrap_or_else(|| (auto::Tempo::new(p).after(start as f64, secs) - start as f64) / BAR as f64);
+            let bars = bars.unwrap_or_else(|| {
+                if bpm > 0.0 {
+                    secs * bpm as f64 / 240.0
+                } else {
+                    (auto::Tempo::new(p).after(start as f64, secs) - start as f64) / BAR as f64
+                }
+            });
             let len = ((bars * BAR as f64).ceil() as u32).clamp(STEP, MAX_TICK);
             let lane = a.get("lane").map(|_| index(a, "lane", LANES)).transpose()?;
             let insert = a.get("insert").map(|_| index(a, "insert", INSERTS)).transpose()?.unwrap_or(0);
             let name = std::path::Path::new(&path).file_stem().unwrap_or_default().to_string_lossy().into_owned();
             let volume = number(a, "volume", 0.0, 1.25)?.unwrap_or(1.0) as f32;
             let lane = lane.unwrap_or_else(|| p.free_lane(start, len));
-            p.audio.push(AudioClip { path, name, lane, start, len, offset: offset as f32, volume, insert });
+            p.audio.push(AudioClip { path, name, lane, start, len, offset: offset as f32, volume, insert, bpm });
             Ok(Some(json!({"clip": p.audio.len() - 1, "lane": lane, "bars": len as f64 / BAR as f64})))
         }
         "remove_audio_clip" => {

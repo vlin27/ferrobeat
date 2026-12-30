@@ -216,6 +216,27 @@ pub struct AudioClip {
     pub offset: f32,
     pub volume: f32,
     pub insert: usize,
+    /// The recording's own tempo, to stretch it to the song's. Zero plays it at its own speed.
+    #[serde(default)]
+    pub bpm: f32,
+}
+impl AudioClip {
+    /// The second of the file that belongs `ticks` after the start of a stretched clip.
+    pub fn file_secs(&self, ticks: f64) -> f64 {
+        self.offset as f64 + ticks / PPQ as f64 * 60.0 / self.bpm as f64
+    }
+    /// Changes the recording's own tempo and keeps the same part of the file in the clip.
+    pub fn fit(&mut self, bpm: f32, tempo: &crate::auto::Tempo) {
+        let (start, end) = (self.start as f64, (self.start + self.len) as f64);
+        let secs = if self.bpm > 0.0 {
+            self.file_secs(self.len as f64) - self.offset as f64
+        } else {
+            tempo.secs(end) - tempo.secs(start)
+        };
+        self.bpm = bpm;
+        let len = if bpm > 0.0 { secs * bpm as f64 / 60.0 * PPQ as f64 } else { tempo.after(start, secs) - start };
+        self.len = (len.round() as u32).clamp(STEP, MAX_TICK);
+    }
 }
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
@@ -510,6 +531,9 @@ impl Project {
             c.insert = c.insert.min(INSERTS - 1);
             fix(&mut c.offset, 0.0, 36000.0);
             fix(&mut c.volume, 0.0, 1.25);
+            if c.bpm != 0.0 {
+                fix(&mut c.bpm, 20.0, 400.0);
+            }
         }
         let mut curves = std::mem::take(&mut self.curves);
         curves.retain_mut(|c| {

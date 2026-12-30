@@ -16,6 +16,7 @@ use crate::mcp;
 use crate::midi;
 use crate::model::*;
 use crate::record;
+use crate::stretch::Plan;
 use crate::tools;
 use eframe::egui::*;
 use std::collections::HashMap;
@@ -55,6 +56,7 @@ enum Job {
     Relink(usize, PathBuf),
     Export(PathBuf, bool),
     Exported(Result<PathBuf, String>),
+    Stretched(u64, String, Arc<Sample>),
     Scanned(Vec<crate::plugins::Found>, Vec<String>),
 }
 
@@ -69,6 +71,11 @@ pub struct App {
     /// What the engine last received.
     sent: Option<(Project, usize)>,
     samples: HashMap<String, Result<Arc<Sample>, String>>,
+    /// Recordings stretched to the tempo, by `Plan::key`.
+    stretched: HashMap<u64, Arc<Sample>>,
+    /// The newest stretched version of each file, to play while a better one is made.
+    latest: HashMap<String, Arc<Sample>>,
+    stretching: bool,
 
     audio: Result<Audio, String>,
     shared: Arc<Shared>,
@@ -110,6 +117,7 @@ pub struct App {
     levels: [[f32; 2]; INSERTS],
 
     tx: Sender<Job>,
+    ctx: Context,
     rx: Receiver<Job>,
     exporting: bool,
     confirm: Option<Leave>,
@@ -125,6 +133,7 @@ impl App {
         let (tx, rx) = channel();
         let project = Project::demo();
         let mut a = App {
+            ctx: cc.egui_ctx.clone(),
             base: project.clone(),
             saved: project.clone(),
             project,
@@ -133,6 +142,9 @@ impl App {
             path: None,
             sent: None,
             samples: HashMap::new(),
+            stretched: HashMap::new(),
+            latest: HashMap::new(),
+            stretching: false,
             audio: Err(String::new()),
             shared: Arc::default(),
             settings: files::Settings::load(),
@@ -194,7 +206,7 @@ impl App {
     fn connect(&mut self) {
         self.playing = false;
         self.audio = Err(String::new()); // closes the old device before opening the next
-        let song = self.compile();
+        let song = self.compile(false);
         self.audio = audio::open(&self.settings.output, self.settings.buffer, song, self.shared.clone());
         self.plugins_to_rate();
         self.sent = None;
@@ -226,15 +238,46 @@ impl App {
         }
         self.samples[path].as_ref().ok().cloned()
     }
-    fn compile(&mut self) -> Song {
+    /// Gets the song ready to play. `whole` waits for anything that still has to be worked out.
+    fn compile(&mut self, whole: bool) -> Song {
         let path = |c: &Channel| match &c.instrument {
             Instrument::Sampler(s) => s.path.clone(),
             _ => String::new(),
         };
         let channels: Vec<String> = self.project.channels.iter().map(path).collect();
-        let clips: Vec<String> = self.project.audio.iter().map(|c| c.path.clone()).collect();
+        let clips = self.project.audio.clone();
         let list = channels.iter().map(|p| self.sound(p)).collect();
-        let audio = clips.iter().map(|p| self.sound(p)).collect();
+        let tempo = auto::Tempo::new(&self.project);
+        let mut used = vec![];
+        let audio = (clips.iter())
+            .map(|c| {
+                let s = self.sound(&c.path)?;
+                if c.bpm <= 0.0 {
+                    return Some(s);
+                }
+                let plan = Plan::new(c, &tempo);
+                let key = plan.key(&c.path);
+                used.push(key);
+                if let Some(s) = self.stretched.get(&key) {
+                    return Some(s.clone());
+                }
+                if whole {
+                    let s = Arc::new(plan.run(&s));
+                    self.stretched.insert(key, s.clone());
+                    return Some(s);
+                }
+                // One at a time. The next begins when this one is sent to the engine.
+                if !std::mem::replace(&mut self.stretching, true) {
+                    let (tx, ctx, path) = (self.tx.clone(), self.ctx.clone(), c.path.clone());
+                    std::thread::spawn(move || {
+                        let _ = tx.send(Job::Stretched(key, path, Arc::new(plan.run(&s))));
+                        ctx.request_repaint();
+                    });
+                }
+                self.latest.get(&c.path).cloned()
+            })
+            .collect();
+        self.stretched.retain(|k, _| used.contains(k));
         Song::compile(&self.project, list, self.pattern).with_plugins(&self.nodes()).with_audio(audio)
     }
 
@@ -249,7 +292,7 @@ impl App {
         }
         let stale = self.sent.as_ref().is_none_or(|(p, n)| *n != self.pattern || *p != self.project);
         if stale && self.audio.is_ok() {
-            let song = self.compile();
+            let song = self.compile(false);
             if self.send(Cmd::Song(Box::new(song))) {
                 self.sent = Some((self.project.clone(), self.pattern));
             }
@@ -482,7 +525,7 @@ impl App {
         if path.exists() {
             return Err("That file exists already. Choose a new name.".into());
         }
-        let song = self.compile();
+        let song = self.compile(true);
         let (reply, tx, ctx) = (c.reply.clone(), self.tx.clone(), ctx.clone());
         let rate = self.export_rate();
         self.exporting = true;
@@ -681,7 +724,7 @@ impl App {
                     Err(e) => self.fail(e),
                 },
                 Job::Export(p, song_mode) => {
-                    let song = self.compile();
+                    let song = self.compile(true);
                     let rate = self.export_rate();
                     self.exporting = true;
                     self.say("Exporting...");
@@ -696,6 +739,12 @@ impl App {
                     self.plug.scanning = false;
                     self.plug.found = found;
                     self.plug.problems = bad;
+                }
+                Job::Stretched(key, path, s) => {
+                    self.stretching = false;
+                    self.latest.insert(path, s.clone());
+                    self.stretched.insert(key, s);
+                    self.sent = None;
                 }
                 Job::Exported(r) => {
                     self.exporting = false;
