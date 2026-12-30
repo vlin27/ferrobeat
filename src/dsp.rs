@@ -9,6 +9,16 @@ mod acoustic;
 pub mod bass;
 pub mod strings_keys;
 pub mod super_synth;
+pub mod drums;
+#[cfg(test)]
+mod check;
+pub mod distortion;
+pub mod echoroom;
+pub mod eqfilter;
+pub mod movement;
+pub mod moves;
+pub mod stereo;
+pub mod space;
 
 pub fn db(x: f32) -> f32 {
     10f32.powf(x / 20.0)
@@ -363,7 +373,7 @@ impl Voice {
             match play.ins {
                 Instrument::Synth(s) => self.synth(part, s, key, play),
                 // Has a player of its own, see `bass`.
-                Instrument::Bass(_) | Instrument::SuperSynth(_) | Instrument::StringsKeys(_) => self.active = false,
+                Instrument::Bass(_) | Instrument::SuperSynth(_) | Instrument::Drums(_) | Instrument::StringsKeys(_) => self.active = false,
                 Instrument::Fm(s) => self.fm(part, s, key, play),
                 Instrument::Pluck(s) => self.pluck(part, s, key, play),
                 Instrument::Drum(s) => self.drum(part, s, key, play),
@@ -1091,13 +1101,23 @@ pub struct FxState {
     split: [[Svf; 7]; 2],
     levels: [f32; 3],
     ahead: Option<Ahead>,
+    eq_filter: Option<Box<eqfilter::Player>>,
+    distortion: Option<Box<distortion::Player>>,
+    movement: Option<Box<movement::Player>>,
+    stereo: Option<Box<stereo::Player>>,
+    echo_room: Option<Box<echoroom::Player>>,
     /// Something may still be sounding inside.
     used: bool,
 }
 
 /// How many frames late the sound comes out of an effect.
-pub fn lateness(k: FxKind) -> usize {
-    if k == FxKind::Limiter { AHEAD } else { 0 }
+pub fn lateness(e: &Effect) -> usize {
+    match e {
+        Effect::Limiter(_) => AHEAD,
+        Effect::EqFilter(x) => x.lateness(),
+        Effect::Distortion(x) => x.lateness(),
+        _ => 0,
+    }
 }
 
 /// What effects need to know about the moment.
@@ -1152,6 +1172,11 @@ impl FxState {
             split: Default::default(),
             levels: [0.0; 3],
             ahead: (kind == FxKind::Limiter).then(Ahead::new),
+            eq_filter: (kind == FxKind::EqFilter).then(|| Box::new(eqfilter::Player::new(rate))),
+            distortion: (kind == FxKind::Distortion).then(|| Box::new(distortion::Player::new(rate))),
+            movement: (kind == FxKind::Movement).then(|| Box::new(movement::Player::new(rate))),
+            stereo: (kind == FxKind::Stereo).then(|| Box::new(stereo::Player::new(rate))),
+            echo_room: (kind == FxKind::EchoRoom).then(|| Box::new(echoroom::Player::new(rate))),
             used: false,
         }
     }
@@ -1184,6 +1209,21 @@ impl FxState {
         if let Some(a) = &mut self.ahead {
             a.clear();
         }
+        if let Some(p) = &mut self.eq_filter {
+            p.clear();
+        }
+        if let Some(p) = &mut self.distortion {
+            p.clear();
+        }
+        if let Some(p) = &mut self.movement {
+            p.clear();
+        }
+        if let Some(p) = &mut self.stereo {
+            p.clear();
+        }
+        if let Some(p) = &mut self.echo_room {
+            p.clear();
+        }
     }
 
     pub fn run(&mut self, buf: &mut [[f32; 2]], effect: &Effect, s: &Scene) {
@@ -1193,6 +1233,10 @@ impl FxState {
             Effect::Drive(x) => self.drive(buf, x, s.rate),
             Effect::Eq(x) => self.eq(buf, x, s.rate),
             Effect::Bands(x) => self.bands(buf, x, s.rate),
+            Effect::EqFilter(x) => self.eq_filter.as_mut().is_some_and(|p| p.run(buf, x, s)),
+            Effect::Distortion(x) => self.distortion.as_mut().is_some_and(|p| p.run(buf, x, s)),
+            Effect::Movement(x) => self.movement.as_mut().is_some_and(|p| p.run(buf, x, s)),
+            Effect::Stereo(x) => self.stereo.as_mut().is_some_and(|p| p.run(buf, x, s)),
             Effect::Comp(x) => self.comp(buf, x, s.rate),
             Effect::Shaper(x) => self.shaper(buf, x, s.rate),
             Effect::Chorus(x) => self.chorus(buf, x, s.rate),
@@ -1200,6 +1244,7 @@ impl FxState {
             Effect::Tremolo(x) => self.tremolo(buf, x, s),
             Effect::Delay(x) => self.echo(buf, x, s),
             Effect::Reverb(x) => self.reverb(buf, x, s.rate),
+            Effect::EchoRoom(x) => self.echo_room.as_mut().is_some_and(|p| p.run(buf, x, s)),
             Effect::Width(x) => width(buf, x.width),
             Effect::Duck(x) => self.duck(buf, x, s),
             Effect::Multi(x) => self.multi(buf, x, s.rate),

@@ -1,7 +1,7 @@
 //! Strings, guitar and keys: pianos, guitars, basses, bowed and blown instruments and organs, from measurements or
 //! from a modelled string, with the way they are played, their body, an amplifier, movement, patterns and effects.
 
-use crate::bass::{Character, LineSettings, PATTERNS, Riff, fits};
+use crate::bass::{Character, LineSettings, PATTERNS, Riff};
 use crate::motion::Links;
 use crate::sounds::{FxKind, Held, Numbered, Organ, Range, Settings, Slot, Struck, changed, choices, settings, short, tame};
 pub use crate::super_synth::Voicing;
@@ -669,8 +669,7 @@ impl Settings for StringsKeys {
         self.motion.tame(linkable);
         self.patterns.truncate(PATTERNS);
         self.patterns.iter_mut().for_each(Riff::tame);
-        self.fx.retain(|s| fits(s.effect.kind()));
-        crate::sounds::tame_slots(&mut self.fx);
+        crate::bass::tame_chain(&mut self.fx);
     }
     fn describe() -> Value {
         let mut m = Sound::describe().as_object().cloned().unwrap_or_default();
@@ -706,7 +705,12 @@ impl Settings for StringsKeys {
 // settings can join later.
 impl Serialize for StringsKeys {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        self.changed().serialize(s)
+        let mut v = self.changed();
+        // Assistants read effects in short. A song keeps them whole, as the mixer does.
+        if !self.fx.is_empty() {
+            v["effects"] = serde_json::to_value(&self.fx).map_err(serde::ser::Error::custom)?;
+        }
+        v.serialize(s)
     }
 }
 impl<'de> Deserialize<'de> for StringsKeys {
@@ -716,16 +720,7 @@ impl<'de> Deserialize<'de> for StringsKeys {
         for (k, v) in &m {
             // Anything a newer version wrote and this one does not know is left out.
             if k == "effects" {
-                #[derive(Deserialize)]
-                struct Written {
-                    slot: u32,
-                    kind: FxKind,
-                    on: bool,
-                    settings: Value,
-                }
-                let list = serde_json::from_value::<Vec<Written>>(v.clone()).map_err(serde::de::Error::custom)?;
-                let one = |w: Written| Some(Slot { id: w.slot, on: w.on, effect: crate::sounds::Effect::old(w.kind, &w.settings)? });
-                s.fx = list.into_iter().filter_map(one).collect();
+                s.fx = serde_json::from_value(v.clone()).map_err(serde::de::Error::custom)?;
             } else if k != "body.copy" {
                 match (s.knob(k), v.as_f64()) {
                     (Some((x, _)), Some(new)) => *x = new as f32,

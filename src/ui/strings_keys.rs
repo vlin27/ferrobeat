@@ -494,7 +494,7 @@ impl App {
                         }
                     }
                 }
-                movement(ui, at, &mut c.motion, |_| {}, |ui, i, to| pick_knob(ui, i, to, &fx));
+                movement(ui, at, &mut c.motion, "Or right-click a knob to link it", |_| {}, |ui, i, to| pick_knob(ui, i, to, &fx));
             }
             Tab::Patterns => {
                 let ready = || crate::strings_keys_presets::riffs().iter().map(|r| (r.name.as_str(), r.about.as_str(), &r.what)).collect();

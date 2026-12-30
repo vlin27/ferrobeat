@@ -1,0 +1,3022 @@
+{
+ "words": [
+  {
+   "name": "Dark",
+   "also": ["darker", "gloomy", "sinister"],
+   "means": "Little treble, low notes, minor",
+   "start": {"brightness": 0.2, "scale": "minor"},
+   "turn": [
+    {"track": "music", "fx": {"bands_on": true, "band7": "HighCut", "band7_freq": 3500}, "why": "Takes the shine off"},
+    {"track": "reverb", "fx": {"damp": 0.7}, "why": "Dull echoes"},
+    {"track": "Hat", "fx": {"high": -4}, "why": "Cymbals step back"}
+   ],
+   "levels": {"pluck": -2, "lead": -1},
+   "then": "Move chords down, use fewer notes, and avoid major chords."
+  },
+  {
+   "name": "Bright",
+   "also": ["brighter", "airy", "shiny", "crisp"],
+   "means": "Open and clear at the top",
+   "start": {"brightness": 0.8},
+   "turn": [
+    {"track": "music", "fx": {"bands_on": true, "band7": "HighShelf", "band7_freq": 8000, "band7_gain": 3}, "why": "Opens the top"},
+    {"track": "reverb", "fx": {"damp": 0.2}, "why": "Airy tail"}
+   ]
+  },
+  {
+   "name": "Warm",
+   "also": ["warmer", "cosy", "analog"],
+   "means": "Full low middle, soft top",
+   "start": {"brightness": 0.4},
+   "turn": [
+    {
+     "track": "music",
+     "fx": {"bands_on": true, "band3": "Bell", "band3_freq": 300, "band3_gain": 2, "band7": "HighShelf", "band7_freq": 7000, "band7_gain": -3},
+     "why": "More body, softer top"
+    },
+    {"track": "bass", "fx": {"drive": 4}, "why": "Gentle grit adds warmth"}
+   ],
+   "then": "Sevenths and ninths in the chords sound warmer than plain triads."
+  },
+  {
+   "name": "Cold",
+   "also": ["colder", "icy", "bleak"],
+   "means": "Thin middle, distance, no warmth",
+   "start": {"brightness": 0.35, "scale": "minor"},
+   "turn": [
+    {"track": "music", "fx": {"bands_on": true, "band3": "Bell", "band3_freq": 300, "band3_gain": -5}, "why": "Removes the warm area"},
+    {"track": "reverb", "fx": {"size": 0.88, "predelay": 0.04}, "why": "A large, empty place"}
+   ],
+   "then": "Plain minor chords, no sevenths, long gaps."
+  },
+  {
+   "name": "Heavy",
+   "also": ["heavier", "hard-hitting", "weighty"],
+   "means": "More low end and denser drums",
+   "start": {"energy": 0.85},
+   "turn": [
+    {"track": "bass", "fx": {"low": 2, "drive": 4}, "why": "More weight and grit"},
+    {"track": "Kick", "fx": {"shaper_attack": 0.35, "clipper_gain": 3}, "why": "Hits harder"}
+   ],
+   "levels": {"bass": 1.5, "Kick": 1, "pad": -2}
+  },
+  {
+   "name": "Aggressive",
+   "also": ["angry", "harder", "violent"],
+   "means": "Distorted, close and relentless",
+   "start": {"energy": 1},
+   "turn": [
+    {"track": "bass", "fx": {"drive": 15, "drive_hard": true}, "why": "Hard distortion"},
+    {"track": "Snare", "fx": {"shaper_attack": 0.5, "drive": 5}, "why": "A crack"}
+   ],
+   "levels": {"bass": 1.5, "Snare": 1},
+   "grit": true
+  },
+  {
+   "name": "Soft",
+   "also": ["softer", "gentle", "mellow"],
+   "means": "Rounded hits, less treble",
+   "start": {"energy": 0.2, "brightness": 0.4},
+   "turn": [
+    {"track": "drums", "fx": {"shaper_attack": -0.4}, "why": "Rounds off each hit"},
+    {"track": "music", "fx": {"bands_on": true, "band6": "Bell", "band6_freq": 4000, "band6_gain": -3}, "why": "No sharp edge"}
+   ],
+   "levels": {"Snare": -2, "Hat": -2, "Clap": -2}
+  },
+  {
+   "name": "Calm",
+   "also": ["relaxed", "chill", "peaceful"],
+   "means": "Fewer events and less push",
+   "start": {"energy": 0.15, "without": ["effects"]},
+   "turn": [{"track": "drums", "fx": {"shaper_attack": -0.3}, "why": "Behind the music"}],
+   "levels": {"Kick": -1.5, "Snare": -3, "Hat": -3},
+   "then": "Take away every second note of the busiest part."
+  },
+  {
+   "name": "Energetic",
+   "also": ["energy", "hype", "driving"],
+   "means": "Louder drums, more pumping, faster within the style",
+   "start": {"energy": 0.9},
+   "turn": [{"track": "bass", "fx": {"duck_on": true, "duck_from": "Kick", "duck": 0.7, "duck_release": 0.12}, "why": "Pumps with the kick"}],
+   "levels": {"Kick": 1, "Hat": 2, "Clap": 1}
+  },
+  {
+   "name": "Punchy",
+   "also": ["punch", "snappy", "tight"],
+   "means": "The start of each hit stands out and the tail is short",
+   "turn": [
+    {"track": "drums", "fx": {"shaper_attack": 0.4, "shaper_sustain": -0.25}, "why": "Hard starts, short tails"},
+    {"track": "bass", "fx": {"duck_on": true, "duck_from": "Kick", "duck": 0.6, "duck_release": 0.08}, "why": "Makes room for the kick"}
+   ]
+  },
+  {
+   "name": "Rolling",
+   "also": ["roll", "flowing", "hypnotic groove"],
+   "means": "A groove that never stops pushing, thanks to many quiet notes",
+   "start": {"energy": 0.55},
+   "turn": [
+    {
+     "track": "bass",
+     "fx": {"duck_on": true, "duck_from": "Kick", "duck": 0.55, "duck_release": 0.09, "drive_on": true, "drive": 4},
+     "why": "Dips and returns quickly"
+    }
+   ],
+   "levels": {"Ghost snare": 2},
+   "then": "Add soft ghost snares (o) on odd steps and let the bass play between kicks."
+  },
+  {
+   "name": "Pumping",
+   "also": ["sidechained", "breathing"],
+   "means": "The music dips at every kick and swells back",
+   "turn": [
+    {"track": "music", "fx": {"duck_on": true, "duck_from": "Kick", "duck": 0.75, "duck_release": 0.22}, "why": "Deep dips"},
+    {"track": "bass", "fx": {"duck_on": true, "duck_from": "Kick", "duck": 0.8, "duck_release": 0.18}, "why": "The same for the bass"}
+   ]
+  },
+  {
+   "name": "Spacious",
+   "also": ["atmospheric", "dreamy", "reverby", "huge"],
+   "means": "Large room, echoes and width",
+   "start": {"brightness": 0.45},
+   "turn": [
+    {"track": "reverb", "fx": {"size": 0.92, "predelay": 0.045}, "why": "Bigger and later"},
+    {"track": "pad", "fx": {"width": 1.9}, "why": "Very wide"},
+    {"track": "lead", "fx": {"delay_on": true, "feedback": 0.5}, "why": "Echoes trail off"}
+   ],
+   "levels": {"Reverb": 3},
+   "then": "Space needs silence: remove notes first."
+  },
+  {
+   "name": "Dry",
+   "also": ["intimate", "close", "in your face"],
+   "means": "Little reverb, near the listener",
+   "turn": [{"track": "reverb", "fx": {"size": 0.25, "predelay": 0}, "why": "A small room"}, {"track": "music", "fx": {"width": 1}, "why": "Less spread"}],
+   "levels": {"Reverb": -6}
+  },
+  {
+   "name": "Dusty",
+   "also": ["lo-fi sound", "vintage", "worn", "old record", "nostalgic"],
+   "means": "Like an old tape or record",
+   "start": {"brightness": 0.3},
+   "turn": [
+    {
+     "track": "music",
+     "fx": {"bands_on": true, "band1": "LowCut", "band1_freq": 130, "band7": "HighCut", "band7_freq": 5000, "crush_bits": 12, "crush_mix": 0.3},
+     "why": "Narrow, grainy band"
+    },
+    {"track": "drums", "fx": {"crush_bits": 11, "crush_mix": 0.3}, "why": "Grain on the drums"}
+   ],
+   "then": "Add a Vinyl noise channel."
+  },
+  {
+   "name": "Gritty",
+   "also": ["dirty", "raw", "rough"],
+   "means": "Audible distortion on bass and drums",
+   "start": {"energy": 0.7},
+   "turn": [{"track": "bass", "fx": {"drive": 12}, "why": "Grit"}, {"track": "drums", "fx": {"drive": 5, "drive_mix": 0.5}, "why": "Some of the same"}],
+   "grit": true
+  },
+  {
+   "name": "Clean",
+   "also": ["polished", "clear", "professional"],
+   "means": "No mud, no harshness, every part has its place",
+   "turn": [
+    {
+     "track": "music",
+     "fx": {"bands_on": true, "band1": "LowCut", "band1_freq": 150, "band3": "Bell", "band3_freq": 350, "band3_gain": -3},
+     "why": "Clears the low end and the boxy area"
+    },
+    {"track": "reverb", "fx": {"reverb_low_cut": 350}, "why": "Keeps reverb out of the lows"},
+    {"track": "bass", "fx": {"width": 0}, "why": "Nothing wide below"}
+   ],
+   "then": "Then run balance and listen."
+  },
+  {
+   "name": "Wide",
+   "also": ["wider", "stereo", "big"],
+   "means": "Spread left and right, with the bass in the middle",
+   "turn": [{"track": "music", "fx": {"width": 1.7}, "why": "Spread"}, {"track": "bass", "fx": {"width": 0}, "why": "Stays in the middle"}]
+  },
+  {
+   "name": "Fat",
+   "also": ["thick", "full", "bigger"],
+   "means": "Denser, more body",
+   "turn": [
+    {"track": "bass", "fx": {"drive": 4, "low": 1.5}, "why": "Thicker"},
+    {
+     "track": "chords",
+     "fx": {"chorus_on": true, "chorus_mix": 0.3, "bands_on": true, "band3": "Bell", "band3_freq": 250, "band3_gain": 2.5},
+     "why": "Body and thickness"
+    }
+   ]
+  },
+  {
+   "name": "Too muddy",
+   "also": ["muddy", "boomy", "unclear"],
+   "means": "A problem: too much between 150 and 500 Hz",
+   "turn": [
+    {
+     "track": "music",
+     "fx": {"bands_on": true, "band1": "LowCut", "band1_freq": 180, "band3": "Bell", "band3_freq": 300, "band3_gain": -5},
+     "why": "Cuts where mud collects"
+    },
+    {"track": "reverb", "fx": {"reverb_low_cut": 450}, "why": "Reverb without lows"}
+   ]
+  },
+  {
+   "name": "Too harsh",
+   "also": ["harsh", "piercing", "sharp", "ear-splitting"],
+   "means": "A problem: too much between 2 and 6 kHz",
+   "turn": [
+    {
+     "track": "music",
+     "fx": {"bands_on": true, "band6": "Bell", "band6_freq": 3500, "band6_gain": -4, "band6_q": 1.2},
+     "why": "Eases the painful area"
+    },
+    {"track": "Hat", "fx": {"high": -4}, "why": "Softer cymbals"},
+    {"track": "Ride", "fx": {"high": -5}, "why": "Softer cymbals"}
+   ],
+   "levels": {"Ride": -4, "Crash": -3}
+  },
+  {
+   "name": "Too cheap",
+   "also": ["cheap", "cheesy", "amateur", "like a game"],
+   "means": "A problem: plain synth copies of real instruments, too dry and too even",
+   "turn": [{"track": "reverb", "fx": {"size": 0.75, "predelay": 0.025}, "why": "Everything in the same room"}],
+   "then": "Swap synth keys, plucks and leads for measured instruments: Grand piano, Soft piano, Upright piano, Suitcase piano, Harp, Vibraphone, Flute, Cello. Then humanize loudness 0.15 and time 0.08."
+  },
+  {
+   "name": "Sparse",
+   "also": ["stripped back", "empty", "fewer parts"],
+   "means": "Few parts, and silence between them",
+   "start": {"energy": 0.3, "without": ["pluck", "strings"]},
+   "levels": {"pad": -2, "Hat": -2}
+  },
+  {
+   "name": "60s sound",
+   "also": ["60s", "1960s", "sixties"],
+   "means": "Recorded by a band in one room: narrow, warm, little deep bass",
+   "start": {"brightness": 0.4},
+   "turn": [
+    {"track": "music", "fx": {"width": 0.6, "bands_on": true, "band7": "HighCut", "band7_freq": 8000}, "why": "Nearly mono, no hiss of modern highs"},
+    {"track": "bass", "fx": {"bands_on": true, "band1": "LowCut", "band1_freq": 50, "drive_on": true, "drive": 4}, "why": "No modern sub"},
+    {"track": "drums", "fx": {"drive_on": true, "drive": 3}, "why": "In a room, slightly overloaded"}
+   ],
+   "levels": {"Kick": -3},
+   "then": "Use real instruments: Muted bass, Upright piano, Organ, Clean electric guitar, Tambourine, and the Studio drums or Jazz drums kit. No risers."
+  },
+  {
+   "name": "70s sound",
+   "also": ["70s", "1970s", "seventies"],
+   "means": "Dry drums close to the ear, warm tape",
+   "start": {"brightness": 0.45},
+   "turn": [
+    {
+     "track": "music",
+     "fx": {"bands_on": true, "band7": "HighCut", "band7_freq": 11000, "drive_on": true, "drive": 2},
+     "why": "Tape takes the edge off"
+    },
+    {"track": "reverb", "fx": {"size": 0.4}, "why": "Smaller"},
+    {"track": "bass", "fx": {"bands_on": true, "band7": "HighCut", "band7_freq": 2500}, "why": "Round"}
+   ],
+   "then": "Studio drums, Finger bass, Clavinet, Suitcase piano, Muted guitar, Strings and Brass. No synth bass drops."
+  },
+  {
+   "name": "80s sound",
+   "also": ["80s", "1980s", "eighties", "80 s"],
+   "means": "Large snare, shimmering chorus, digital keys",
+   "start": {"brightness": 0.65},
+   "turn": [
+    {"track": "Snare", "fx": {"reverb_on": true, "reverb_mix": 0.3, "size": 0.7}, "why": "A big room around the snare"},
+    {"track": "chords", "fx": {"chorus_on": true, "chorus_mix": 0.4}, "why": "Shimmer"},
+    {"track": "bass", "fx": {"width": 0.3}, "why": "Shimmer, kept in the middle"}
+   ],
+   "levels": {"Snare": 1.5},
+   "then": "Synthwave bass, Glassy electric piano, Synth brass, Synth strings and the Electro 808 or Rock kit. Every beat straight."
+  },
+  {
+   "name": "90s sound",
+   "also": ["90s", "1990s", "nineties", "90 s"],
+   "means": "Samplers with few bits: rough drums, a little dull, punch instead of loudness",
+   "start": {"brightness": 0.5},
+   "turn": [
+    {"track": "drums", "fx": {"crush_on": true, "crush_bits": 12, "crush_mix": 0.4}, "why": "The grain of an old sampler"},
+    {"track": "music", "fx": {"bands_on": true, "band7": "HighCut", "band7_freq": 13000}, "why": "Little above 14 kHz"},
+    {"track": "bass", "fx": {"width": 0}, "why": "Mono"}
+   ],
+   "levels": {"Kick": 1, "Reverb": -1.5},
+   "then": "Dance music: House piano, House organ, Hoover, Acid bass, and a break under the kick. Hip-hop: Boom bap kit, Upright bass, one looped phrase. R&B: Electric piano. Ask which if the genre leaves it open."
+  },
+  {
+   "name": "2000s sound",
+   "also": ["2000s", "noughties", "y2k"],
+   "means": "Bright, loud and glossy",
+   "start": {"brightness": 0.7},
+   "turn": [
+    {"track": "music", "fx": {"bands_on": true, "band7": "HighShelf", "band7_freq": 9000, "band7_gain": 2}, "why": "Gloss"},
+    {"track": "drums", "fx": {"clipper_on": true, "clipper_gain": 2}, "why": "Hard edges"}
+   ],
+   "levels": {"lead": 1},
+   "then": "Supersaw, Synth pluck, Muted guitar and Pizzicato strings. Trance: seven-voice leads. Rap and R&B: few notes, Crisp snare."
+  },
+  {
+   "name": "Modern sound",
+   "also": ["modern", "contemporary", "current", "2020s"],
+   "means": "Deep clean sub, dry voices up front, wide sides",
+   "start": {"brightness": 0.6},
+   "turn": [
+    {"track": "bass", "fx": {"width": 0}, "why": "Clean and in the middle"},
+    {"track": "music", "fx": {"bands_on": true, "band1": "LowCut", "band1_freq": 160, "width": 1.5}, "why": "Leaves the lows to the bass"},
+    {"track": "reverb", "fx": {"reverb_low_cut": 400}, "why": "Out of the way"}
+   ],
+   "levels": {"Kick": 1, "bass": 1},
+   "then": "Fewer parts than you think. One sound should be unusual."
+  },
+  {
+   "name": "Tense",
+   "also": ["suspenseful", "nervous", "ominous", "uneasy"],
+   "means": "Waiting for something to happen",
+   "start": {"scale": "phrygian", "energy": 0.35, "brightness": 0.35},
+   "turn": [{"track": "pad", "fx": {"width": 0.7}, "why": "Narrow and close"}],
+   "levels": {"bass": -3, "pad": 2},
+   "then": "Hold one note over changing chords, add a note a half step away, and open a filter over 8 bars. Take the bass out before the release."
+  },
+  {
+   "name": "Hypnotic",
+   "also": ["trance-like", "monotone", "mesmerising"],
+   "means": "Repeats with tiny changes",
+   "turn": [{"track": "pluck", "fx": {"delay_on": true, "delay_mix": 0.32, "feedback": 0.55}, "why": "Echoes that fill the gaps"}],
+   "levels": {"lead": -3},
+   "then": "One or two bars repeated, no fills, and one filter that moves over 16 to 32 bars."
+  },
+  {
+   "name": "Far away",
+   "also": ["distant", "behind a wall", "muffled", "next room", "from outside", "under water"],
+   "means": "Little treble, less level and more room, as if heard through a wall",
+   "turn": [
+    {
+     "track": "music",
+     "fx": {"bands_on": true, "band7": "HighCut", "band7_freq": 1100, "reverb_on": true, "reverb_mix": 0.35},
+     "why": "The wall takes the treble, the room is added"
+    }
+   ],
+   "levels": {"chords": -3, "pad": -3, "strings": -3, "pluck": -3, "lead": -3},
+   "then": "Meant for one or two tracks: give 'tracks'."
+  },
+  {
+   "name": "Bouncy",
+   "also": ["springy", "skippy"],
+   "means": "Springs off the beat",
+   "start": {"energy": 0.65},
+   "turn": [
+    {
+     "track": "bass",
+     "fx": {"duck_on": true, "duck_from": "Kick", "duck": 0.5, "duck_release": 0.12, "shaper_on": true, "shaper_sustain": -0.4},
+     "why": "Short, and out of the kick's way"
+    }
+   ],
+   "then": "Put bass notes on steps 2, 6, 10 and 14, half as long as the gap."
+  },
+  {
+   "name": "Groovy",
+   "also": ["groove feel", "swinging", "head-nodding", "funky feel"],
+   "means": "Makes you nod",
+   "start": {"swing": 0.3},
+   "then": "Vary loudness by 20 to 30 percent with humanize, and leave one gap in each bar where a hit is expected."
+  },
+  {
+   "name": "Laid-back",
+   "also": ["lazy", "behind the beat", "easygoing"],
+   "means": "Slightly behind the beat",
+   "start": {"energy": 0.3, "swing": 0.4},
+   "levels": {"Hat": -1.5},
+   "then": "Move the snare 0.1 to 0.2 of a step late with change_notes."
+  },
+  {
+   "name": "Smooth",
+   "also": ["silky", "rounded"],
+   "means": "No sharp edges",
+   "turn": [
+    {
+     "track": "music",
+     "fx": {"shaper_on": true, "shaper_attack": -0.3, "bands_on": true, "band5": "Bell", "band5_freq": 3000, "band5_gain": -2},
+     "why": "Softer attack and less bite"
+    }
+   ]
+  },
+  {
+   "name": "Present",
+   "also": ["upfront", "forward", "clearer melody", "cut through"],
+   "means": "The melody steps forward",
+   "turn": [
+    {
+     "track": "lead",
+     "fx": {"bands_on": true, "band6": "Bell", "band6_freq": 3500, "band6_gain": 2.5},
+     "why": "The area where the ear is most sensitive"
+    },
+    {"track": "chords", "fx": {"bands_on": true, "band6": "Bell", "band6_freq": 3500, "band6_gain": -2}, "why": "Makes room for it"}
+   ],
+   "levels": {"lead": 1.5}
+  },
+  {
+   "name": "Too thin",
+   "also": ["thin", "no body", "weak", "tinny"],
+   "means": "A problem: nothing between 150 and 300 Hz",
+   "turn": [
+    {"track": "chords", "fx": {"bands_on": true, "band3": "Bell", "band3_freq": 250, "band3_gain": 3}, "why": "Body"},
+    {"track": "bass", "fx": {"drive_on": true, "drive": 4}, "why": "Overtones that small speakers can play"}
+   ],
+   "levels": {"bass": 1},
+   "then": "Or copy the chords one octave lower, quietly."
+  },
+  {
+   "name": "Too buzzy",
+   "also": ["buzzy", "noisy bass", "bass too noisy", "buzzy bass", "clean bass", "cleaner bass", "less distortion", "too distorted", "fizzy"],
+   "means": "The bass has too much above its own note",
+   "turn": [{"track": "bass", "fx": {"drive_on": false, "bands_on": true, "band7": "HighCut", "band7_freq": 400}, "why": "No distortion, and the buzz goes"}],
+   "then": "Still buzzing: lower the sound's own drive and cutoff, or use Sub bass.",
+   "clean": true
+  },
+  {
+   "name": "Too boxy",
+   "also": ["boxy", "nasal", "honky", "cardboard"],
+   "means": "A problem: too much between 400 and 1000 Hz",
+   "turn": [
+    {"track": "music", "fx": {"bands_on": true, "band4": "Bell", "band4_freq": 550, "band4_gain": -3.5}, "why": "Cuts the box"},
+    {"track": "Snare", "fx": {"bands_on": true, "band4": "Bell", "band4_freq": 500, "band4_gain": -3}, "why": "Cuts the box"}
+   ]
+  },
+  {
+   "name": "Too upbeat",
+   "also": ["less upbeat", "too happy", "too busy", "calmer drums"],
+   "means": "A problem: rides, open hats and fast fills push too hard",
+   "start": {"energy": 0.3, "brightness": 0.4},
+   "turn": [{"track": "Hat", "fx": {"high": -4}, "why": "Duller"}],
+   "levels": {"Ride": -6, "Open hat": -5, "Hat": -2, "Crash": -4},
+   "then": "Remove rides, fills and off-beat hats, and use minor chords."
+  },
+  {
+   "name": "Room for a voice",
+   "also": ["for vocals", "vocal space", "space for vocals", "room for a singer", "for a rapper", "for rap"],
+   "means": "Leaves the middle free for someone to sing or rap",
+   "start": {"without": ["lead"]},
+   "turn": [
+    {"track": "chords", "fx": {"bands_on": true, "band5": "Bell", "band5_freq": 2000, "band5_gain": -3}, "why": "Opens the area of a voice"},
+    {"track": "pluck", "fx": {"bands_on": true, "band5": "Bell", "band5_freq": 2000, "band5_gain": -3}, "why": "Opens the area of a voice"}
+   ],
+   "levels": {"lead": -4, "pluck": -2},
+   "then": "Keep melodies for the gaps between lines. Leave 3 dB of spare level on the master."
+  },
+  {
+   "name": "Sad",
+   "also": ["melancholy", "emotional", "heartbroken"],
+   "means": "Minor, slow to move, soft",
+   "start": {"scale": "minor", "energy": 0.3, "brightness": 0.35},
+   "turn": [{"track": "chords", "fx": {"bands_on": true, "band7": "HighCut", "band7_freq": 4500}, "why": "Dulled and close"}],
+   "levels": {"chords": 1.5},
+   "then": "Soft piano or Cello in front, unless the person or the song type names another lead. Melodies that fall rather than rise."
+  },
+  {
+   "name": "Happy",
+   "also": ["joyful", "uplifting mood", "sunny"],
+   "means": "Major, bright, bouncy",
+   "start": {"scale": "major", "energy": 0.65, "brightness": 0.7},
+   "levels": {"lead": 1},
+   "then": "Melodies that rise, short notes, and percussion such as Tambourine or Hand claps."
+  },
+  {
+   "name": "Epic",
+   "also": ["cinematic feel", "grand", "massive"],
+   "means": "Large forces and long build-ups",
+   "start": {"energy": 0.8},
+   "turn": [{"track": "reverb", "fx": {"size": 0.9}, "why": "A hall"}],
+   "levels": {"strings": 3, "pad": 2},
+   "then": "Add Epic choir, French horns and Taiko, and automate dynamics so they grow."
+  }
+ ],
+ "genres": [
+  {
+   "style": "Drum and bass",
+   "defines": [
+    "Fast broken drums, around 174 BPM, with the snare on beats 2 and 4, so the drums run while the harmony moves at half that speed.",
+    "The bass is the main character: a clean sub nobody notices and a moving, gritty layer above it.",
+    "Tension comes from sections: a sparse intro, a build, then everything at once at the drop."
+   ],
+   "details": [
+    "mood: cold and aggressive, or playful",
+    "bass: growling and moving, or a deep steady roll",
+    "drums: hard and clean, or busy with small extra hits",
+    "build: straight into the drop, or a long tense intro",
+    "main sound: a dark piano, a synth, or only the bass"
+   ],
+   "kinds": [
+    {
+     "name": "Neurofunk",
+     "also": ["neuro", "tech dnb", "techstep"],
+     "means": "Cold, technical and aggressive, with a bass that changes shape every bar",
+     "start": {"bpm": 174, "energy": 0.85, "brightness": 0.4, "sounds": {"bass": "Reese bass", "chords": "Dark piano"}, "without": ["pluck", "strings"]},
+     "turn": [
+      {
+       "track": "bass",
+       "sound": {"lfo_sync": true, "lfo_steps": 3, "lfo_cutoff": 2.5},
+       "fx": {"drive": 14, "drive_hard": true, "phaser_rate": 0.12, "phaser_feedback": 0.6, "phaser_mix": 0.35, "multi_lift": 0.4, "multi_mix": 0.6},
+       "why": "Movement and grit in the middle layer, held together by compression"
+      },
+      {
+       "track": "Snare",
+       "fx": {"shaper_attack": 0.4, "shaper_sustain": -0.2, "clipper_on": true, "clipper_gain": 3, "clipper_ceiling": -6},
+       "why": "A hard, short crack"
+      }
+     ],
+     "levels": {"bass": 4, "Sub": -2, "pad": -4, "chords": -3},
+     "then": "Automate the bass's cutoff or lfo_steps so no two bars growl the same way. Leave short holes before the snare.",
+     "grit": true
+    },
+    {
+     "name": "Jump up",
+     "also": ["jumpup", "jump-up"],
+     "means": "Playful and bouncy, with a loud, simple bass riff that answers itself",
+     "start": {"bpm": 175, "energy": 0.9, "brightness": 0.55, "sounds": {"bass": "Wobble bass"}, "without": ["strings", "pluck", "pad"]},
+     "turn": [
+      {
+       "track": "bass",
+       "sound": {"lfo_sync": true, "lfo_steps": 2, "lfo_cutoff": 3, "resonance": 0.4},
+       "fx": {"drive": 10},
+       "why": "A quick wobble that is the hook"
+      },
+      {"track": "Kick", "fx": {"shaper_attack": 0.3}, "why": "Punch through the bass"}
+     ],
+     "levels": {"bass": 2, "chords": -4},
+     "then": "Write the bass as question and answer: one bar low, one bar an octave up. Repeat it exactly.",
+     "grit": true
+    },
+    {
+     "name": "Roller",
+     "also": ["rolling dnb", "rollers", "minimal roller"],
+     "means": "Steady and hypnotic: one bass phrase that keeps rolling, small changes only",
+     "start": {"bpm": 174, "energy": 0.55, "brightness": 0.3, "sounds": {"bass": "Reese bass"}, "without": ["strings"]},
+     "turn": [
+      {
+       "track": "bass",
+       "sound": {"detune": 14, "cutoff": 420},
+       "fx": {"drive": 3, "bands_on": true, "band7": "HighCut", "band7_freq": 900, "duck": 0.6},
+       "why": "Round and dark, so it can repeat for minutes"
+      },
+      {"track": "Hat", "fx": {"high": -3}, "why": "Behind the groove, not in front"}
+     ],
+     "levels": {"lead": -3, "chords": -2},
+     "then": "Ghost snares carry the roll. Change one thing every 8 bars and never the bass rhythm."
+    },
+    {
+     "name": "Dancefloor drum and bass",
+     "also": ["dancefloor dnb", "dancefloor", "mainstream dnb"],
+     "means": "Big, bright and melodic, made for large rooms",
+     "start": {"bpm": 174, "energy": 0.85, "brightness": 0.7, "sounds": {"bass": "Reese bass", "chords": "Supersaw chords", "lead": "Supersaw"}},
+     "turn": [
+      {
+       "track": "chords",
+       "fx": {"duck_on": true, "duck_from": "Kick", "duck": 0.55, "duck_release": 0.14, "width": 1.6},
+       "why": "Wide and pumping with the kick"
+      },
+      {"track": "lead", "fx": {"mid": 2, "mid_freq": 3000}, "why": "Sits on top of the wall of sound"}
+     ],
+     "levels": {"lead": 1.5},
+     "then": "The melody in the breakdown returns in the drop, one octave up."
+    }
+   ],
+   "avoid": [
+    "A kick on every beat. That is house or techno at the wrong speed.",
+    "Stereo or reverb below 100 Hz: it makes the low end weak on big speakers.",
+    "Ride and crash cymbals as loud as the snare. They turn into noise at this speed.",
+    "Long low piano chords under the bass: both sit at 100 to 400 Hz and blur."
+   ],
+   "check": ["Snare within 1 to 3 dB of the kick.", "Sub 20-60 Hz and bass 60-150 Hz are the two strongest bands.", "No warning about a wide bass."]
+  },
+  {
+   "style": "Liquid drum and bass",
+   "defines": [
+    "The speed of drum and bass with the feeling of soul or jazz: real-sounding keys, warm sub, soft pads.",
+    "Drums roll but stay behind the music. Ghost notes, very quiet snare hits between the main ones, make the roll.",
+    "Chords are rich, with sevenths and ninths, and change slowly."
+   ],
+   "details": [
+    "mood: warm and hopeful, or rainy and sad",
+    "main sound: piano, sax, or a soft voice-like synth",
+    "bass: deep and smooth, hardly noticed",
+    "drums: light and rolling",
+    "build: starts with piano alone, drums after about 20 seconds"
+   ],
+   "kinds": [
+    {
+     "name": "Soulful liquid",
+     "also": ["soulful dnb", "soulful", "vocal liquid", "warm liquid"],
+     "means": "Warm and hopeful, with electric piano and room for a voice",
+     "start": {"bpm": 174, "energy": 0.5, "brightness": 0.6, "sounds": {"chords": "Suitcase piano", "pad": "Warm pad"}},
+     "turn": [
+      {"track": "chords", "fx": {"mid": 1.5, "mid_freq": 400, "chorus_mix": 0.25, "chorus_depth": 0.3}, "why": "Warm body, no hard edge"},
+      {"track": "bass", "fx": {"drive": 3}, "why": "Round, with a little warmth to be heard on small speakers"}
+     ],
+     "levels": {"lead": -1}
+    },
+    {
+     "name": "Jazzy liquid",
+     "also": ["jazzy dnb", "jazz dnb", "jazzstep"],
+     "means": "A small jazz band at double speed",
+     "start": {
+      "bpm": 172,
+      "energy": 0.4,
+      "brightness": 0.5,
+      "kit": "Jazz drums",
+      "sounds": {"chords": "Grand piano", "lead": "Alto sax", "bass": "Upright bass"}
+     },
+     "turn": [
+      {"track": "lead", "fx": {"feedback": 0.1, "width": 0.8}, "why": "A player in the same room, not an effect"},
+      {"track": "Hat", "fx": {"high": -3}, "why": "Keep the cymbals soft"}
+     ],
+     "levels": {"Hat": -2},
+     "then": "Humanize the piano and sax: loudness 0.15, time 0.1."
+    },
+    {
+     "name": "Atmospheric drum and bass",
+     "also": ["atmospheric dnb", "atmospheric dnb beat", "space dnb", "ambient dnb"],
+     "means": "Wide pads and distance, drums as a pulse underneath",
+     "start": {"bpm": 170, "energy": 0.35, "brightness": 0.45, "minutes": 4.5, "sounds": {"pad": "Glass pad", "lead": "Flute"}},
+     "turn": [
+      {"track": "reverb", "fx": {"size": 0.92, "predelay": 0.04}, "why": "A very large space"},
+      {"track": "pad", "fx": {"phaser_rate": 0.05, "phaser_mix": 0.3, "width": 1.8}, "why": "Slow movement"}
+     ],
+     "levels": {"pad": 3, "lead": -2, "Snare": -1.5},
+     "then": "Let the intro last 16 bars or more without drums."
+    }
+   ],
+   "avoid": [
+    "Gritty Reese or growl basses as the main bass.",
+    "Shiny detuned synth chords when the person asked for something serious: they sound cheap here. Prefer measured pianos.",
+    "A loud ride or shaker running through the whole song."
+   ],
+   "check": [
+    "The bass is within 3 dB of the kick.",
+    "Presence 2-5 kHz clearly below the mids: nothing should sting.",
+    "Loudness near -10 to -12 LUFS, with limiter_reduction_db under 2."
+   ]
+  },
+  {
+   "style": "Dark liquid",
+   "defines": [
+    "Drum and bass by what is left out: a long, very low note, dry and quiet drums, and a piano that sounds far away.",
+    "The bass is one long held note at a time, with rests. The silence is part of the line.",
+    "Cold, not warm: plain minor chords, few notes, hardly any treble."
+   ],
+   "details": [
+    "mood: cold, lonely, late at night",
+    "main sound: a low, soft piano with few notes",
+    "bass: one long deep note, sometimes silent",
+    "drums: quiet, no crashes, no fills",
+    "build: barely changes, a pause in the middle"
+   ],
+   "kinds": [
+    {
+     "name": "Deep and minimal",
+     "also": ["deep liquid", "deep minimal", "halftime mood"],
+     "means": "Almost nothing: sub, drums and one distant sound",
+     "start": {"bpm": 172, "energy": 0.3, "brightness": 0.15, "without": ["lead", "strings", "ride", "shaker"]},
+     "turn": [
+      {
+       "track": "bass",
+       "fx": {"drive": 2, "bands_on": true, "band7": "HighCut", "band7_freq": 180, "duck": 0.65, "duck_release": 0.12},
+       "why": "Only the lowest part, held"
+      },
+      {"track": "chords", "fx": {"bands_on": true, "band7": "HighCut", "band7_freq": 1800, "width": 1.2}, "why": "Far away and dull"}
+     ],
+     "levels": {"bass": 1, "Snare": -2, "Hat": -3, "chords": -2},
+     "then": "Take notes away until it feels too empty, then put one back."
+    },
+    {
+     "name": "Melancholic piano",
+     "also": ["sad dnb", "melancholic", "emotional dnb"],
+     "means": "A lonely piano leads and the drums follow",
+     "start": {"bpm": 174, "energy": 0.4, "brightness": 0.25, "sounds": {"chords": "Soft piano"}, "without": ["pluck"]},
+     "turn": [
+      {
+       "track": "chords",
+       "sound": {"damping": 0.4, "knock": 1.4},
+       "fx": {"bands_on": true, "band7": "HighCut", "band7_freq": 3200},
+       "why": "Felt on the strings, close and soft"
+      },
+      {"track": "reverb", "fx": {"size": 0.85, "damp": 0.65, "predelay": 0.035}, "why": "A cold hall behind it"}
+     ],
+     "levels": {"chords": 2, "Snare": -1.5, "Hat": -2},
+     "then": "Keep the chords low, around C3 to C5, two or three notes at a time."
+    },
+    {
+     "name": "Dark roller",
+     "also": ["dark rolling", "darker roller"],
+     "means": "The same mood with a moving bass that pushes forward",
+     "start": {"bpm": 174, "energy": 0.6, "brightness": 0.2, "sounds": {"bass": "Reese bass"}, "without": ["strings"]},
+     "turn": [
+      {
+       "track": "bass",
+       "sound": {"detune": 12, "lfo_rate": 0.15, "lfo_cutoff": 0.6},
+       "fx": {"bands_on": true, "band7": "HighCut", "band7_freq": 700, "drive": 4},
+       "why": "Slow swirl, no bright edge"
+      }
+     ],
+     "levels": {"pad": -2},
+     "then": "Put clean Sub bass under the Reese on its own channel and cut the Reese below 95 Hz."
+    }
+   ],
+   "avoid": [
+    "Shaker, ride, harp, risers and busy drum fills: they make it sound cheerful or busy.",
+    "Major chords or bright plucks.",
+    "Much sound between 120 and 500 Hz. It hides the sub and warms the track.",
+    "Loud, long kicks: a short kick leaves the low note alone."
+   ],
+   "check": [
+    "Sub 20-60 Hz is the strongest band.",
+    "Low mid 150-500 Hz at least 6 dB below the bass.",
+    "Drums sit slightly below the bass.",
+    "Treble and air are the weakest bands."
+   ]
+  },
+  {
+   "style": "Jungle",
+   "defines": [
+    "Chopped drum breaks that never repeat exactly, over dub reggae bass.",
+    "Two speeds at once: frantic drums at 160 to 170 BPM, bass and chords at half that.",
+    "Raw and sampled: grit is part of the sound."
+   ],
+   "details": [
+    "mood: raw and wild, or dreamy",
+    "drums: chopped and rushing, or steadier",
+    "bass: very low and long",
+    "extras: sirens and reggae chords, or soft pads",
+    "build: a calm intro, then the drums burst in"
+   ],
+   "kinds": [
+    {
+     "name": "Ragga jungle",
+     "also": ["ragga", "dancehall jungle"],
+     "means": "Party energy with reggae organ and sirens",
+     "start": {"bpm": 164, "energy": 0.8, "brightness": 0.5, "sounds": {"chords": "Reggae organ", "lead": "Siren", "bass": "Sub bass"}},
+     "turn": [
+      {
+       "track": "chords",
+       "fx": {"delay_on": true, "delay_steps": 3, "feedback": 0.5, "delay_mix": 0.35, "delay_tone": 0.5},
+       "why": "Off-beat stabs with dub echo"
+      }
+     ],
+     "levels": {"lead": -3},
+     "then": "Use the siren two or three times in the song, not all the time."
+    },
+    {
+     "name": "Atmospheric jungle",
+     "also": ["intelligent jungle", "deep jungle"],
+     "means": "Busy breaks under dreamy pads",
+     "start": {"bpm": 162, "energy": 0.5, "brightness": 0.45, "sounds": {"pad": "Choir pad", "chords": "Suitcase piano", "lead": "Flute"}},
+     "turn": [{"track": "pad", "fx": {"width": 1.8, "chorus_mix": 0.4}, "why": "Wide and slow"}],
+     "levels": {"pad": 3, "lead": -2}
+    },
+    {
+     "name": "Breakcore",
+     "also": ["drillcore", "breakcore jungle"],
+     "means": "Breaks cut to pieces, faster and distorted",
+     "start": {"bpm": 172, "energy": 1, "brightness": 0.6, "without": ["strings"]},
+     "turn": [
+      {"track": "Snare", "fx": {"drive": 12, "crush_bits": 9, "crush_mix": 0.3}, "why": "Broken and loud"},
+      {"track": "Kick", "fx": {"drive": 10}, "why": "Same grit as the snare"}
+     ],
+     "levels": {"Snare": 2},
+     "then": "Use 2 to 8 in the hits rows for bursts, and change the pattern every bar."
+    }
+   ],
+   "avoid": ["Perfectly even hats and a clean two-step beat.", "Drums that repeat for more than 2 bars without a change."],
+   "check": ["Snare as loud as the kick or louder.", "The bass is clean and in the middle."]
+  },
+  {
+   "style": "Trap",
+   "defines": [
+    "The snare or clap on beat 3 makes it feel slow, while hi-hats run in fast rolls.",
+    "The 808, a long tuned kick drum, is the bass line. It slides between notes.",
+    "A short, simple, minor melody repeats with small changes. Much is left empty for a voice."
+   ],
+   "details": [
+    "mood: menacing, sad, or flashy",
+    "main sound: a dark bell, a piano, or a flute",
+    "bass: long, booming and sliding",
+    "drums: fast ticking hats, or sparse",
+    "space: leave room for a rapper"
+   ],
+   "kinds": [
+    {
+     "name": "Rage",
+     "also": ["rage beat", "rage trap", "opium"],
+     "means": "Loud, bright synths and a distorted 808",
+     "start": {
+      "bpm": 152,
+      "energy": 1,
+      "brightness": 0.75,
+      "sounds": {"bass": "808 distorted", "lead": "Supersaw", "chords": "Dark piano"},
+      "without": ["strings", "pluck"]
+     },
+     "turn": [
+      {
+       "track": "bass",
+       "fx": {"drive": 16, "drive_hard": true, "bands_on": true, "band7": "HighCut", "band7_freq": 3500},
+       "why": "Clipped on purpose"
+      },
+      {"track": "lead", "fx": {"width": 1.6, "crush_bits": 11, "crush_mix": 0.25}, "why": "A wide wall with a digital edge"}
+     ],
+     "levels": {"bass": 1.5, "lead": 2},
+     "then": "The lead is a two-bar loop of short stabs, played almost all the time.",
+     "grit": true
+    },
+    {
+     "name": "Plugg",
+     "also": ["pluggnb", "plug"],
+     "means": "Dreamy and soft, with bells and rich chords",
+     "start": {"bpm": 144, "energy": 0.35, "brightness": 0.6, "sounds": {"chords": "Electric piano", "lead": "Vibraphone", "bass": "808"}},
+     "turn": [
+      {"track": "chords", "fx": {"chorus_mix": 0.4, "chorus_depth": 0.5}, "why": "Soft and swimming"},
+      {"track": "bass", "fx": {"drive": 2}, "why": "Round, no grit"}
+     ],
+     "levels": {"bass": -1, "chords": 1.5},
+     "then": "Fewer hat rolls. Use maj7 and min9 chords."
+    },
+    {
+     "name": "Dark trap",
+     "also": ["horror trap", "hard trap", "metro type"],
+     "means": "Menacing: low piano, choir and strings",
+     "start": {
+      "bpm": 138,
+      "energy": 0.7,
+      "brightness": 0.2,
+      "sounds": {"chords": "Dark piano", "strings": "Tremolo strings", "pad": "Choir pad", "lead": "Bell"}
+     },
+     "turn": [
+      {"track": "chords", "fx": {"bands_on": true, "band7": "HighCut", "band7_freq": 3000}, "why": "Dull and close"},
+      {"track": "bass", "fx": {"drive": 4}, "why": "Present on small speakers"}
+     ],
+     "levels": {"pad": 1},
+     "then": "Use the second note of the phrygian scale, one semitone above the key, as the scary note."
+    },
+    {
+     "name": "EDM trap",
+     "also": ["festival trap", "trap edm"],
+     "means": "Hip-hop drums with a festival drop",
+     "start": {"bpm": 145, "energy": 1, "brightness": 0.65, "sounds": {"lead": "Hoover", "strings": "Epic brass", "bass": "808 distorted"}},
+     "turn": [{"track": "Clap", "fx": {"reverb_on": true, "reverb_mix": 0.2}, "why": "Large"}, {"track": "bass", "fx": {"drive": 12}, "why": "Driven"}],
+     "levels": {"bass": 2, "lead": 2},
+     "then": "In the drop leave only lead, 808 and clap.",
+     "grit": true
+    },
+    {
+     "name": "Melodic trap beat",
+     "also": ["melodic rap", "guitar trap", "sad trap", "piano beat", "sad piano beat", "sad beat"],
+     "means": "A guitar or piano loop carries the feeling",
+     "start": {"bpm": 142, "energy": 0.5, "brightness": 0.45, "sounds": {"chords": "Nylon guitar", "lead": "Flute"}},
+     "turn": [
+      {
+       "track": "chords",
+       "fx": {"bands_on": true, "band1": "LowCut", "band1_freq": 160, "band7": "HighCut", "band7_freq": 6000},
+       "why": "Sampled feel: narrow and soft at both ends"
+      }
+     ],
+     "levels": {"chords": 2}
+    }
+   ],
+   "avoid": [
+    "A bass guitar or a sub under the 808: two low notes fight.",
+    "A busy melody all the way through: no space for the rapper.",
+    "A loud open hat on every beat."
+   ],
+   "check": ["The 808 is within 2 dB of the kick.", "Lead 4 to 9 dB below the kick.", "With a voice planned, presence 2-5 kHz stays low."]
+  },
+  {
+   "style": "Drill",
+   "defines": [
+    "808s that slide up and down like a voice.",
+    "Drums that stumble: the second snare of every two bars comes late, hats come in groups of three.",
+    "Tense strings, piano or choir in minor or phrygian."
+   ],
+   "details": [
+    "mood: threatening, or sad with piano",
+    "bass: sliding from note to note",
+    "drums: skipping hats with gaps",
+    "main sound: piano, strings, or a dark choir",
+    "space: leave room for a rapper"
+   ],
+   "kinds": [
+    {
+     "name": "UK drill",
+     "also": ["uk drill beat", "london drill"],
+     "means": "Colder and more broken, with big 808 slides",
+     "start": {"bpm": 142, "energy": 0.65, "brightness": 0.3, "sounds": {"strings": "Staccato strings", "chords": "Dark piano"}},
+     "turn": [
+      {"track": "bass", "fx": {"drive": 4}, "why": "Slides stay audible on a phone"},
+      {"track": "strings", "fx": {"width": 1.2}, "why": "Short and close"}
+     ],
+     "levels": {"Rim": 1.5},
+     "then": "Slide the last 808 of each two bars up 12 semitones and back."
+    },
+    {
+     "name": "New York drill",
+     "also": ["ny drill", "brooklyn drill", "ny drill beat", "brooklyn drill beat", "bronx drill"],
+     "means": "Louder and more aggressive, often around a chopped sample",
+     "start": {"bpm": 144, "energy": 0.85, "brightness": 0.45, "sounds": {"chords": "Choir pad", "bass": "808 distorted"}},
+     "turn": [
+      {"track": "bass", "fx": {"drive": 14}, "why": "Distorted and up front"},
+      {"track": "Kick", "fx": {"shaper_attack": 0.3, "shaper_sustain": -0.3}, "why": "Short and hard"}
+     ],
+     "levels": {"bass": 2},
+     "then": "Resample the choir, pitch it up 3 to 5 semitones and chop it with slice_sample.",
+     "grit": true
+    },
+    {
+     "name": "Melodic drill",
+     "also": ["sad drill", "piano drill", "rnb drill"],
+     "means": "Drill drums under a sad, pretty loop",
+     "start": {"bpm": 140, "energy": 0.5, "brightness": 0.45, "sounds": {"chords": "Soft piano", "lead": "Violin"}},
+     "turn": [{"track": "chords", "fx": {"bands_on": true, "band7": "HighCut", "band7_freq": 5500}, "why": "The loop leads"}],
+     "levels": {"chords": 2, "bass": -1}
+    }
+   ],
+   "avoid": ["A plain snare on beats 2 and 4.", "Straight eighth-note hats.", "808 notes that never slide."],
+   "check": ["The 808 and kick within 2 dB of each other.", "The bass is in the middle."]
+  },
+  {
+   "style": "Boom bap",
+   "defines": [
+    "Hard kick and snare with a human swing, around 90 BPM.",
+    "One short loop, as if cut from an old soul or jazz record.",
+    "Dusty: dull highs, some noise, little reverb."
+   ],
+   "details": [
+    "mood: jazzy and relaxed, or gritty",
+    "main sound: a dusty piano, a horn, or a vibraphone",
+    "drums: loud kick and snare, slightly late",
+    "bass: plucked double bass",
+    "era: early 90s New York"
+   ],
+   "kinds": [
+    {
+     "name": "Jazz rap",
+     "also": ["jazzy hip hop", "jazz hop", "jazzy beat"],
+     "means": "Upright bass, soft horns and electric piano",
+     "start": {"bpm": 90, "energy": 0.4, "brightness": 0.45, "sounds": {"bass": "Upright bass", "chords": "Electric piano", "lead": "Muted trumpet"}},
+     "turn": [
+      {
+       "track": "chords",
+       "fx": {"bands_on": true, "band1": "LowCut", "band1_freq": 140, "band7": "HighCut", "band7_freq": 4500},
+       "why": "As if from a record"
+      }
+     ]
+    },
+    {
+     "name": "Grimy boom bap",
+     "also": ["hardcore hip hop", "griselda", "gritty rap"],
+     "means": "Dark, slow and rough, few sounds",
+     "start": {"bpm": 84, "energy": 0.6, "brightness": 0.2, "sounds": {"chords": "Dark piano", "strings": "Strings"}, "without": ["lead"]},
+     "turn": [
+      {"track": "drums", "fx": {"crush_bits": 10, "crush_mix": 0.35}, "why": "An old sampler's grain"},
+      {"track": "chords", "fx": {"drive": 5, "bands_on": true, "band7": "HighCut", "band7_freq": 2800}, "why": "Dirty loop"}
+     ],
+     "levels": {"Snare": 1.5}
+    },
+    {
+     "name": "G-funk",
+     "also": ["west coast", "g funk"],
+     "means": "Laid-back, sunny and synthetic, with a high whistle",
+     "start": {"bpm": 94, "energy": 0.5, "brightness": 0.6, "sounds": {"bass": "Funk bass", "lead": "G-funk whistle", "chords": "Electric piano"}},
+     "turn": [{"track": "lead", "sound": {"lfo_pitch": 0.25}, "fx": {"feedback": 0.3}, "why": "The gliding whistle"}],
+     "levels": {"bass": 1.5},
+     "then": "Set the lead's glide near 0.1 and write long notes that slide."
+    }
+   ],
+   "avoid": ["Fast hat rolls and 808 slides: that is trap.", "Shiny, wide synths.", "Reverb on the kick."],
+   "check": ["Snare within 2 dB of the kick.", "Treble and air clearly below the mids."]
+  },
+  {
+   "style": "Lo-fi",
+   "defines": [
+    "Slow, soft and imperfect: a jazz loop on a worn tape.",
+    "Drums are quiet and slightly late.",
+    "Nothing surprises. It should be easy to ignore and nice to notice."
+   ],
+   "details": [
+    "mood: cosy, sleepy, or a bit sad",
+    "main sound: soft piano, electric piano, or guitar",
+    "drums: quiet and lazy, or none",
+    "extras: vinyl crackle",
+    "use: background for studying, no surprises"
+   ],
+   "kinds": [
+    {
+     "name": "Study beats",
+     "also": ["lofi study", "beats to study", "chill lofi"],
+     "means": "Even and calm from start to end",
+     "start": {"bpm": 76, "energy": 0.2, "brightness": 0.4},
+     "turn": [{"track": "master", "fx": {"bands_on": true, "band7": "HighCut", "band7_freq": 9000, "drive": 3}, "why": "Tape: soft top, gentle grit"}],
+     "levels": {"Snare": -2, "Kick": -1}
+    },
+    {
+     "name": "Rainy lo-fi",
+     "also": ["sad lofi", "rainy", "night lofi"],
+     "means": "Lonely piano, minor chords, more room",
+     "start": {"bpm": 70, "energy": 0.15, "brightness": 0.25, "sounds": {"chords": "Dark piano", "lead": "Vibraphone"}},
+     "turn": [
+      {
+       "track": "chords",
+       "fx": {"chorus_rate": 0.4, "chorus_depth": 0.35, "chorus_mix": 0.35, "bands_on": true, "band7": "HighCut", "band7_freq": 2800},
+       "why": "Wobbling tape"
+      }
+     ],
+     "levels": {"Vinyl": 2}
+    },
+    {
+     "name": "Sunny lo-fi",
+     "also": ["happy lofi", "summer lofi", "bossa lofi"],
+     "means": "Nylon guitar and major chords",
+     "start": {"bpm": 84, "scale": "major", "energy": 0.3, "brightness": 0.55, "sounds": {"chords": "Jazz guitar", "lead": "Nylon guitar"}},
+     "turn": [{"track": "lead", "fx": {"feedback": 0.1, "width": 0.7}, "why": "Close and dry"}],
+     "levels": {"lead": 1}
+    }
+   ],
+   "avoid": ["Loud, clicky drums or bright hats.", "Drops, risers and big builds.", "A melody on every bar."],
+   "check": ["Loudness -12 to -15 LUFS.", "Air 10-20 kHz is the weakest band.", "Drums no more than 3 dB above the chords."]
+  },
+  {
+   "style": "Phonk",
+   "defines": ["A short cowbell melody over a heavily distorted 808.", "Loud and rough on purpose.", "Dark, repetitive and good for driving."],
+   "details": [
+    "mood: aggressive for driving or training, or slow and eerie",
+    "main sound: a cowbell tune",
+    "bass: distorted and loud",
+    "speed: fast like drift phonk, or slow like old Memphis tapes",
+    "drums: hard kick on every beat"
+   ],
+   "kinds": [
+    {
+     "name": "Drift phonk",
+     "also": ["drift phonk beat", "gym phonk", "aggressive phonk"],
+     "means": "Fast, distorted and relentless",
+     "start": {"bpm": 145, "energy": 1, "brightness": 0.5},
+     "turn": [
+      {"track": "bass", "fx": {"drive": 20, "drive_hard": true}, "why": "Pushed far into distortion"},
+      {"track": "lead", "fx": {"drive": 6, "high": 3}, "why": "A sharp, metallic cowbell"},
+      {"track": "master", "fx": {"clipper_gain": 3}, "why": "One solid block"}
+     ],
+     "levels": {"bass": 2, "lead": 1},
+     "grit": true
+    },
+    {
+     "name": "Brazilian phonk beat",
+     "also": ["brazilian phonk", "brazilian funk", "montagem", "automotivo"],
+     "means": "A syncopated Brazilian funk beat with a huge, broken bass",
+     "start": {"bpm": 130, "energy": 0.95, "brightness": 0.5, "without": ["pad"]},
+     "drums": {"Kick": "X--X--X---X-X---"},
+     "turn": [{"track": "bass", "fx": {"drive": 18, "drive_hard": true, "crush_bits": 10, "crush_mix": 0.3}, "why": "Broken on purpose, still tuned"}],
+     "levels": {"bass": 2.5},
+     "then": "Leave the beat almost bare: a voice or one stab over it is enough.",
+     "grit": true
+    },
+    {
+     "name": "Memphis phonk",
+     "also": ["memphis", "memphis rap", "classic phonk", "old phonk"],
+     "means": "Slow, dusty and eerie, like an old cassette",
+     "start": {"bpm": 122, "energy": 0.4, "brightness": 0.25},
+     "drums": {"Vinyl": "X==============="},
+     "turn": [
+      {"track": "bass", "fx": {"drive": 4}, "why": "Less distortion, more weight"},
+      {"track": "master", "fx": {"bands_on": true, "band7": "HighCut", "band7_freq": 8000, "crush_bits": 12, "crush_mix": 0.25}, "why": "Cassette"}
+     ],
+     "levels": {"Vinyl": 3}
+    }
+   ],
+   "avoid": ["Clean, polite basses.", "Long cowbell notes or many different melodies.", "Bright major chords."],
+   "check": ["Loudness -7 to -9 LUFS.", "The bass is the loudest track or equal to the kick."]
+  },
+  {
+   "style": "House",
+   "defines": [
+    "A kick on every beat, open hats between them, 120 to 128 BPM.",
+    "Chords and bass breathe with the kick: they dip on each hit and swell back.",
+    "Long sections for dancing. Change comes slowly."
+   ],
+   "details": [
+    "mood: warm and deep, or bright and happy",
+    "main sound: piano, organ, or a short synth",
+    "bass: bouncing, or deep and round",
+    "era: 90s, or modern",
+    "build: a break in the middle, then everything returns"
+   ],
+   "kinds": [
+    {
+     "name": "Deep house beat",
+     "also": ["deep house", "soulful house", "deep"],
+     "means": "Warm, soft and hypnotic",
+     "start": {
+      "bpm": 122,
+      "energy": 0.35,
+      "brightness": 0.35,
+      "sounds": {"chords": "Electric piano", "pad": "Warm pad", "bass": "House bass"},
+      "form": "club_slow_burn"
+     },
+     "turn": [
+      {"track": "chords", "fx": {"bands_on": true, "band7": "HighCut", "band7_freq": 3500, "chorus_mix": 0.3}, "why": "Soft chords with a slow swim"},
+      {"track": "bass", "fx": {"bands_on": true, "band7": "HighCut", "band7_freq": 900}, "why": "Round"}
+     ],
+     "levels": {"chords": 1, "Clap": -2},
+     "then": "Use min9 and min11 chords."
+    },
+    {
+     "name": "Piano house beat",
+     "also": ["piano house", "classic house"],
+     "means": "Bright, joyful piano chords in the lead",
+     "start": {"bpm": 125, "scale": "major", "energy": 0.8, "brightness": 0.7, "sounds": {"chords": "Bright grand"}},
+     "turn": [{"track": "chords", "fx": {"mid": 2, "mid_freq": 2500}, "why": "Cuts through a club mix"}],
+     "levels": {"chords": 2.5}
+    },
+    {
+     "name": "Hard house",
+     "also": ["uk hard house", "donk", "scouse house", "bouncy house", "nrg", "hard nrg"],
+     "means": "Pounding kick, a bass that jumps between the kicks, hoovers and rolling snares",
+     "start": {
+      "bpm": 150,
+      "scale": "minor",
+      "energy": 1,
+      "brightness": 0.65,
+      "sounds": {"bass": "House bass", "lead": "Hoover", "chords": "House piano"},
+      "swing": 0,
+      "without": ["pad", "strings", "pluck"]
+     },
+     "drums": {"Kick": "X---X---X---X---", "Clap": "----X-------X---", "Open hat": "--X---X---X---X-", "Conga": "", "Shaker": ""},
+     "rows": {"bass": ["--1---1---1---1-", "--1---1---1--11-"]},
+     "turn": [
+      {"track": "Kick", "fx": {"clipper_on": true, "clipper_gain": 4, "drive_on": true, "drive": 4}, "why": "Hard and overdriven"},
+      {"track": "bass", "fx": {"drive": 8, "shaper_on": true, "shaper_sustain": -0.5}, "why": "Short and hollow"},
+      {"track": "lead", "fx": {"width": 1.4}, "why": "Rave hoover, wide"}
+     ],
+     "levels": {"bass": 2, "lead": 2, "Kick": 1},
+     "then": "Add a snare roll of 2 bars before each main part and one shouted sample. Original tracks run 145 to 155 BPM and last 6 minutes or more.",
+     "grit": true
+    },
+    {
+     "name": "Tech house",
+     "also": ["tech-house", "jackin house"],
+     "means": "Bass groove and percussion, hardly any chords",
+     "start": {"bpm": 126, "energy": 0.75, "brightness": 0.5, "without": ["pad", "strings", "chords"], "sounds": {"bass": "House bass"}},
+     "turn": [
+      {"track": "bass", "fx": {"drive": 4, "shaper_sustain": -0.4}, "why": "Short, dry and punchy"},
+      {"track": "Kick", "fx": {"shaper_sustain": -0.2}, "why": "Tight"}
+     ],
+     "levels": {"bass": 2, "Shaker": 2},
+     "then": "The bass line plays short off-beat notes with one odd note at the end of every two bars."
+    },
+    {
+     "name": "French house beat",
+     "also": ["french house", "filter house", "disco house"],
+     "means": "A filtered disco loop",
+     "start": {"bpm": 123, "energy": 0.7, "brightness": 0.55, "sounds": {"bass": "Funk bass", "strings": "Strings", "chords": "Clavinet"}},
+     "turn": [
+      {"track": "chords", "fx": {"phaser_rate": 0.15, "phaser_mix": 0.45, "threshold": -30}, "why": "Phasing, squashed loop"},
+      {"track": "strings", "fx": {"duck": 0.75, "duck_release": 0.2}, "why": "Pumps hard with the kick"}
+     ],
+     "levels": {"strings": 3},
+     "then": "Automate a low-pass on the strings from 300 Hz to 12000 Hz over 16 bars."
+    },
+    {
+     "name": "Bass house",
+     "also": ["future house", "g house"],
+     "means": "House drums with a talking, metallic bass hook",
+     "start": {"bpm": 126, "energy": 0.9, "brightness": 0.5, "sounds": {"bass": "Growl bass"}, "without": ["pad", "strings"]},
+     "turn": [{"track": "bass", "fx": {"drive": 10, "shaper_sustain": -0.4, "width": 0}, "why": "Short and rude"}],
+     "levels": {"bass": 2.5, "chords": -3},
+     "grit": true
+    },
+    {
+     "name": "Tropical house",
+     "also": ["trop house", "beach house"],
+     "means": "Relaxed and sunny, with a flute or steel drum as the hook",
+     "start": {"bpm": 116, "scale": "major", "energy": 0.4, "brightness": 0.65, "sounds": {"lead": "Pan flute", "pluck": "Marimba", "chords": "Soft piano"}},
+     "turn": [{"track": "bass", "fx": {"bands_on": true, "band7": "HighCut", "band7_freq": 900}, "why": "Round and soft"}],
+     "levels": {"Kick": -1.5, "lead": 2}
+    },
+    {
+     "name": "Acid house",
+     "also": ["chicago acid", "squelchy house"],
+     "means": "One squelching bass line, changed by hand for minutes",
+     "start": {"bpm": 122, "energy": 0.65, "brightness": 0.5, "sounds": {"bass": "Acid bass"}, "without": ["strings", "pad", "lead"]},
+     "turn": [
+      {
+       "track": "bass",
+       "sound": {"resonance": 0.8, "env_amount": 3, "env_decay": 0.3},
+       "fx": {"drive": 8},
+       "why": "High resonance and a short filter decay give the squelch"
+      }
+     ],
+     "levels": {"bass": 2},
+     "then": "Automate the bass's cutoff between 200 and 2000 Hz over 16 bars, then raise resonance.",
+     "grit": true
+    },
+    {
+     "name": "Progressive house",
+     "also": ["melodic house"],
+     "means": "Slow builds, long melodies, wide pads",
+     "start": {
+      "bpm": 123,
+      "energy": 0.55,
+      "brightness": 0.45,
+      "minutes": 5,
+      "form": "club_slow_burn",
+      "sounds": {"chords": "Suitcase piano", "pluck": "Marimba"}
+     },
+     "turn": [
+      {"track": "pad", "fx": {"width": 1.8}, "why": "Wide and slow"},
+      {"track": "pluck", "fx": {"delay_mix": 0.4, "feedback": 0.5}, "why": "Echoes fill the gaps"}
+     ],
+     "levels": {"pluck": 2}
+    }
+   ],
+   "avoid": ["A busy bass on the same step as every kick.", "Trap hat rolls.", "Changing the chords or drums every 4 bars."],
+   "check": ["The kick is the loudest track.", "Bass 1 to 3 dB below it.", "Loudness by bar stays even inside a section."]
+  },
+  {
+   "style": "Techno",
+   "defines": [
+    "A heavy kick on every beat and a low rumble under it.",
+    "Rhythm and texture instead of chords. One line repeats and slowly changes.",
+    "Dark, mechanical and long."
+   ],
+   "details": [
+    "mood: dark and driving, or dreamy",
+    "main sound: a squelching acid line, a cold synth, or almost nothing",
+    "kick: hard and pounding, or soft and deep",
+    "speed: about 130, or 150 for hard techno",
+    "build: slow, one new sound every 16 bars"
+   ],
+   "kinds": [
+    {
+     "name": "Hard techno beat",
+     "also": ["hard techno", "peak time techno", "schranz"],
+     "means": "Fast, distorted and physical",
+     "start": {"bpm": 148, "energy": 1, "brightness": 0.5, "without": ["strings", "pad"]},
+     "turn": [
+      {"track": "Kick", "fx": {"drive": 10, "clipper_gain": 4, "clipper_ceiling": -3}, "why": "Driven until it growls"},
+      {"track": "bass", "fx": {"drive": 4, "duck": 0.85, "duck_release": 0.14}, "why": "Rumble that fills the space between kicks"}
+     ],
+     "levels": {"Kick": 1}
+    },
+    {
+     "name": "Acid techno",
+     "also": ["acid", "303"],
+     "means": "A squelching bass line that opens and closes",
+     "start": {"bpm": 136, "energy": 0.75, "brightness": 0.55, "sounds": {"lead": "Acid bass", "bass": "Techno rumble"}, "without": ["chords"]},
+     "turn": [
+      {
+       "track": "lead",
+       "sound": {"resonance": 0.8, "env_amount": 3.5, "env_decay": 0.18},
+       "fx": {"drive": 12},
+       "why": "The squelch: sharp resonance and drive"
+      }
+     ],
+     "levels": {"lead": 3},
+     "then": "Automate the lead's cutoff from 200 to 3000 over 16 bars. That movement is the song."
+    },
+    {
+     "name": "Minimal techno beat",
+     "also": ["minimal techno", "minimal", "microhouse"],
+     "means": "Few, small, precise sounds",
+     "start": {"bpm": 128, "energy": 0.4, "brightness": 0.4, "without": ["pad", "lead", "strings"]},
+     "turn": [
+      {"track": "Kick", "fx": {"shaper_sustain": -0.4}, "why": "Short and soft"},
+      {"track": "pluck", "fx": {"delay_mix": 0.2, "width": 1.2}, "why": "Tiny and dry"}
+     ],
+     "levels": {"Kick": -1}
+    },
+    {
+     "name": "Melodic techno",
+     "also": ["afterlife style", "dark melodic techno"],
+     "means": "Techno drums under a dark, moving synth line",
+     "start": {"bpm": 125, "scale": "minor", "energy": 0.6, "brightness": 0.4, "sounds": {"pluck": "Synth pluck", "lead": "Dark lead"}},
+     "turn": [
+      {"track": "pluck", "fx": {"delay_mix": 0.35, "feedback": 0.5}, "why": "The moving line, trailing echoes"},
+      {"track": "pad", "fx": {"duck_on": true, "duck_from": "Kick", "duck": 0.45, "duck_release": 0.2}, "why": "Breathes with the kick"}
+     ],
+     "levels": {"pluck": 3, "pad": 1.5},
+     "then": "Open the line's filter through the whole breakdown, 24 bars or more."
+    },
+    {
+     "name": "Dub techno",
+     "also": ["dubtechno", "deep techno"],
+     "means": "Chords drowned in echo, like weather",
+     "start": {"bpm": 126, "energy": 0.3, "brightness": 0.3, "sounds": {"chords": "Synth pluck", "bass": "Sub bass"}, "without": ["lead", "pluck"]},
+     "turn": [
+      {
+       "track": "chords",
+       "fx": {"delay_mix": 0.6, "feedback": 0.72, "delay_tone": 0.4, "bands_on": true, "band7": "HighCut", "band7_freq": 2200},
+       "why": "One stab, endless echoes that get duller"
+      },
+      {"track": "reverb", "fx": {"size": 0.9, "damp": 0.7}, "why": "Long and dark"}
+     ],
+     "levels": {"chords": 3},
+     "then": "Play one minor chord every bar or two and change only its filter."
+    },
+    {
+     "name": "Industrial techno",
+     "also": ["warehouse", "industrial", "warehouse techno"],
+     "means": "Metal, noise and machines",
+     "start": {"bpm": 140, "energy": 0.9, "brightness": 0.4, "without": ["strings"]},
+     "turn": [
+      {"track": "Kick", "fx": {"drive": 14, "drive_hard": true}, "why": "Broken speaker"},
+      {"track": "pluck", "fx": {"crush_bits": 7, "crush_rate": 6, "crush_mix": 0.5}, "why": "Metallic"}
+     ]
+    }
+   ],
+   "avoid": ["Chord progressions that sound like a pop song.", "Bright major melodies.", "Snare fills every 4 bars."],
+   "check": ["The kick is the loudest track by 1 to 3 dB.", "Little happens above 10 kHz except hats.", "The bass is mono."]
+  },
+  {
+   "style": "Trance",
+   "defines": [
+    "A melody people can sing, over a bass that plays between the kicks.",
+    "A long breakdown without drums, then the full return.",
+    "Wide, bright and emotional."
+   ],
+   "details": [
+    "mood: euphoric, dreamy, or trippy",
+    "main sound: a wide synth tune or a fast plucked pattern",
+    "bass: rolling between the kicks",
+    "build: a long quiet break, then a big release",
+    "speed: 132, 138, or 145 for psytrance"
+   ],
+   "kinds": [
+    {
+     "name": "Uplifting trance",
+     "also": ["uplifting", "euphoric trance", "vocal trance"],
+     "means": "Fast, bright and huge",
+     "start": {"bpm": 138, "energy": 0.85, "brightness": 0.75, "sounds": {"pad": "Epic choir", "lead": "Supersaw"}},
+     "turn": [{"track": "lead", "sound": {"unison": 7, "spread": 22}, "fx": {"width": 1.5, "feedback": 0.45}, "why": "The anthem: seven voices, wide"}],
+     "levels": {"lead": 2}
+    },
+    {
+     "name": "Psytrance beat",
+     "also": ["psytrance", "psy", "goa trance"],
+     "means": "A galloping bass on every step but the kick's, with strange sounds",
+     "start": {"bpm": 144, "energy": 0.95, "brightness": 0.5, "sounds": {"pluck": "Trance pluck", "lead": "Saw lead"}, "without": ["chords", "strings"]},
+     "drums": {"Kick": "X---X---X---X---"},
+     "rows": {"bass": ["-111-111-111-111"]},
+     "turn": [
+      {"track": "bass", "fx": {"shaper_sustain": -0.6, "bands_on": true, "band7": "HighCut", "band7_freq": 2500}, "why": "Very short, dry notes"},
+      {"track": "lead", "fx": {"phaser_rate": 0.2, "phaser_mix": 0.4}, "why": "Squelching"}
+     ],
+     "levels": {"bass": 2},
+     "then": "Keep the bass on one note and never let it overlap the kick."
+    },
+    {
+     "name": "Progressive trance",
+     "also": ["prog trance"],
+     "means": "Slower, deeper and smoother",
+     "start": {"bpm": 132, "energy": 0.5, "brightness": 0.5, "minutes": 5, "form": "club"},
+     "turn": [{"track": "pluck", "fx": {"delay_mix": 0.4, "feedback": 0.5}, "why": "Echoing pattern in the lead"}],
+     "levels": {"pluck": 2, "lead": -2}
+    },
+    {
+     "name": "Eurodance",
+     "also": ["hands up", "euro trance", "90s dance"],
+     "means": "A bright, cheesy hook over an off-beat bass",
+     "start": {"bpm": 140, "energy": 0.95, "brightness": 0.8, "sounds": {"chords": "Bright grand", "lead": "Supersaw"}},
+     "drums": {"Kick": "X---X---X---X---"},
+     "rows": {"bass": ["--1---1---1---1-"]},
+     "turn": [{"track": "lead", "fx": {"mid": 3, "mid_freq": 3000}, "why": "The hook, right in front"}],
+     "levels": {"lead": 3},
+     "then": "The tune must be singable after one listen."
+    },
+    {
+     "name": "Festival big room",
+     "also": ["festival edm", "big room", "edm drop"],
+     "means": "A simple riff and a giant kick",
+     "start": {"bpm": 128, "energy": 1, "brightness": 0.7, "form": "drop", "sounds": {"lead": "Supersaw"}},
+     "turn": [{"track": "Kick", "fx": {"drive": 6, "shaper_sustain": 0.4}, "why": "Long and large"}],
+     "levels": {"Kick": 1.5, "lead": 2},
+     "then": "In the drop leave only kick, lead and a clap."
+    }
+   ],
+   "avoid": ["Swing.", "A bass note on the same step as the kick.", "A dry lead."],
+   "check": ["The breakdown is at least 6 dB quieter than the drop in level_by_bar_db.", "Bass below 150 Hz is mono."]
+  },
+  {
+   "style": "Dubstep",
+   "defines": [
+    "Half-time drums at 140 BPM: kick on 1, snare on 3.",
+    "The bass talks: its filter, rhythm and pitch change like words.",
+    "Silence before the snare or the drop hits as hard as a sound."
+   ],
+   "details": [
+    "mood: deep and dark, or loud and crazy",
+    "bass: slow wobble, screaming, or deep and smooth",
+    "drums: heavy snare once per bar",
+    "build: a tense intro, then a heavy drop",
+    "main sound: melodic and emotional, or only bass"
+   ],
+   "kinds": [
+    {
+     "name": "Deep dubstep",
+     "also": ["original dubstep", "140 deep"],
+     "means": "Meditative: sub, space and echoes",
+     "start": {"bpm": 140, "energy": 0.35, "brightness": 0.2, "sounds": {"bass": "Wobble bass", "chords": "Dark piano"}, "without": ["lead"]},
+     "turn": [
+      {
+       "track": "bass",
+       "sound": {"lfo_sync": true, "lfo_steps": 8, "lfo_cutoff": 1.2},
+       "fx": {"bands_on": true, "band7": "HighCut", "band7_freq": 500, "drive": 3},
+       "why": "Slow, dark movement"
+      },
+      {"track": "Snare", "fx": {"reverb_on": true, "reverb_mix": 0.25, "size": 0.7}, "why": "Alone in a big room"}
+     ],
+     "levels": {"Hat": -3}
+    },
+    {
+     "name": "Brostep",
+     "also": ["heavy dubstep", "tearout", "festival dubstep"],
+     "means": "Loud, screaming bass",
+     "start": {"bpm": 145, "energy": 1, "brightness": 0.7, "sounds": {"bass": "Wobble bass"}},
+     "turn": [
+      {
+       "track": "bass",
+       "sound": {"lfo_sync": true, "lfo_steps": 2, "lfo_cutoff": 3.5},
+       "fx": {"drive": 16, "drive_hard": true, "multi_lift": 0.6, "multi_mix": 0.8},
+       "why": "Distorted, dense and in your face"
+      },
+      {"track": "Snare", "fx": {"shaper_attack": 0.4, "clipper_gain": 4}, "why": "Huge"}
+     ],
+     "levels": {"bass": 2.5, "Snare": 2},
+     "then": "Change lfo_steps between 4, 2, 1.333 and 1 inside each bar with write_automation.",
+     "grit": true
+    },
+    {
+     "name": "Riddim",
+     "also": ["riddim dubstep"],
+     "means": "One repetitive, triplet bass figure",
+     "start": {"bpm": 140, "energy": 0.9, "brightness": 0.5, "sounds": {"bass": "Wobble bass"}, "without": ["pluck", "strings", "chords"]},
+     "turn": [
+      {
+       "track": "bass",
+       "sound": {"lfo_sync": true, "lfo_steps": 2.667, "lfo_cutoff": 3},
+       "fx": {"drive": 12, "multi_lift": 0.5},
+       "why": "Triplet wobble, always the same"
+      }
+     ],
+     "levels": {"bass": 2},
+     "grit": true
+    },
+    {
+     "name": "Melodic dubstep beat",
+     "also": ["melodic dubstep", "emotional dubstep"],
+     "means": "Huge chords instead of growls",
+     "start": {"bpm": 142, "scale": "major", "energy": 0.7, "brightness": 0.7, "sounds": {"chords": "Supersaw chords", "lead": "Saw lead"}},
+     "turn": [{"track": "chords", "fx": {"duck_on": true, "duck_from": "Kick", "duck": 0.6, "width": 1.7}, "why": "Wall of sound that ducks for the kick"}],
+     "levels": {"chords": 3}
+    }
+   ],
+   "avoid": ["Four on the floor.", "A bass that holds one note without movement.", "Melody and bass talking at the same moment."],
+   "check": ["Snare as loud as the kick.", "The sub is clean: the growl has nothing below 95 Hz.", "Loudness -7 to -9 LUFS for heavy, -11 to -13 for deep."]
+  },
+  {
+   "style": "Future bass",
+   "defines": [
+    "Wide, detuned chords that swell and pump are the drop.",
+    "Happy, longing chords with sevenths and ninths.",
+    "Pitched, chopped voices as the tune."
+   ],
+   "details": [
+    "mood: happy and cute, or emotional",
+    "main sound: big wide chords that pulse",
+    "extras: chopped voice sounds, bells",
+    "drums: hard trap drums, or soft",
+    "build: quiet verse, huge chorus"
+   ],
+   "kinds": [
+    {
+     "name": "Kawaii future bass",
+     "also": ["kawaii", "cute future bass"],
+     "means": "Cute and fast, with bells and game-like sounds",
+     "start": {"bpm": 158, "energy": 0.7, "brightness": 0.85, "sounds": {"pluck": "Music box", "lead": "Vocal chops"}},
+     "turn": [{"track": "chords", "fx": {"trem_steps": 1.333, "trem_depth": 0.55}, "why": "Quick chopping"}],
+     "levels": {"pluck": 3}
+    },
+    {
+     "name": "Chill future bass",
+     "also": ["chillwave", "chill future"],
+     "means": "Soft, slow and floating",
+     "start": {"bpm": 140, "energy": 0.35, "brightness": 0.5, "sounds": {"pad": "Glass pad", "lead": "Bright grand"}},
+     "turn": [{"track": "chords", "fx": {"bands_on": true, "band7": "HighCut", "band7_freq": 5000, "trem_steps": 4}, "why": "Rounded"}],
+     "levels": {"chords": -1.5, "pad": 2}
+    },
+    {
+     "name": "Festival future bass",
+     "also": ["big future bass"],
+     "means": "The largest possible chords",
+     "start": {"bpm": 150, "energy": 0.95, "brightness": 0.8},
+     "turn": [
+      {"track": "chords", "sound": {"unison": 8, "spread": 30}, "fx": {"width": 1.9, "multi_lift": 0.35}, "why": "As wide and dense as it goes"},
+      {"track": "Snare", "fx": {"reverb_on": true, "reverb_mix": 0.2}, "why": "Large"}
+     ],
+     "levels": {"chords": 2}
+    }
+   ],
+   "avoid": ["Dry, narrow chords.", "A gritty bass that hides the chords.", "Plain three-note minor chords throughout."],
+   "check": ["Chords are the loudest thing after kick and snare.", "Stereo width above 0.25 in the drop."]
+  },
+  {
+   "style": "Synthwave",
+   "defines": [
+    "The sound of eighties films: steady bass, big snare with a long tail, bright synth lead.",
+    "Simple minor chords, a clear melody.",
+    "Everything has chorus and reverb."
+   ],
+   "details": [
+    "mood: night drive, dreamy, or horror",
+    "main sound: a singing 80s lead or a sparkling pattern",
+    "bass: steady and pulsing",
+    "drums: big 80s snare",
+    "speed: relaxed at 85, or driving at 110"
+   ],
+   "kinds": [
+    {
+     "name": "Outrun",
+     "also": ["outrun beat", "night drive", "retrowave drive"],
+     "means": "Fast night driving",
+     "start": {"bpm": 108, "energy": 0.75, "brightness": 0.6, "sounds": {"bass": "Synthwave bass", "lead": "Saw lead"}},
+     "turn": [
+      {"track": "bass", "fx": {"duck": 0.6, "drive": 4}, "why": "Steady motor"},
+      {"track": "Snare", "fx": {"reverb_on": true, "size": 0.75, "reverb_mix": 0.35}, "why": "The gated eighties snare"}
+     ],
+     "levels": {"bass": 1.5}
+    },
+    {
+     "name": "Darksynth",
+     "also": ["dark synthwave", "horror synth", "cyberpunk"],
+     "means": "Distorted and threatening",
+     "start": {"bpm": 124, "energy": 0.95, "brightness": 0.4, "sounds": {"pad": "Warm pad", "lead": "Square lead"}},
+     "turn": [{"track": "bass", "fx": {"drive": 15, "drive_hard": true}, "why": "Aggressive"}, {"track": "lead", "fx": {"drive": 8}, "why": "Rough"}],
+     "levels": {"bass": 2.5},
+     "grit": true
+    },
+    {
+     "name": "Vaporwave beat",
+     "also": ["vaporwave", "mallsoft", "slowed 80s"],
+     "means": "Slow, dreamy and drowned",
+     "start": {"bpm": 84, "energy": 0.2, "brightness": 0.35, "sounds": {"chords": "Glassy electric piano", "lead": "G-funk whistle"}},
+     "turn": [
+      {"track": "chords", "fx": {"chorus_rate": 0.5, "chorus_depth": 0.8, "chorus_mix": 0.5}, "why": "Seasick tape"},
+      {"track": "reverb", "fx": {"size": 0.93}, "why": "An empty shopping centre"}
+     ],
+     "levels": {"pad": 2}
+    },
+    {
+     "name": "Dreamwave",
+     "also": ["chillsynth", "romantic synthwave"],
+     "means": "Soft and nostalgic",
+     "start": {"bpm": 92, "energy": 0.35, "brightness": 0.55, "scale": "major"},
+     "turn": [{"track": "lead", "sound": {"lfo_pitch": 0.15, "attack": 0.03}, "fx": {"feedback": 0.45}, "why": "Gentle vibrato"}],
+     "levels": {"pad": 2, "Snare": -1.5}
+    }
+   ],
+   "avoid": ["Trap hats or 808s.", "Dry drums.", "Complicated jazz chords."],
+   "check": ["The snare's tail is audible but the kick stays dry.", "The lead is 4 to 7 dB below the kick."]
+  },
+  {
+   "style": "Amapiano",
+   "defines": [
+    "The log drum, a knocking, tuned bass drum, plays the tune and the groove at once.",
+    "Shakers run all the time, the kick is soft, and there is hardly any snare.",
+    "Jazzy keys and a very patient build."
+   ],
+   "details": [
+    "mood: elegant and jazzy, or hard for dancing",
+    "bass: knocking log drum, playful or heavy",
+    "main sound: electric piano, sax, or flute",
+    "drums: busy shakers, soft kick",
+    "build: slow, the log drum comes in late"
+   ],
+   "kinds": [
+    {
+     "name": "Private school amapiano",
+     "also": ["private school piano", "soulful amapiano", "jazzy amapiano"],
+     "means": "Elegant and jazzy, with real keys and horns",
+     "start": {"bpm": 112, "energy": 0.35, "brightness": 0.5, "sounds": {"chords": "Grand piano", "lead": "Alto sax"}},
+     "turn": [{"track": "chords", "fx": {"mid": 1.5, "mid_freq": 900}, "why": "Natural, with body"}],
+     "levels": {"bass": -1.5, "chords": 2}
+    },
+    {
+     "name": "Sgija",
+     "also": ["hard amapiano", "tech amapiano", "quantum amapiano"],
+     "means": "Hard, dry log drums for dancers",
+     "start": {"bpm": 114, "energy": 0.9, "brightness": 0.4, "without": ["pad", "strings"]},
+     "turn": [{"track": "bass", "fx": {"drive": 4, "shaper_attack": 0.4}, "why": "Knock and grit"}],
+     "levels": {"bass": 2.5, "chords": -3},
+     "then": "Give the log drum bursts of 2 and 3 quick notes and slides at the end of 4 bars."
+    },
+    {
+     "name": "Gqom",
+     "also": ["durban", "gqom beat", "broken beat house"],
+     "means": "Dark, bare and broken: heavy drums from Durban without a steady kick",
+     "start": {
+      "bpm": 125,
+      "scale": "minor",
+      "energy": 0.85,
+      "brightness": 0.3,
+      "swing": 0.05,
+      "without": ["chords", "strings", "pluck", "lead"],
+      "sounds": {"bass": "Sub bass", "pad": "Low string drone"}
+     },
+     "drums": {"Kick": "X--X--X---X-----", "Shaker": "x-xxx-xxx-xxx-xx"},
+     "rows": {"bass": ["1-----1---1-----"]},
+     "turn": [
+      {"track": "Kick", "fx": {"drive_on": true, "drive": 6}, "why": "Hits like a drum, not a click"},
+      {"track": "pad", "fx": {"bands_on": true, "band7": "HighCut", "band7_freq": 900}, "why": "A dark hum in the distance"}
+     ],
+     "levels": {"pad": 2, "Kick": 1.5, "bass": -4},
+     "then": "Add a chant or one short stab every 2 bars, and a tom that answers the kick."
+    },
+    {
+     "name": "Commercial amapiano",
+     "also": ["vocal amapiano", "amapiano pop"],
+     "means": "Catchy, with space for a singer",
+     "start": {"bpm": 113, "energy": 0.6, "brightness": 0.6, "form": "club", "minutes": 3.5},
+     "turn": [{"track": "bass", "fx": {"drive": 4}, "why": "Audible on phones"}],
+     "levels": {"lead": -1}
+    }
+   ],
+   "avoid": ["A log drum on beat 1 of every bar.", "A loud snare or clap on 2 and 4.", "A full drum kit from the first bar."],
+   "check": ["The log drum and kick within 2 dB.", "Shaker steady, 12 to 16 dB below the kick."]
+  },
+  {
+   "style": "Afrobeats",
+   "defines": [
+    "A bouncing 3-3-2 rhythm, spread over rim, shaker and congas.",
+    "Guitar, percussion and bass each fill the others' gaps.",
+    "Sunny, romantic and never crowded."
+   ],
+   "details": [
+    "mood: romantic, sunny, or party",
+    "main sound: soft guitar, marimba, or flute",
+    "drums: light and rolling, with shakers",
+    "bass: short and warm",
+    "space: leave room for a singer"
+   ],
+   "kinds": [
+    {
+     "name": "Afropop love song",
+     "also": ["afro love", "afro rnb", "romantic afrobeats"],
+     "means": "Smooth, slow and warm",
+     "start": {"bpm": 100, "energy": 0.35, "brightness": 0.5, "sounds": {"chords": "Electric piano", "pluck": "Nylon guitar"}},
+     "turn": [{"track": "chords", "fx": {"bands_on": true, "band7": "HighCut", "band7_freq": 5000}, "why": "Soft bed"}],
+     "levels": {"pad": 2}
+    },
+    {
+     "name": "Afro dance",
+     "also": ["party afrobeats", "street afrobeats", "afro banger"],
+     "means": "Faster and louder, with horns",
+     "start": {"bpm": 110, "energy": 0.85, "brightness": 0.65, "sounds": {"strings": "Pop horns", "bass": "Log drum"}},
+     "turn": [{"track": "bass", "fx": {"drive": 4}, "why": "Knocks"}],
+     "levels": {"bass": 1.5, "strings": 2}
+    },
+    {
+     "name": "Afro house",
+     "also": ["afro tech", "afrohouse"],
+     "means": "Four on the floor with layered percussion, dark and spiritual",
+     "start": {"bpm": 121, "scale": "minor", "energy": 0.7, "brightness": 0.35, "minutes": 5, "form": "club"},
+     "drums": {"Kick": "X---X---X---X---"},
+     "turn": [{"track": "pad", "fx": {"width": 1.9}, "why": "Deep space"}],
+     "levels": {"Conga": 3, "Shaker": 2},
+     "then": "Spread the percussion left and right, and leave the drums unclipped so that their detail stays."
+    }
+   ],
+   "avoid": ["A plain backbeat on 2 and 4.", "Distorted bass.", "Filling every gap."],
+   "check": ["Percussion is clearly audible: rim and conga within 10 dB of the kick.", "Bass is short, not a constant drone."]
+  },
+  {
+   "style": "Reggaeton",
+   "defines": [
+    "The dembow beat: kick on every beat, snares pulling across it: ---x--x----x--x-.",
+    "A deep, simple bass and one catchy plucked or sung line.",
+    "Verses are bare, hooks are full."
+   ],
+   "details": [
+    "mood: romantic, or hard for the club",
+    "main sound: a guitar, a flute, or a short synth",
+    "drums: the classic reggaeton beat, loud or soft",
+    "bass: deep and round",
+    "speed: slow at 88, or faster at 100"
+   ],
+   "kinds": [
+    {
+     "name": "Perreo",
+     "also": ["old school reggaeton", "club reggaeton", "hard reggaeton"],
+     "means": "Dark, raw and heavy for the club",
+     "start": {"bpm": 96, "energy": 0.9, "brightness": 0.35, "without": ["pluck", "strings"]},
+     "turn": [{"track": "bass", "fx": {"drive": 4}, "why": "Heavy and gritty"}, {"track": "Snare", "fx": {"shaper_attack": 0.4}, "why": "Dry and hard"}],
+     "levels": {"bass": 2, "Snare": 1.5}
+    },
+    {
+     "name": "Romantic reggaeton",
+     "also": ["romantiqueo", "reggaeton pop", "latin pop"],
+     "means": "Guitar and soft pads",
+     "start": {"bpm": 90, "energy": 0.4, "brightness": 0.55, "sounds": {"chords": "Nylon guitar", "lead": "Flute"}},
+     "turn": [{"track": "chords", "fx": {"mid": 1.5, "mid_freq": 500}, "why": "Close and warm"}],
+     "levels": {"chords": 2}
+    },
+    {
+     "name": "Dancehall beat",
+     "also": ["dancehall", "bashment"],
+     "means": "Jamaican: fewer kicks and more gaps",
+     "start": {"bpm": 98, "energy": 0.7, "brightness": 0.5, "sounds": {"pluck": "Steel drum", "bass": "Sub bass"}},
+     "drums": {"Kick": "X--X----X--X----", "Snare": "------X-------X-"},
+     "turn": [{"track": "pluck", "fx": {"delay_mix": 0.35, "feedback": 0.45}, "why": "Dub echo"}],
+     "levels": {"bass": 1.5},
+     "then": "Leave out the kick for the last beat of every fourth bar."
+    },
+    {
+     "name": "Moombahton",
+     "also": ["moombah", "tropical house reggaeton"],
+     "means": "House energy at reggaeton speed",
+     "start": {"bpm": 100, "energy": 0.95, "brightness": 0.7, "sounds": {"lead": "Steel drum"}, "form": "drop"},
+     "turn": [{"track": "bass", "fx": {"duck": 0.6}, "why": "Pumps"}],
+     "levels": {"lead": 2}
+    }
+   ],
+   "avoid": ["A snare only on 2 and 4.", "Fast chord changes.", "Busy hats over the dembow."],
+   "check": ["Kick and bass within 2 dB.", "The snare cuts through: 2 to 4 dB below the kick."]
+  },
+  {
+   "style": "R&B",
+   "defines": [
+    "Slow, close and warm, with chords of four or five notes.",
+    "The groove leans back: chords and snaps land slightly late.",
+    "It leaves the middle free for a singer."
+   ],
+   "details": [
+    "mood: romantic, late night, or sad",
+    "main sound: electric piano or guitar",
+    "drums: soft snaps, or a dusty live kit",
+    "bass: deep and smooth",
+    "era: 90s slow jam, or modern and moody"
+   ],
+   "kinds": [
+    {
+     "name": "Neo soul beat",
+     "also": ["neo soul", "neo-soul", "organic soul"],
+     "means": "A live band, loose and warm",
+     "start": {
+      "bpm": 82,
+      "energy": 0.4,
+      "brightness": 0.45,
+      "swing": 0.3,
+      "kit": "Studio drums",
+      "sounds": {"bass": "Finger bass", "chords": "Suitcase piano", "lead": "Muted trumpet"}
+     },
+     "turn": [{"track": "chords", "fx": {"trem_on": true, "trem_pan": true, "trem_depth": 0.25, "trem_steps": 6}, "why": "Slow stereo swing"}],
+     "levels": {"Snare": -1}
+    },
+    {
+     "name": "Trap soul",
+     "also": ["dark rnb", "alternative rnb", "moody rnb"],
+     "means": "Dark, spacious and electronic",
+     "start": {"bpm": 66, "energy": 0.4, "brightness": 0.25, "sounds": {"bass": "808", "chords": "Electric piano"}},
+     "turn": [
+      {"track": "chords", "fx": {"bands_on": true, "band7": "HighCut", "band7_freq": 1800, "chorus_mix": 0.35}, "why": "Under water"},
+      {"track": "reverb", "fx": {"size": 0.88, "damp": 0.65}, "why": "Large and dark"}
+     ],
+     "levels": {"bass": 1.5, "lead": -2}
+    },
+    {
+     "name": "90s slow jam",
+     "also": ["slow jam", "90s rnb", "slow jam beat", "quiet storm"],
+     "means": "Silky, romantic and polished",
+     "start": {"bpm": 68, "energy": 0.35, "brightness": 0.6, "sounds": {"chords": "Electric piano", "strings": "Slow strings", "pluck": "Harp"}},
+     "turn": [{"track": "chords", "fx": {"chorus_mix": 0.35, "high": 2}, "why": "Glossy"}],
+     "levels": {"strings": 2}
+    }
+   ],
+   "avoid": ["Hard, perfectly timed chords. Use strum and humanize.", "A lead melody over the whole verse when a voice is coming.", "Distortion."],
+   "check": ["Loudness -11 to -13 LUFS.", "Mid 0.5-2 kHz not above the low mids when a voice is planned."]
+  },
+  {
+   "style": "UK garage",
+   "defines": ["Shuffled hats and skipping kicks: the swing is the style.", "Bouncy bass that answers the drums.", "Organ stabs and chopped voices."],
+   "details": [
+    "mood: sunny and bouncy, or lonely and rainy",
+    "drums: skipping, with strong swing",
+    "bass: warm and round, or warping and rude",
+    "main sound: organ chords or chopped voices",
+    "era: late 90s, or modern"
+   ],
+   "kinds": [
+    {
+     "name": "2-step garage",
+     "also": ["2-step", "2 step", "two step garage", "2 step beat", "classic ukg"],
+     "means": "Kicks go missing, everything skips",
+     "start": {"bpm": 131, "energy": 0.5, "brightness": 0.55, "swing": 0.5, "sounds": {"chords": "House organ", "bass": "House bass"}},
+     "drums": {"Kick": "X---------X-----"},
+     "turn": [{"track": "chords", "fx": {"shaper_sustain": -0.3}, "why": "Short stabs"}],
+     "levels": {"Hat": 1.5},
+     "then": "Chop a voice into the gaps, pitched 3 to 5 semitones up."
+    },
+    {
+     "name": "Speed garage beat",
+     "also": ["speed garage", "4x4 garage"],
+     "means": "Four on the floor and a warping bass",
+     "start": {"bpm": 134, "energy": 0.85, "brightness": 0.5, "sounds": {"bass": "Reese bass"}},
+     "drums": {"Kick": "X---X---X---X---"},
+     "turn": [{"track": "bass", "sound": {"lfo_sync": true, "lfo_steps": 6, "lfo_cutoff": 2}, "fx": {"drive": 4}, "why": "Warps and growls"}],
+     "levels": {"bass": 2}
+    },
+    {
+     "name": "Bassline house",
+     "also": ["bassline", "bassline beat", "niche"],
+     "means": "Loud, cheeky bass melodies",
+     "start": {"bpm": 136, "energy": 0.95, "brightness": 0.6, "sounds": {"bass": "Reese bass"}, "without": ["pad", "strings"]},
+     "turn": [{"track": "bass", "sound": {"lfo_sync": true, "lfo_steps": 2, "lfo_cutoff": 2.5}, "fx": {"drive": 12, "multi_lift": 0.3}, "why": "Up front"}],
+     "levels": {"bass": 2.5},
+     "grit": true
+    },
+    {
+     "name": "Future garage",
+     "also": ["burial type", "night garage"],
+     "means": "Lonely, blurred and rainy",
+     "start": {"bpm": 130, "energy": 0.25, "brightness": 0.2, "swing": 0.5, "sounds": {"bass": "Sub bass", "chords": "Electric piano", "lead": "Vocal chops"}},
+     "drums": {"Vinyl": "X==============="},
+     "turn": [
+      {"track": "lead", "fx": {"bands_on": true, "band7": "HighCut", "band7_freq": 2200, "feedback": 0.5}, "why": "A voice from another room"},
+      {"track": "reverb", "fx": {"size": 0.92, "damp": 0.7}, "why": "Long and dull"}
+     ],
+     "levels": {"Vinyl": 2, "pad": 3, "Kick": -1.5}
+    }
+   ],
+   "avoid": ["Straight, unswung hats.", "Long held bass notes.", "A heavy clap on every beat."],
+   "check": ["Hats are more present than in house: 8 to 12 dB below the kick.", "The bass is mono."]
+  },
+  {
+   "style": "Ambient",
+   "defines": ["Sound as a place. No beat has to be there.", "Long notes, long reverb, slow change.", "Nothing starts or stops suddenly."],
+   "details": [
+    "mood: peaceful, vast, or slightly frightening",
+    "main sound: piano, soft pads, or bowed glass",
+    "drums: none, or a faint pulse",
+    "movement: almost still, or slowly growing",
+    "use: sleep, a film scene, or meditation"
+   ],
+   "kinds": [
+    {
+     "name": "Sleep and meditation",
+     "also": ["sleep music", "meditation music", "drone ambient"],
+     "means": "No drums, no surprises, very low contrast",
+     "start": {"bpm": 60, "energy": 0, "brightness": 0.25, "minutes": 6, "without": ["drums", "lead", "pluck", "effects"]},
+     "turn": [{"track": "pad", "fx": {"bands_on": true, "band7": "HighCut", "band7_freq": 2000}, "why": "Soft and dark"}]
+    },
+    {
+     "name": "Space ambient",
+     "also": ["space", "sci-fi ambient", "dark ambient"],
+     "means": "Cold, vast and slightly frightening",
+     "start": {"bpm": 66, "scale": "minor", "energy": 0.2, "brightness": 0.3, "sounds": {"pad": "Glass pad"}, "without": ["drums", "chords"]},
+     "turn": [
+      {"track": "pad", "fx": {"phaser_rate": 0.03, "phaser_mix": 0.5, "width": 2}, "why": "Slow sweep"},
+      {"track": "reverb", "fx": {"size": 0.98}, "why": "Endless"}
+     ]
+    },
+    {
+     "name": "Piano ambient",
+     "also": ["modern classical", "neoclassical", "calm piano"],
+     "means": "A close, felt piano in a soft cloud",
+     "start": {
+      "bpm": 72,
+      "energy": 0.15,
+      "brightness": 0.45,
+      "sounds": {"chords": "Soft piano", "pad": "Slow strings"},
+      "without": ["drums", "bass", "effects"]
+     },
+     "turn": [{"track": "chords", "sound": {"damping": 0.35, "knock": 1.8}, "why": "Close microphones: hammers and felt"}],
+     "levels": {"chords": 4, "pad": -2},
+     "then": "Give the piano rubato: humanize with steps 0.4."
+    }
+   ],
+   "avoid": ["Loud drums.", "Short, dry sounds.", "Compression that makes everything equally loud."],
+   "check": ["Loudness -14 to -20 LUFS.", "level_by_bar_db changes by less than 3 dB from one bar to the next."]
+  },
+  {
+   "style": "Rock",
+   "defines": [
+    "Real drums, bass guitar and guitars in a room.",
+    "The verse holds back and the chorus opens up, by loudness and cymbals.",
+    "Guitars play roots and fifths, called power chords, when distorted."
+   ],
+   "details": [
+    "mood: angry, hopeful, or nostalgic",
+    "guitars: clean and jangly, or heavily distorted",
+    "drums: loud live kit",
+    "build: quiet verse, loud chorus",
+    "era: 70s, 90s, or modern"
+   ],
+   "kinds": [
+    {
+     "name": "Metal",
+     "also": ["heavy metal", "metalcore", "djent"],
+     "means": "Tight, low and very distorted",
+     "start": {
+      "bpm": 150,
+      "energy": 1,
+      "brightness": 0.5,
+      "scale": "phrygian",
+      "sounds": {"chords": "Chugging guitar", "bass": "Distorted bass", "lead": "Lead guitar"}
+     },
+     "turn": [
+      {
+       "track": "chords",
+       "fx": {
+        "bands_on": true,
+        "band1": "LowCut",
+        "band1_freq": 90,
+        "band4": "Bell",
+        "band4_freq": 500,
+        "band4_gain": -4,
+        "band6": "Bell",
+        "band6_freq": 4500,
+        "band6_gain": 3
+       },
+       "why": "Tight lows and clear picking"
+      },
+      {"track": "Kick", "fx": {"shaper_attack": 0.6}, "why": "A click that is heard through guitars"}
+     ],
+     "levels": {"chords": 3, "Kick": 1},
+     "then": "Copy the guitar to a second channel, change its notes slightly, and pan them -0.9 and 0.9.",
+     "grit": true
+    },
+    {
+     "name": "Punk rock",
+     "also": ["punk", "pop punk", "skate punk"],
+     "means": "Fast, loud and simple",
+     "start": {
+      "bpm": 168,
+      "energy": 1,
+      "brightness": 0.65,
+      "scale": "major",
+      "sounds": {"chords": "Distorted guitar", "bass": "Picked bass"},
+      "without": ["strings"]
+     },
+     "rows": {"bass": ["1-1-1-1-1-1-1-1-"], "chords": ["x-x-x-x-x-x-x-x-"]},
+     "turn": [{"track": "bass", "fx": {"drive": 7}, "why": "Pick attack"}],
+     "levels": {"chords": 2.5},
+     "then": "Two guitar takes, far left and far right.",
+     "grit": true
+    },
+    {
+     "name": "Indie rock",
+     "also": ["indie", "indie pop", "alternative rock"],
+     "means": "Clean, jangly guitars and a lively bass",
+     "start": {
+      "bpm": 124,
+      "energy": 0.6,
+      "brightness": 0.6,
+      "scale": "major",
+      "sounds": {"chords": "Clean electric guitar", "pluck": "Clean electric guitar", "bass": "Finger bass"}
+     },
+     "turn": [{"track": "chords", "fx": {"chorus_mix": 0.3}, "why": "Shimmer"}],
+     "levels": {"pluck": 2}
+    },
+    {
+     "name": "Rock ballad",
+     "also": ["ballad rock", "acoustic rock"],
+     "means": "Starts with one acoustic guitar and grows",
+     "start": {"bpm": 76, "energy": 0.35, "brightness": 0.5, "sounds": {"chords": "Steel guitar", "strings": "Strings"}},
+     "turn": [{"track": "chords", "fx": {"width": 1.4}, "why": "Natural"}],
+     "levels": {"strings": 2}
+    },
+    {
+     "name": "Grunge beat",
+     "also": ["grunge", "post-punk", "shoegaze"],
+     "means": "Quiet verse, wall of noise in the chorus",
+     "start": {"bpm": 112, "energy": 0.8, "brightness": 0.4, "sounds": {"chords": "Distorted guitar"}},
+     "turn": [{"track": "chords", "fx": {"chorus_mix": 0.35, "chorus_rate": 0.4}, "why": "Thick and blurred"}],
+     "levels": {"chords": 3}
+    }
+   ],
+   "avoid": ["Programmed-sounding drums: vary loudness and humanize.", "Thirds in distorted chords. They turn to mud.", "Sidechain pumping."],
+   "check": ["Guitars within 3 to 6 dB of the kick.", "Low mid 150-500 Hz not the strongest band.", "The hook is 2 dB or more louder than the verse."]
+  },
+  {
+   "style": "Hardstyle",
+   "defines": [
+    "The kick is an instrument: distorted, tuned, with a long tail that plays the bass notes.",
+    "A heroic melody in the breakdown, returning over the kicks.",
+    "Around 150 BPM and very loud."
+   ],
+   "details": [
+    "mood: euphoric with a big tune, or raw and dark",
+    "kick: long and distorted",
+    "main sound: a wide synth lead, or screeches",
+    "build: an emotional break, then the kick returns",
+    "speed: 150, or 170 and up for hardcore"
+   ],
+   "kinds": [
+    {
+     "name": "Euphoric hardstyle",
+     "also": ["euphoric", "melodic hardstyle"],
+     "means": "The melody comes first",
+     "start": {"bpm": 150, "energy": 0.85, "brightness": 0.75, "sounds": {"lead": "Supersaw", "pad": "Epic choir"}},
+     "turn": [{"track": "lead", "sound": {"unison": 7, "spread": 25}, "fx": {"width": 1.5}, "why": "A wide anthem"}],
+     "levels": {"lead": 3}
+    },
+    {
+     "name": "Rawstyle",
+     "also": ["raw hardstyle"],
+     "means": "Dark, with screeches and harder kicks",
+     "start": {"bpm": 155, "energy": 1, "brightness": 0.35, "sounds": {"lead": "Hoover"}, "without": ["strings", "pluck"]},
+     "turn": [
+      {"track": "Kick", "fx": {"drive": 14, "drive_hard": true}, "why": "Torn apart"},
+      {"track": "lead", "fx": {"drive": 12, "mid": 5, "mid_freq": 2500}, "why": "A screech"}
+     ],
+     "levels": {"Kick": 1.5},
+     "grit": true
+    },
+    {
+     "name": "Happy hardcore",
+     "also": ["uk hardcore", "rave hardcore"],
+     "means": "Fast, bright piano rave",
+     "start": {"bpm": 168, "scale": "major", "energy": 1, "brightness": 0.85, "sounds": {"chords": "Bright grand"}},
+     "turn": [{"track": "chords", "fx": {"mid": 3, "mid_freq": 2500}, "why": "Rave piano"}],
+     "levels": {"chords": 3}
+    },
+    {
+     "name": "Frenchcore",
+     "also": ["gabber", "hardcore techno", "terrorcore"],
+     "means": "Extremely fast, distorted kicks",
+     "start": {"bpm": 190, "energy": 1, "brightness": 0.4, "without": ["pad", "strings"]},
+     "drums": {"Kick": "X---X---X---X---"},
+     "turn": [{"track": "Kick", "fx": {"drive": 18, "drive_hard": true, "shaper_sustain": -0.3}, "why": "Fully clipped"}],
+     "levels": {"Kick": 2},
+     "then": "Up to 220 BPM is still the style.",
+     "grit": true
+    }
+   ],
+   "avoid": ["A soft or short kick.", "A separate loud bass under the kick's tail.", "Swing."],
+   "check": ["The kick is the loudest track by 2 dB or more.", "Loudness -6.5 to -9 LUFS."]
+  },
+  {
+   "style": "Funk and disco",
+   "defines": [
+    "The bass line is the hook: octaves, short notes and rests.",
+    "Everyone plays short and tight. The gaps make people dance.",
+    "Guitar scratches, strings and horns answer the bass."
+   ],
+   "details": [
+    "mood: party, or cool and laid-back",
+    "main sound: muted guitar, clavinet, or strings",
+    "bass: slapped and busy, or jumping octaves",
+    "extras: short horn hits",
+    "era: 70s, or modern disco"
+   ],
+   "kinds": [
+    {
+     "name": "Classic disco",
+     "also": ["70s disco", "disco beat"],
+     "means": "Four on the floor with strings",
+     "start": {"bpm": 118, "energy": 0.75, "brightness": 0.65, "sounds": {"strings": "Strings", "bass": "Finger bass", "pluck": "Muted guitar"}},
+     "drums": {"Kick": "X---X---X---X---", "Open hat": "--x---x---x---x-"},
+     "rows": {"bass": ["1-8-1-8-1-8-1-8-"]},
+     "turn": [{"track": "strings", "fx": {"high": 2}, "why": "Bright and high"}],
+     "levels": {"strings": 3},
+     "then": "The bass plays the low note on each beat and its octave between."
+    },
+    {
+     "name": "Hard funk",
+     "also": ["70s funk", "james brown", "slap funk"],
+     "means": "Raw band, everything on the one",
+     "start": {"bpm": 104, "energy": 0.7, "brightness": 0.5, "sounds": {"bass": "Slap bass", "chords": "Clavinet", "strings": "Pop horns"}},
+     "turn": [{"track": "bass", "fx": {"shaper_attack": 0.3}, "why": "Slap comes forward"}],
+     "levels": {"bass": 2},
+     "then": "Put the strongest hit of bass and kick on step 0 of each bar."
+    },
+    {
+     "name": "Nu disco beat",
+     "also": ["nu disco", "modern disco", "disco pop"],
+     "means": "Disco parts with a modern, pumping mix",
+     "start": {"bpm": 116, "energy": 0.8, "brightness": 0.65, "sounds": {"bass": "Funk bass", "chords": "Electric piano"}},
+     "turn": [
+      {"track": "strings", "fx": {"duck_on": true, "duck_from": "Kick", "duck": 0.55, "duck_release": 0.18}, "why": "Pumps with the kick"},
+      {"track": "bass", "fx": {"drive": 4}, "why": "Tight and warm"}
+     ],
+     "levels": {"Kick": 1}
+    }
+   ],
+   "avoid": ["Long sustained bass notes.", "Heavy reverb on the rhythm section.", "Everyone playing at once."],
+   "check": ["The bass is within 1 dB of the kick.", "Presence 2-5 kHz is alive: guitar and hats are audible."]
+  },
+  {
+   "style": "Pop",
+   "defines": ["One idea people remember after one listen, repeated.", "Clear contrast: thin verse, full hook.", "Bright, clean and balanced."],
+   "details": [
+    "mood: happy, heartbroken, or dreamy",
+    "main sound: piano, guitar, or synth",
+    "drums: danceable, soft, or none in the verse",
+    "build: quiet verse, big chorus",
+    "space: leave room for a singer"
+   ],
+   "kinds": [
+    {
+     "name": "Dance pop beat",
+     "also": ["dance pop", "electropop", "kpop beat"],
+     "means": "Club drums under a pop song",
+     "start": {"bpm": 122, "energy": 0.85, "brightness": 0.75, "sounds": {"chords": "Supersaw chords", "bass": "Synthwave bass"}},
+     "turn": [{"track": "chords", "fx": {"duck": 0.6, "duck_release": 0.16}, "why": "Pumps"}],
+     "levels": {"lead": 1}
+    },
+    {
+     "name": "Pop ballad",
+     "also": ["piano ballad", "ballad", "slow pop"],
+     "means": "Piano and strings, emotion first",
+     "start": {
+      "bpm": 70,
+      "energy": 0.2,
+      "brightness": 0.5,
+      "sounds": {"chords": "Grand piano", "bass": "Finger bass", "strings": "Strings"},
+      "without": ["hat", "pluck"]
+     },
+     "turn": [{"track": "chords", "fx": {"width": 1.4}, "why": "Full and natural"}, {"track": "reverb", "fx": {"size": 0.82}, "why": "A hall"}],
+     "levels": {"chords": 2.5, "Kick": -3, "Clap": -3}
+    },
+    {
+     "name": "Hyperpop beat",
+     "also": ["hyperpop", "glitchcore", "pc music"],
+     "means": "Everything too much: fast, bright and distorted",
+     "start": {"bpm": 160, "energy": 1, "brightness": 0.95, "sounds": {"chords": "Supersaw chords", "bass": "Synthwave bass", "lead": "Vocal chops"}},
+     "turn": [
+      {"track": "bass", "fx": {"drive": 18, "drive_hard": true}, "why": "Blown out"},
+      {"track": "chords", "fx": {"multi_lift": 0.5, "crush_bits": 10, "crush_mix": 0.25}, "why": "Glassy and squashed"}
+     ],
+     "levels": {"bass": 2.5},
+     "grit": true
+    },
+    {
+     "name": "Acoustic pop",
+     "also": ["folk pop", "acoustic"],
+     "means": "A guitar, light drums, close and honest",
+     "start": {
+      "bpm": 98,
+      "energy": 0.3,
+      "brightness": 0.55,
+      "kit": "Studio drums",
+      "sounds": {"chords": "Steel guitar", "bass": "Finger bass", "lead": "Upright piano"}
+     },
+     "turn": [{"track": "chords", "fx": {"width": 1.3, "mid": -1.5, "mid_freq": 300}, "why": "Close and dry"}],
+     "levels": {"chords": 2.5}
+    }
+   ],
+   "avoid": ["Two melodies at once.", "Long intros.", "A verse as full as the hook."],
+   "check": [
+    "The hook is 2 dB or more louder than the verse.",
+    "The lead or main chords are 3 to 7 dB below the kick.",
+    "No band stands out by more than 6 dB above its neighbours, apart from the bass."
+   ]
+  },
+  {
+   "style": "Reggae and dub",
+   "defines": [
+    "The bass plays a tune and is the loudest part.",
+    "The first beat of the bar is left empty: kick and rim fall together later, which is called one drop.",
+    "Guitar and organ play short chords between the beats, the skank."
+   ],
+   "details": [
+    "mood: sunny, spiritual, or dark and echoing",
+    "bass: loud, round and tuneful",
+    "main sound: organ, melodica, or trumpet",
+    "echo: a little, or parts that disappear into long echoes",
+    "drums: relaxed, or a kick on every beat"
+   ],
+   "kinds": [
+    {
+     "name": "Roots reggae",
+     "also": ["classic reggae", "lovers rock"],
+     "means": "Warm, steady and unhurried",
+     "start": {"bpm": 74, "energy": 0.4, "brightness": 0.4},
+     "turn": [
+      {"track": "bass", "fx": {"bands_on": true, "band7": "HighCut", "band7_freq": 700}, "why": "Round, no clicks"},
+      {"track": "chords", "fx": {"bands_on": true, "band1": "LowCut", "band1_freq": 300}, "why": "Thin and short"}
+     ],
+     "levels": {"bass": 1}
+    },
+    {
+     "name": "Dub version",
+     "also": ["dub", "dub mix", "dub techno reggae", "king tubby"],
+     "means": "The same song taken apart, with echo as an instrument",
+     "start": {"bpm": 72, "energy": 0.35, "brightness": 0.3, "without": ["strings"]},
+     "turn": [
+      {
+       "track": "chords",
+       "fx": {"delay_on": true, "delay_steps": 3, "delay_mix": 0.4, "feedback": 0.65, "delay_tone": 0.35},
+       "why": "Long dirty echoes"
+      },
+      {"track": "Rim", "fx": {"delay_on": true, "delay_steps": 3, "delay_mix": 0.3, "feedback": 0.6}, "why": "The hit that echoes away"},
+      {"track": "reverb", "fx": {"size": 0.8}, "why": "Spring-like room"}
+     ],
+     "levels": {"bass": 2, "lead": -4},
+     "then": "Mute the chords and drums for a bar at a time, just after a hit, so only the echo is left. Add the Siren once or twice."
+    },
+    {
+     "name": "Ska beat",
+     "also": ["ska", "ska punk", "two tone", "skank"],
+     "means": "Twice as lively, with horns",
+     "start": {"bpm": 84, "energy": 0.8, "brightness": 0.65, "scale": "major", "sounds": {"lead": "Trumpet", "bass": "Finger bass"}},
+     "drums": {"Kick": "--X---X---X---X-", "Rim": "", "Snare": "--X---X---X---X-", "Hat": "xxxxxxxxxxxxxxxx"},
+     "rows": {"bass": ["1-3-5-3-1-3-5-n-"], "chords": ["-x-x-x-x-x-x-x-x"]},
+     "levels": {"lead": 2}
+    }
+   ],
+   "avoid": ["A kick on the first beat, unless it is a steppers beat with a kick on every beat.", "Bright, clicking bass.", "Long held chords in the middle."],
+   "check": [
+    "The bass is the strongest band and sounds clearly between 40 and 100 Hz.",
+    "Chords have nothing below 200 Hz.",
+    "Beat 1 is empty in the drum row."
+   ]
+  },
+  {
+   "style": "Salsa and Latin",
+   "defines": [
+    "A five-hit wooden pattern, the clave, runs through the whole song and every part fits it.",
+    "The bass plays before the beat, never on beat 1.",
+    "Piano repeats a broken pattern, the montuno, and horns answer the singer."
+   ],
+   "details": [
+    "dance: salsa, bachata, cumbia, or merengue",
+    "mood: fiery, or romantic",
+    "main sound: trumpets, piano, guitar, or accordion",
+    "drums: many hand drums, or only a few",
+    "speed: slow and close, or fast"
+   ],
+   "kinds": [
+    {
+     "name": "Salsa dura",
+     "also": ["hard salsa", "new york salsa", "salsa brava"],
+     "means": "Fast, bright and full of horns",
+     "start": {"bpm": 100, "energy": 0.85, "brightness": 0.65, "scale": "minor"},
+     "turn": [{"track": "strings", "fx": {"mid": 3, "mid_freq": 2500}, "why": "Bite"}],
+     "levels": {"strings": 4}
+    },
+    {
+     "name": "Bachata beat",
+     "also": ["bachata", "bachata romantica", "sensual bachata"],
+     "means": "Romantic, with a picked guitar carrying the song",
+     "start": {
+      "bpm": 128,
+      "energy": 0.45,
+      "brightness": 0.55,
+      "scale": "minor",
+      "sounds": {"chords": "Nylon guitar", "lead": "Clean electric guitar"},
+      "without": ["strings"]
+     },
+     "drums": {
+      "Claves": "",
+      "Cowbell": "",
+      "Muted conga": "",
+      "Conga": "",
+      "Tumba": "",
+      "Guiro": "x-xxx-xxx-xxx-xx",
+      "Maracas": "",
+      "High bongo": "x-x-x-x-x-x-----",
+      "Low bongo": "------------X-x-"
+     },
+     "rows": {"bass": ["1=====1=5===1==="], "chords": ["x-x-x-x-x-x-x-x-"]},
+     "turn": [{"track": "lead", "fx": {"chorus_on": true, "chorus_mix": 0.25}, "why": "The shimmering lead guitar"}],
+     "levels": {"lead": 2},
+     "then": "Here the tempo is the normal count. Accent beat 4 with the low bongo."
+    },
+    {
+     "name": "Cumbia beat",
+     "also": ["cumbia", "cumbia sonidera", "tejano", "colombian"],
+     "means": "Shuffling scraper, simple bass, accordion",
+     "start": {"bpm": 96, "energy": 0.6, "brightness": 0.55, "scale": "minor", "sounds": {"chords": "Accordion", "lead": "Accordion"}},
+     "drums": {
+      "Claves": "",
+      "Maracas": "",
+      "Muted conga": "",
+      "High bongo": "",
+      "Guiro": "X-xxX-xxX-xxX-xx",
+      "Conga": "----x-x-----x-x-",
+      "Cowbell": "X---X---X---X---"
+     },
+     "rows": {"bass": ["1===--3=5===----"], "chords": ["--x---x---x---x-"]},
+     "levels": {"lead": 1},
+     "then": "Here the tempo is the normal count."
+    },
+    {
+     "name": "Merengue beat",
+     "also": ["merengue", "dominican merengue"],
+     "means": "Racing and joyful",
+     "start": {"bpm": 150, "energy": 0.9, "brightness": 0.7, "scale": "major", "sounds": {"lead": "Accordion"}},
+     "drums": {"Claves": "", "Cowbell": "", "Guiro": "x-xxx-xxx-xxx-xx", "Conga": "X-------X-x-x-x-", "Maracas": "", "High bongo": ""},
+     "rows": {"bass": ["1---5---1---5---"]},
+     "levels": {"Guiro": 3},
+     "then": "Here the tempo is the normal count."
+    },
+    {
+     "name": "Mariachi",
+     "also": ["mexican", "ranchera", "banda", "corrido"],
+     "means": "Trumpets in pairs, strummed guitars, fiddles",
+     "start": {
+      "bpm": 110,
+      "energy": 0.6,
+      "brightness": 0.65,
+      "scale": "major",
+      "sounds": {"chords": "Nylon guitar", "lead": "Trumpet", "strings": "Violins"},
+      "without": ["drums"]
+     },
+     "rows": {"bass": ["1-------5-------"], "chords": ["----x-------x---"]},
+     "levels": {"lead": 2},
+     "then": "Copy the trumpet and move the copy up a third."
+    }
+   ],
+   "avoid": ["A drum kit with a backbeat.", "Changing the clave pattern in the middle of the song.", "A bass note on beat 1 of every bar."],
+   "check": [
+    "Percussion is spread left and right.",
+    "The piano is heard above the congas.",
+    "All percussion rows agree with the clave: no loud hit clashes with it."
+   ]
+  },
+  {
+   "style": "Bossa nova",
+   "defines": [
+    "A nylon guitar plays soft, broken chords and carries the song.",
+    "The side of the snare taps a pattern like the clave, very quietly.",
+    "Chords have sevenths and ninths and move by small steps."
+   ],
+   "details": [
+    "mood: a quiet beach evening, or a carnival",
+    "main sound: nylon guitar, flute, or soft sax",
+    "drums: barely there, or full samba",
+    "chords: gentle and jazzy",
+    "use: background in a cafe, or a tune to listen to"
+   ],
+   "kinds": [
+    {
+     "name": "Classic bossa",
+     "also": ["ipanema", "60s bossa"],
+     "means": "Intimate and sunny",
+     "start": {"bpm": 64, "energy": 0.25, "brightness": 0.45, "without": ["strings"]},
+     "turn": [{"track": "chords", "fx": {"width": 0.6}, "why": "Close to the microphone"}],
+     "levels": {"chords": 1.5}
+    },
+    {
+     "name": "Lounge bossa",
+     "also": ["lounge", "cocktail", "elevator", "cafe"],
+     "means": "Polished, with vibraphone and strings",
+     "start": {"bpm": 68, "energy": 0.35, "brightness": 0.5, "sounds": {"lead": "Vibraphone", "pluck": "Soft piano"}},
+     "levels": {"lead": 1}
+    },
+    {
+     "name": "Samba beat",
+     "also": ["samba", "carnival", "batucada"],
+     "means": "Loud, fast, many drums",
+     "start": {"bpm": 104, "energy": 0.9, "brightness": 0.6, "scale": "major"},
+     "drums": {"Kick": "x---X---x---X---", "Shaker": "XxxXXxxXXxxXXxxX"},
+     "loudness": -11,
+     "levels": {"Kick": 6, "Shaker": 5},
+     "then": "Here the tempo is the normal count. Add Conga and Tambourine channels with write_notes."
+    },
+    {
+     "name": "Electronic bossa",
+     "also": ["nu bossa", "bossa house", "chill bossa"],
+     "means": "Bossa guitar over a soft programmed beat",
+     "start": {"bpm": 62, "energy": 0.45, "brightness": 0.5, "kit": "Lo-fi", "sounds": {"bass": "Sub bass"}},
+     "levels": {"Kick": 3}
+    }
+   ],
+   "avoid": ["Loud drums.", "Triads without a seventh.", "Large reverb."],
+   "check": ["Loudness near -15 LUFS, not club level.", "Guitar and tune are the two loudest parts.", "No part peaks more than 10 dB above the rest."]
+  },
+  {
+   "style": "Jazz",
+   "defines": [
+    "A band plays a theme, improvises over its chords, and plays the theme again.",
+    "The ride cymbal swings: long, short, long, short.",
+    "The bass walks: a new note on every beat."
+   ],
+   "details": [
+    "mood: smoky and late, or lively",
+    "main sound: sax, trumpet, piano, or vibraphone",
+    "drums: soft brushes feel, or driving",
+    "size: a trio, or a big band",
+    "build: tune, solo, tune again"
+   ],
+   "kinds": [
+    {
+     "name": "Swing trio",
+     "also": ["bebop", "jazz trio", "piano trio", "jazz trio beat", "bebop trio"],
+     "means": "Piano, bass and drums",
+     "start": {"bpm": 76, "energy": 0.6, "brightness": 0.5, "sounds": {"chords": "Suitcase piano", "lead": "Grand piano"}, "without": ["strings", "pluck"]},
+     "levels": {"lead": 1}
+    },
+    {
+     "name": "Jazz ballad",
+     "also": ["slow jazz", "late night jazz", "noir", "smoky"],
+     "means": "Slow, breathy and close",
+     "start": {"bpm": 62, "energy": 0.2, "brightness": 0.3, "swing": 0.4, "sounds": {"lead": "Tenor sax", "chords": "Grand piano"}, "without": ["pluck"]},
+     "drums": {"Ride": "x---x-x-x---x-x-", "Pedal hat": "----x-------x---", "Snare": ""},
+     "rows": {"bass": ["1=======5=====a="]},
+     "turn": [{"track": "lead", "fx": {"high": -3}, "why": "Close and dark"}, {"track": "reverb", "fx": {"size": 0.5}, "why": "A small club"}],
+     "levels": {"Ride": -1, "Kick": -2, "lead": 1.5},
+     "then": "Here the tempo is the normal count, and the swing is lighter because slow songs need less. Let the tune start late in the bar and hold its last notes."
+    },
+    {
+     "name": "Big band swing",
+     "also": ["big band", "big band jazz", "swing era", "40s"],
+     "means": "Sixteen horns shouting together",
+     "start": {"bpm": 84, "energy": 0.85, "brightness": 0.6, "scale": "major", "sounds": {"strings": "Sax section", "lead": "Trumpet"}},
+     "rows": {"strings": ["---X------X=----", "X--X--X---------"]},
+     "levels": {"strings": 5, "Kick": 5},
+     "then": "Give the brass short stabs that answer the saxophones."
+    },
+    {
+     "name": "Jazz fusion",
+     "also": ["fusion", "jazz funk", "acid jazz"],
+     "means": "Jazz chords over a funk beat",
+     "start": {"bpm": 104, "energy": 0.7, "brightness": 0.55, "swing": 0.15, "sounds": {"bass": "Slap bass", "chords": "Suitcase piano", "lead": "Tenor sax"}},
+     "drums": {"Ride": "x-x-x-x-x-x-x-x-", "Pedal hat": "", "Kick": "X--x--X---X--x--", "Snare": "----X--o-o--X---"},
+     "rows": {"bass": ["1--1--5-8-1-7-5-"]},
+     "loudness": -12,
+     "levels": {"Kick": 10, "Snare": 9, "Ride": -4},
+     "then": "Here the tempo is the normal count."
+    }
+   ],
+   "avoid": ["Straight, unswung eighth notes.", "Loud kick and snare on every beat.", "Plain three-note chords.", "Heavy compression."],
+   "check": ["Loudness near -17 LUFS.", "The ride is clearly louder than the kick.", "The bass never repeats the same note on two beats in a row."]
+  },
+  {
+   "style": "Blues",
+   "defines": [
+    "Three chords over twelve bars, again and again.",
+    "A shuffle: each beat split long, short.",
+    "The tune says something, then an instrument answers in the gap."
+   ],
+   "details": [
+    "mood: sad and slow, or a loud bar",
+    "main sound: electric guitar, slide guitar, or harmonica",
+    "drums: shuffling, or only a foot stamp",
+    "size: one guitar, or a full band",
+    "era: 1930s, or 1960s Chicago"
+   ],
+   "kinds": [
+    {
+     "name": "Slow blues",
+     "also": ["sad blues", "12/8 blues", "late night blues"],
+     "means": "Heavy, patient, expressive",
+     "start": {"bpm": 62, "energy": 0.35, "brightness": 0.4, "scale": "minor", "sounds": {"chords": "Organ", "lead": "Lead guitar"}},
+     "drums": {"Kick": "X-------X-----x-", "Snare": "----X-------X---", "Hat": "x-xxx-xxx-xxx-xx", "Ride": ""},
+     "rows": {"bass": ["1===--3=5===--n="], "chords": ["X===--x=x===----"]},
+     "turn": [{"track": "lead", "fx": {"drive_on": true, "drive": 5, "high": -2}, "why": "A warm amplifier"}],
+     "levels": {"lead": 2},
+     "then": "Here the tempo is the normal count. Bend into notes with slide notes."
+    },
+    {
+     "name": "Chicago shuffle",
+     "also": ["chicago blues", "shuffle", "electric blues", "bar blues", "electric shuffle"],
+     "means": "A loud bar band",
+     "start": {"bpm": 60, "energy": 0.7, "brightness": 0.55, "sounds": {"chords": "Crunch guitar", "lead": "Blues harp"}},
+     "turn": [{"track": "lead", "fx": {"drive_on": true, "drive": 7}, "why": "Harmonica through an amplifier"}],
+     "levels": {"lead": 1.5}
+    },
+    {
+     "name": "Delta blues beat",
+     "also": ["delta blues", "acoustic blues", "country blues", "porch"],
+     "means": "One guitar and a stamping foot",
+     "start": {
+      "bpm": 50,
+      "energy": 0.25,
+      "brightness": 0.45,
+      "sounds": {"chords": "Steel guitar", "lead": "Slide guitar"},
+      "without": ["strings", "pluck", "bass"]
+     },
+     "drums": {"Kick": "X---X---X---X---", "Snare": "", "Hat": "", "Ride": ""},
+     "turn": [{"track": "music", "fx": {"width": 0.5}, "why": "No studio shine"}],
+     "levels": {"chords": 2}
+    },
+    {
+     "name": "Rock and roll beat",
+     "also": ["rock and roll", "rockabilly", "50s rock", "jump blues", "rockabilly beat"],
+     "means": "Fast and made for dancing",
+     "start": {"bpm": 80, "energy": 0.9, "brightness": 0.65, "scale": "major", "sounds": {"lead": "Growling sax", "chords": "Upright piano"}},
+     "levels": {"lead": 2, "bass": 1}
+    }
+   ],
+   "avoid": ["Straight eighths. Without the swing it is rock.", "Sections that are not 12 bars long.", "Long, busy solos without rests."],
+   "check": [
+    "Swing is between 0.6 and 0.67.",
+    "The chord order is I, I, IV, I, V, I with each lasting one bar here, two as felt.",
+    "The answer never plays over the call."
+   ]
+  },
+  {
+   "style": "Country and folk",
+   "defines": [
+    "A strummed or picked acoustic guitar leads.",
+    "The bass alternates root and fifth on beats 1 and 3.",
+    "Melodies are simple enough to sing at once."
+   ],
+   "details": [
+    "mood: a campfire, a road trip, or heartbreak",
+    "main sound: acoustic guitar, banjo, or fiddle",
+    "drums: none, soft, or a train rhythm",
+    "size: one player, or a full band",
+    "place: Nashville, the mountains, or Ireland"
+   ],
+   "kinds": [
+    {
+     "name": "Modern country",
+     "also": ["nashville", "country pop", "bro country"],
+     "means": "Big, bright and radio-ready",
+     "start": {"bpm": 96, "energy": 0.7, "brightness": 0.65, "sounds": {"strings": "Fiddle", "lead": "Slide guitar"}},
+     "turn": [{"track": "chords", "fx": {"width": 1.6}, "why": "Two takes wide"}],
+     "levels": {"Kick": 1, "Snare": 2}
+    },
+    {
+     "name": "Outlaw country",
+     "also": ["old country", "honky tonk", "train beat", "johnny cash"],
+     "means": "Boom-chick rhythm and a dry sound",
+     "start": {"bpm": 108, "energy": 0.5, "brightness": 0.45, "without": ["strings"]},
+     "drums": {"Snare": "ooooXoooooooXooo", "Hat": "", "Shaker": "", "Rim": ""},
+     "rows": {"bass": ["1===----5===----"]},
+     "loudness": -14,
+     "turn": [{"track": "reverb", "fx": {"size": 0.35}, "why": "Small and dry"}],
+     "levels": {"Snare": -2}
+    },
+    {
+     "name": "Folk ballad",
+     "also": ["singer songwriter", "campfire", "indie folk", "acoustic ballad", "fingerpicking", "campfire song"],
+     "means": "One picked guitar, close and quiet",
+     "start": {
+      "bpm": 78,
+      "energy": 0.2,
+      "brightness": 0.45,
+      "sounds": {"chords": "Nylon guitar", "pluck": "Steel guitar", "lead": "Fiddle"},
+      "without": ["drums"]
+     },
+     "loudness": -15,
+     "levels": {"pluck": 3, "chords": -2},
+     "then": "Let the picked part carry the chords and enter with the tune only in the second verse."
+    },
+    {
+     "name": "Bluegrass beat",
+     "also": ["bluegrass", "hoedown", "banjo music"],
+     "means": "Fast picking, no drums",
+     "start": {
+      "bpm": 124,
+      "energy": 0.85,
+      "brightness": 0.6,
+      "scale": "major",
+      "sounds": {"pluck": "Banjo", "chords": "Mandolin", "lead": "Fiddle"},
+      "without": ["drums"]
+     },
+     "rows": {"chords": ["----x-------x---"], "pluck": ["1234123412341234", "1324132413241324"], "bass": ["1===----5===----"]},
+     "levels": {"pluck": 4}
+    },
+    {
+     "name": "Celtic folk",
+     "also": ["celtic", "irish", "celtic music", "irish folk", "jig", "reel"],
+     "means": "Whistle and fiddle over a frame drum",
+     "start": {"bpm": 112, "energy": 0.65, "brightness": 0.6, "scale": "dorian", "sounds": {"lead": "Tin whistle", "strings": "Fiddle", "chords": "Bouzouki"}},
+     "drums": {"Snare": "", "Hat": "", "Rim": "", "Shaker": "", "Kick": "X--x--X-X--x--X-"},
+     "levels": {"lead": 1},
+     "then": "Double the tune with the fiddle one octave lower."
+    }
+   ],
+   "avoid": ["Synths and side-chain pumping.", "Chords with ninths and elevenths.", "Drums louder than the guitar."],
+   "check": ["The guitar's body, 100 to 400 Hz, is present but not muddy.", "Loudness between -11 and -16 LUFS.", "The tune stays within about one octave."]
+  },
+  {
+   "style": "Orchestral",
+   "defines": [
+    "Many players of a few families: strings, woodwinds, brass, percussion.",
+    "Loudness changes all the time, and that is what moves the listener.",
+    "One theme returns in different instruments."
+   ],
+   "details": [
+    "scene: a battle, a goodbye, a magic forest",
+    "mood: heroic, sad, tense, or full of wonder",
+    "main sound: strings, horns, solo cello, or choir",
+    "drums: huge, a few deep hits, or none",
+    "build: from one quiet line to the full orchestra"
+   ],
+   "kinds": [
+    {
+     "name": "Epic trailer",
+     "also": ["trailer", "epic music", "battle music", "epic orchestral", "trailer music"],
+     "means": "Huge drums, brass and choir",
+     "start": {
+      "bpm": 90,
+      "energy": 1,
+      "brightness": 0.5,
+      "scale": "minor",
+      "sounds": {"chords": "Epic brass", "pad": "Epic choir", "strings": "Marcato strings"}
+     },
+     "drums": {"Taiko": "X--X--X-X--XX-X-", "Bass drum": "X-------X-------"},
+     "loudness": -10,
+     "turn": [{"track": "reverb", "fx": {"size": 0.92}, "why": "A large hall"}, {"track": "Taiko", "fx": {"low": 3}, "why": "Weight"}],
+     "levels": {"Taiko": 4, "chords": 2, "strings": 2},
+     "then": "Put Big impact on the first beat of each climax and leave half a bar of silence before it."
+    },
+    {
+     "name": "Film score",
+     "also": ["cinematic", "film music", "soundtrack", "cinematic score", "emotional score", "movie", "drama"],
+     "means": "Quiet, emotional, grows slowly",
+     "start": {"bpm": 68, "energy": 0.35, "brightness": 0.4, "sounds": {"chords": "Soft piano", "pad": "Slow strings", "lead": "Cello"}},
+     "loudness": -18,
+     "turn": [{"track": "chords", "fx": {"high": -3}, "why": "Close felt piano"}],
+     "levels": {"chords": 2},
+     "then": "Automate the volume of the strings over 16 bars, from almost nothing."
+    },
+    {
+     "name": "Classical chamber",
+     "also": ["classical", "string quartet", "chamber music", "baroque", "string quartet piece", "mozart"],
+     "means": "Few players, clear lines, no modern lows",
+     "start": {
+      "bpm": 96,
+      "energy": 0.4,
+      "brightness": 0.5,
+      "scale": "major",
+      "sounds": {"bass": "Cello", "chords": "String quartet", "pad": "Violas", "lead": "Violin", "pluck": "Harpsichord"},
+      "without": ["drums"]
+     },
+     "loudness": -19,
+     "turn": [{"track": "reverb", "fx": {"size": 0.6}, "why": "A wooden hall"}],
+     "then": "Write the inner voices by hand, so each instrument has a tune of its own."
+    },
+    {
+     "name": "Fantasy adventure",
+     "also": ["fantasy", "fantasy music", "adventure", "rpg", "magical", "christmas"],
+     "means": "Bright brass, harp and bells",
+     "start": {"bpm": 108, "energy": 0.6, "brightness": 0.65, "scale": "lydian", "sounds": {"lead": "French horns", "pluck": "Celesta"}},
+     "levels": {"pluck": 3, "lead": 1.5}
+    },
+    {
+     "name": "Horror score",
+     "also": ["horror", "creepy", "scary", "suspense", "tension", "thriller"],
+     "means": "No clear key, sudden sounds, silence",
+     "start": {
+      "bpm": 60,
+      "energy": 0.25,
+      "brightness": 0.25,
+      "scale": "locrian",
+      "sounds": {"pad": "Tremolo strings", "strings": "Bowed glass", "lead": "Whispering choir", "pluck": "Music box"},
+      "without": ["chords"]
+     },
+     "loudness": -20,
+     "turn": [{"track": "strings", "fx": {"reverb_on": true, "reverb_mix": 0.5}, "why": "Far away"}],
+     "levels": {"pad": -3},
+     "then": "Add notes a half step apart in the high strings. Use Big impact twice in the song, after silence."
+    }
+   ],
+   "avoid": ["A steady pop drum beat.", "Everybody playing all the time.", "Side-chain pumping and hard limiting."],
+   "check": [
+    "The loudest section is at least 6 dB above the quietest.",
+    "Film music near -18 LUFS, trailers near -10.",
+    "Low instruments play few notes: one note at a time below 130 Hz."
+   ]
+  },
+  {
+   "style": "Trip-hop",
+   "defines": [
+    "Hip-hop drums slowed down and made dusty.",
+    "A mood from film music: strings, minor chords, one lonely instrument.",
+    "Few parts, heard through haze."
+   ],
+   "details": [
+    "mood: smoky, tense, or warm",
+    "drums: slow and dusty",
+    "main sound: muted trumpet, electric piano, or strings",
+    "bass: deep, few notes",
+    "build: hardly changes, like a film scene"
+   ],
+   "kinds": [
+    {
+     "name": "Dark trip-hop",
+     "also": ["portishead", "noir hop", "moody downtempo"],
+     "means": "Tense and smoky",
+     "start": {"bpm": 78, "energy": 0.4, "brightness": 0.25, "scale": "minor", "sounds": {"pad": "Dark pad", "strings": "Tremolo strings"}},
+     "turn": [
+      {"track": "drums", "fx": {"crush_on": true, "crush_bits": 12, "crush_mix": 0.3}, "why": "Old sampler"},
+      {
+       "track": "strings",
+       "fx": {"bands_on": true, "band1": "LowCut", "band1_freq": 400, "band7": "HighCut", "band7_freq": 4500},
+       "why": "From an old record"
+      }
+     ],
+     "levels": {"strings": 2}
+    },
+    {
+     "name": "Chillout lounge",
+     "also": ["chillout", "ibiza chill", "cafe del mar", "chill electronic"],
+     "means": "Warm and soft, for evenings",
+     "start": {"bpm": 88, "energy": 0.35, "brightness": 0.5, "scale": "dorian", "sounds": {"chords": "Suitcase piano", "lead": "Flute"}},
+     "turn": [{"track": "chords", "fx": {"trem_on": true, "trem_pan": true, "trem_depth": 0.35, "trem_steps": 8}, "why": "Swings slowly left and right"}],
+     "levels": {"pad": 2}
+    },
+    {
+     "name": "Heavy downtempo",
+     "also": ["massive attack", "dub hop", "slow and heavy"],
+     "means": "Bass first, everything else in the distance",
+     "start": {"bpm": 74, "energy": 0.6, "brightness": 0.3, "sounds": {"bass": "Sub bass"}},
+     "turn": [
+      {"track": "bass", "fx": {"drive_on": true, "drive": 4}, "why": "Weight"},
+      {"track": "Snare", "fx": {"delay_on": true, "delay_mix": 0.2, "feedback": 0.5}, "why": "Echoes away"}
+     ],
+     "levels": {"bass": 2, "chords": -2}
+    }
+   ],
+   "avoid": ["Bright, clean drums.", "Busy melodies.", "Tempo above 100."],
+   "check": ["The drums sound duller than in pop: little above 10 kHz.", "At most five parts play at once.", "The hook is one sound, not a full band."]
+  },
+  {
+   "style": "Breakbeat",
+   "defines": [
+    "The beat is broken: kick and snare do not fall on every beat.",
+    "Quiet extra snare hits, called ghost notes, make it roll.",
+    "Short riffs and shouts instead of long melodies."
+   ],
+   "details": [
+    "mood: a dirty party, or smooth and spacey",
+    "drums: rough and loud, or clean",
+    "main sound: a guitar riff, acid synth, or shouts",
+    "bass: driven and funky",
+    "era: 90s rave, or modern"
+   ],
+   "kinds": [
+    {
+     "name": "Big beat drums",
+     "also": ["big beat", "chemical brothers", "prodigy", "90s big beat"],
+     "means": "Crushed drums and a rock riff",
+     "start": {"bpm": 118, "energy": 0.95, "brightness": 0.55, "sounds": {"chords": "Crunch guitar", "bass": "Distorted bass"}},
+     "turn": [{"track": "drums", "fx": {"drive_on": true, "drive": 8}, "why": "Crushed together"}, {"track": "bass", "fx": {"drive": 10}, "why": "Rough"}],
+     "levels": {"bass": 1},
+     "grit": true
+    },
+    {
+     "name": "Progressive breaks",
+     "also": ["melodic breaks", "atmospheric breaks", "florida breaks"],
+     "means": "Smooth and deep, with long pads",
+     "start": {"bpm": 130, "energy": 0.55, "brightness": 0.45, "sounds": {"bass": "Reese bass", "pluck": "Synth pluck"}},
+     "turn": [{"track": "pluck", "fx": {"delay_mix": 0.35, "feedback": 0.5}, "why": "Trailing echoes"}],
+     "levels": {"pad": 2}
+    },
+    {
+     "name": "Old school rave",
+     "also": ["90s rave", "rave", "hardcore rave", "breakbeat hardcore"],
+     "means": "Hoover, piano stabs and fast breaks",
+     "start": {"bpm": 138, "energy": 1, "brightness": 0.7, "sounds": {"chords": "House piano", "lead": "Hoover"}},
+     "levels": {"chords": 2},
+     "then": "Pitch the vocal chops up 5 to 7 semitones."
+    },
+    {
+     "name": "Electro funk",
+     "also": ["electro", "breakdance", "b-boy", "planet rock"],
+     "means": "Robot drums from an 808 and simple synth lines",
+     "start": {"bpm": 124, "energy": 0.7, "brightness": 0.55, "kit": "Electro 808", "sounds": {"bass": "Square lead", "lead": "Synth brass"}},
+     "drums": {"Kick": "X-----X---X-----", "Hat": "xxxxxxxxxxxxxxxx", "Ride": "", "Snare": "----X-------X---"},
+     "levels": {"bass": 1}
+    }
+   ],
+   "avoid": ["A kick on every beat.", "Drums without any quiet hits.", "Wide pads that cover the drums."],
+   "check": ["Snare within 2 dB of the kick.", "Loudness near -9 LUFS.", "Ghost hits are 6 to 12 dB below the main snare."]
+  },
+  {
+   "style": "Jersey club",
+   "defines": [
+    "A kick pattern of five hits: beats 1, 2, 3 and then two quick ones.",
+    "Voices cut into short pieces and used as a drum.",
+    "Tempo near 140 and very bouncy."
+   ],
+   "details": [
+    "mood: playful, or sad and pretty",
+    "main sound: chopped voices, bells, or soft keys",
+    "kick: the bouncing five-hit pattern",
+    "bass: short and deep, or sliding",
+    "space: leave room for a rapper, or none"
+   ],
+   "kinds": [
+    {
+     "name": "Classic jersey club",
+     "also": ["club mix", "bed squeak"],
+     "means": "Raw and playful",
+     "start": {"bpm": 136, "energy": 0.85, "brightness": 0.6, "without": ["pad", "strings"]},
+     "turn": [{"track": "Kick", "fx": {"clipper_on": true, "clipper_gain": 4}, "why": "Knocks through phones"}],
+     "levels": {"lead": 2},
+     "then": "Sample a short voice or squeak with the sampler and place it on steps 2, 6, 10 and 14."
+    },
+    {
+     "name": "Melodic jersey club",
+     "also": ["jersey club pop", "sad jersey club", "rnb jersey club"],
+     "means": "Soft chords over the bouncing kick",
+     "start": {"bpm": 142, "energy": 0.6, "brightness": 0.6, "sounds": {"chords": "Suitcase piano", "pluck": "Music box"}},
+     "turn": [{"track": "chords", "fx": {"duck_on": true, "duck_from": "Kick", "duck": 0.5, "duck_release": 0.12}, "why": "Breathes with the kick"}],
+     "levels": {"chords": 2, "pad": 1.5}
+    },
+    {
+     "name": "Jersey drill",
+     "also": ["club drill", "jersey rap", "uptempo rap"],
+     "means": "Dark, with sliding 808",
+     "start": {"bpm": 144, "energy": 0.85, "brightness": 0.4, "sounds": {"bass": "808 distorted", "chords": "Dark piano"}, "without": ["pad"]},
+     "rows": {"bass": ["1===----1--1--s=", "1---1---1--1--S="]},
+     "levels": {"bass": 1.5}
+    }
+   ],
+   "avoid": ["Changing the kick pattern.", "Long bass notes that hide the kicks.", "Slow, full chords in the drop."],
+   "check": [
+    "All five kicks are heard clearly: no bass note rings over the next kick.",
+    "Loudness near -8.5 LUFS.",
+    "The voice chops leave gaps for the kick."
+   ]
+  },
+  {
+   "style": "Grime",
+   "defines": [
+    "140 BPM with few drum hits and much space.",
+    "A hollow square-wave bass that plays the riff.",
+    "Cold, short sounds from strings, bells and flutes."
+   ],
+   "details": [
+    "mood: icy and empty, or loud and angry",
+    "main sound: a hollow bass, strings, or a flute",
+    "drums: few and sharp",
+    "riff: changes every 8 bars",
+    "space: leave the middle for a rapper"
+   ],
+   "kinds": [
+    {
+     "name": "Eski grime",
+     "also": ["icy grime", "wiley type"],
+     "means": "Empty, icy, metallic",
+     "start": {"bpm": 140, "energy": 0.6, "brightness": 0.5, "sounds": {"bass": "Square lead", "pluck": "Koto"}, "without": ["chords", "pad"]},
+     "turn": [{"track": "bass", "fx": {"bands_on": true, "band7": "HighCut", "band7_freq": 2500}, "why": "Hollow, no fizz"}],
+     "levels": {"bass": 1.5}
+    },
+    {
+     "name": "Hard grime",
+     "also": ["aggressive grime", "skepta type", "rave grime"],
+     "means": "Loud brass and driven bass",
+     "start": {"bpm": 141, "energy": 0.95, "brightness": 0.55, "sounds": {"bass": "Growl bass", "chords": "Synth brass"}},
+     "turn": [{"track": "bass", "fx": {"drive_on": true, "drive": 10}, "why": "Rough"}],
+     "levels": {"chords": 2},
+     "grit": true
+    },
+    {
+     "name": "Melodic grime",
+     "also": ["emotional grime", "grime strings", "rnb grime"],
+     "means": "Orchestral strings over hard drums",
+     "start": {"bpm": 140, "energy": 0.65, "brightness": 0.45, "scale": "minor", "sounds": {"strings": "Pizzicato strings", "chords": "Strings"}},
+     "levels": {"strings": 3}
+    }
+   ],
+   "avoid": ["Busy hi-hat rolls. That is trap.", "Warm, jazzy chords.", "A full middle: the rapper needs it."],
+   "check": ["The bass is heard on small speakers: some energy between 200 and 800 Hz.", "The riff changes every 8 bars.", "Loudness near -9 LUFS."]
+  },
+  {
+   "style": "Chiptune",
+   "defines": ["Only plain waves: two squares, one triangle, one noise.", "Chords are played as very fast broken notes.", "A strong, quick melody."],
+   "details": [
+    "scene: a boss fight, a happy world, or a menu",
+    "mood: urgent, cute, or calm",
+    "sound: clean, or gritty like a hand-held console",
+    "speed: slow, or very fast",
+    "ending: loops without a gap"
+   ],
+   "kinds": [
+    {
+     "name": "Action level",
+     "also": ["boss fight", "fast game music", "battle chiptune"],
+     "means": "Fast and urgent",
+     "start": {"bpm": 166, "energy": 0.95, "brightness": 0.7, "scale": "minor"},
+     "levels": {"bass": 2}
+    },
+    {
+     "name": "Cute adventure",
+     "also": ["cute game music", "platformer", "overworld", "kids game"],
+     "means": "Bouncy and cheerful",
+     "start": {"bpm": 138, "energy": 0.6, "brightness": 0.7, "scale": "major"},
+     "levels": {"lead": 1}
+    },
+    {
+     "name": "Calm menu",
+     "also": ["menu music", "puzzle game", "cosy game", "town theme"],
+     "means": "Soft and looping, never tiring",
+     "start": {"bpm": 104, "energy": 0.25, "brightness": 0.5, "scale": "major", "without": ["drums"]},
+     "turn": [{"track": "music", "fx": {"bands_on": true, "band7": "HighCut", "band7_freq": 5000}, "why": "Rounded edges"}],
+     "levels": {"lead": -1},
+     "then": "End on the chord that leads back to the first bar."
+    },
+    {
+     "name": "Dirty 8-bit",
+     "also": ["game boy sound", "bitcrushed", "lsdj"],
+     "means": "Grainy, as from a hand-held console",
+     "start": {"bpm": 150, "energy": 0.85, "brightness": 0.55},
+     "turn": [
+      {"track": "music", "fx": {"crush_on": true, "crush_bits": 5, "crush_mix": 0.6}, "why": "Few levels of loudness, as on the old chips"},
+      {"track": "drums", "fx": {"crush_on": true, "crush_bits": 5, "crush_mix": 0.7}, "why": "The same machine"}
+     ]
+    }
+   ],
+   "avoid": ["Real instruments and large reverbs.", "More than four or five parts at once.", "Held full chords."],
+   "check": ["The song loops without a jump.", "The melody is 3 dB or more above the broken chords.", "Not harsh between 2 and 6 kHz."]
+  },
+  {
+   "style": "World",
+   "defines": [
+    "Every tradition has its own instruments, scales and drum patterns. Choose one place and stay with it.",
+    "A held low note, the drone, often replaces changing chords.",
+    "The melody carries everything and is full of small slides and turns."
+   ],
+   "details": [
+    "place: Egypt, India, Japan, Spain, or West Africa",
+    "mood: a dance, a ritual, or calm",
+    "main sound: a flute, lute, sitar, or koto",
+    "drums: hand drums, huge drums, or none",
+    "mix: traditional only, or with a modern beat"
+   ],
+   "kinds": [
+    {
+     "name": "Arabic beat",
+     "also": ["arabic", "middle eastern", "turkish", "arabic music", "egyptian", "belly dance", "turkish music", "desert"],
+     "means": "Oud and flute over a deep and a sharp drum hit",
+     "start": {"bpm": 96, "energy": 0.6, "brightness": 0.5, "scale": "phrygian dominant", "sounds": {"lead": "Ney", "chords": "Oud", "pluck": "Qanun"}},
+     "drums": {"Djembe low": "X-------X-------", "Djembe slap": "--x---x-----x---"},
+     "levels": {"lead": 1},
+     "then": "Decorate long notes with a quick note above. Quarter tones need set_channel tuning on single notes."
+    },
+    {
+     "name": "Bollywood beat",
+     "also": ["indian", "bollywood", "bollywood song", "indian music", "raga", "hindi"],
+     "means": "Tabla, sitar and strings",
+     "start": {
+      "bpm": 100,
+      "energy": 0.65,
+      "brightness": 0.55,
+      "scale": "dorian",
+      "sounds": {"lead": "Bansuri", "chords": "Sitar", "pad": "Tanpura", "strings": "Strings"}
+     },
+     "levels": {"strings": 3}
+    },
+    {
+     "name": "Bhangra beat",
+     "also": ["bhangra", "punjabi", "dhol"],
+     "means": "Swung, heavy double drum for dancing",
+     "start": {"bpm": 100, "energy": 0.9, "brightness": 0.55, "swing": 0.5, "scale": "minor", "sounds": {"lead": "Harmonium", "chords": "Sitar"}},
+     "drums": {"Djembe low": "X--x--X-X--x--X-", "Djembe slap": "-xx-xx-x-xx-xx-x"},
+     "turn": [{"track": "Djembe low", "fx": {"low": 4}, "why": "Dhol weight"}],
+     "levels": {"Djembe low": 3}
+    },
+    {
+     "name": "Japanese calm",
+     "also": ["japanese", "asian", "chinese", "oriental", "japanese garden", "zen", "samurai", "east asian", "chinese music"],
+     "means": "Plucked zither and bamboo flute with much silence",
+     "start": {
+      "bpm": 72,
+      "energy": 0.2,
+      "brightness": 0.45,
+      "scale": "minor pentatonic",
+      "sounds": {"lead": "Shakuhachi", "chords": "Koto", "pluck": "Koto", "pad": "Warm pad"},
+      "without": ["drums"]
+     },
+     "turn": [{"track": "reverb", "fx": {"size": 0.8}, "why": "Open air"}],
+     "levels": {"lead": 1},
+     "then": "For China use Guzheng, Erhu and Pipa with a major pentatonic scale."
+    },
+    {
+     "name": "Flamenco beat",
+     "also": ["flamenco", "flamenco guitar", "spanish guitar", "rumba", "gypsy"],
+     "means": "Fiery nylon guitar and claps",
+     "start": {
+      "bpm": 108,
+      "energy": 0.7,
+      "brightness": 0.55,
+      "scale": "phrygian dominant",
+      "sounds": {"chords": "Nylon guitar", "lead": "Nylon guitar", "pluck": "Nylon guitar"},
+      "without": ["pad", "strings"]
+     },
+     "levels": {"chords": 2},
+     "then": "Add a Hand claps channel on the off-beats."
+    },
+    {
+     "name": "Tribal drums",
+     "also": ["tribal", "african drums", "ritual", "shaman"],
+     "means": "Drums and a drone, almost no melody",
+     "start": {"bpm": 104, "energy": 0.8, "brightness": 0.35, "sounds": {"pad": "Didgeridoo"}, "without": ["chords", "strings", "pluck", "lead"]},
+     "levels": {"Djembe low": 2},
+     "then": "Layer three drum rows of different lengths, such as 12, 16 and 10 steps."
+    }
+   ],
+   "avoid": [
+    "Mixing instruments of different continents by accident.",
+    "Western pop chords under a melody with half steps.",
+    "Drums straight on the grid at one loudness."
+   ],
+   "check": ["The melody is the loudest part after the low drum.", "Hits vary in loudness by 20 percent or more.", "The drone stays on the key's first note."]
+  }
+ ]
+}

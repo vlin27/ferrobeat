@@ -101,6 +101,7 @@ pub fn setting<'a>(p: &'a mut Project, t: &Target) -> Option<Setting<'a>> {
                 (n, Instrument::Bass(s)) => s.knob(n)?,
                 (n, Instrument::SuperSynth(s)) => s.knob(n)?,
                 (n, Instrument::StringsKeys(s)) => s.knob(n)?,
+                (n, Instrument::Drums(s)) => s.knob(n)?,
                 (n, Instrument::Fm(s)) => s.knob(n)?,
                 (n, Instrument::Pluck(s)) => s.knob(n)?,
                 (n, Instrument::Drum(s)) => s.knob(n)?,

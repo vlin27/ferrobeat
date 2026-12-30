@@ -21,7 +21,7 @@ fn db(power: f64) -> f64 {
 }
 
 /// In place, for a length that is a power of two. `turns` holds a turn of the circle in half as many steps.
-fn fft(re: &mut [f32], im: &mut [f32], turns: &[(f32, f32)]) {
+pub fn fft(re: &mut [f32], im: &mut [f32], turns: &[(f32, f32)]) {
     let n = re.len();
     let mut j = 0;
     for i in 1..n {
@@ -78,6 +78,54 @@ fn spectrum(x: &[[f32; 2]]) -> Vec<f64> {
         }
     }
     sum
+}
+
+/// How strong each third of an octave is, in dB, at the points of a drawn curve. `None` where nothing is.
+pub fn thirds(x: &[[f32; 2]], rate: f32) -> [Option<f32>; crate::eqfilter::POINTS] {
+    let s = spectrum(x);
+    let step = rate as f64 / WINDOW as f64;
+    let top = std::array::from_fn(|i| {
+        let edge = |by: f32| crate::eqfilter::point_hz(i as f32 + by) as f64 / step;
+        let (a, b) = (edge(-0.5), edge(0.5).min(s.len() as f64 - 1.0));
+        // The lowest are narrower than a step, so parts of steps count too.
+        let part = |k: usize| ((k as f64 + 0.5).min(b) - (k as f64 - 0.5).max(a)).max(0.0);
+        (a.round() as usize..=b.round() as usize).filter(|k| *k < s.len()).map(|k| s[k] * part(k)).sum::<f64>()
+    });
+    let most = f64::max(top.iter().copied().fold(0.0, f64::max), 1e-9);
+    top.map(|v: f64| (v > most * 1e-7).then(|| (10.0 * v.log10()) as f32))
+}
+/// The curve that turns what was heard into what is wanted, on average without a change of volume.
+pub fn toward(heard: &[Option<f32>; crate::eqfilter::POINTS], want: impl Fn(usize) -> Option<f32>, most: f32) -> [f32; crate::eqfilter::POINTS] {
+    use crate::eqfilter::{POINTS, point_hz};
+    // Below 40 Hz and above 16 kHz a recording has too little to judge by.
+    let known: Vec<(usize, f32)> = (0..POINTS)
+        .filter(|i| (39.0..16500.0).contains(&point_hz(*i as f32)))
+        .filter_map(|i| Some((i, want(i)? - heard[i]?)))
+        .collect();
+    let loud = known.iter().filter_map(|(i, _)| heard[*i]).fold(-999.0, f32::max);
+    // What is far below the rest is not part of the sound, and raising it would only bring up noise.
+    let known: Vec<_> = known.into_iter().filter(|(i, _)| heard[*i].is_some_and(|h| h > loud - 30.0)).collect();
+    // Averaged over about an octave, or it would flatten the notes that happen to be played.
+    let round = |at: usize| {
+        let near = known.iter().map(|(i, v)| (0.5f32.powf((*i as f32 - at as f32).powi(2) / 4.0), v));
+        let (w, v) = near.fold((0.0, 0.0), |(w, s), (n, v)| (w + n, s + n * v));
+        v / w
+    };
+    let round: Vec<_> = known.iter().map(|k| (k.0, round(k.0))).collect();
+    let mid = round.iter().map(|k| k.1).sum::<f32>() / round.len().max(1) as f32;
+    let mut out = [0.0; POINTS];
+    for (i, out) in out.iter_mut().enumerate() {
+        // Beyond what is known the curve runs out softly, or its edge would be heard.
+        if let Some((far, v)) = round.iter().map(|(j, v)| (j.abs_diff(i), v)).min_by_key(|n| n.0) {
+            *out = (v - mid).clamp(-most, most) * 0.6f32.powi(far as i32);
+        }
+    }
+    out
+}
+/// How strong each third of an octave is in most finished music, more or less: level up to 100 Hz, then
+/// falling by 1.5 dB an octave.
+pub fn natural(i: usize) -> f32 {
+    -0.5 * (i as f32 - 7.0).max(0.0)
 }
 
 /// Weighted for the ear and gated, by ITU-R BS.1770. `None` if it is silent.
@@ -144,6 +192,15 @@ fn bands(spec: &[f64], rate: f32) -> [f64; 7] {
         let s: f64 = spec.iter().enumerate().filter(|(k, _)| (lo..hi).contains(&hz(*k))).map(|x| x.1).sum();
         db(s / all).max(-90.0)
     })
+}
+
+/// How much of a bass is buzz: its sound from 400 Hz to 6 kHz, in dB below the whole of it.
+#[cfg(test)]
+pub fn buzz(x: &[[f32; 2]], rate: f32) -> f64 {
+    let spec = spectrum(x);
+    let hz = |k: usize| k as f32 * rate / WINDOW as f32;
+    let part: f64 = spec.iter().enumerate().filter(|(k, _)| (400.0..6000.0).contains(&hz(*k))).map(|x| x.1).sum();
+    db(part / spec.iter().sum::<f64>().max(1e-12))
 }
 
 /// How strong each of the twelve notes is, strongest first.
@@ -213,8 +270,8 @@ pub fn report(p: &Project, r: &Rendered, rate: u32, bars: &[usize], from: u32) -
     match whole {
         None => say("This part is silent.".into()),
         Some(l) if l > -7.0 => say(format!("Very loud at {l} LUFS. Most beats sit between -14 and -8.")),
-        Some(l) if l < -18.0 => say(format!(
-            "Quiet at {l} LUFS. Most beats sit between -14 and -8. Raise the master or use its compressor."
+        Some(l) if l < -20.0 => say(format!(
+            "Quiet at {l} LUFS. Most beats sit between -14 and -8. Jazz, film music and ambient belong near this, as their skill says. Otherwise raise the master."
         )),
         _ => {}
     }
@@ -222,8 +279,11 @@ pub fn report(p: &Project, r: &Rendered, rate: u32, bars: &[usize], from: u32) -
         let (l, top) = (v["loudness"].as_f64().unwrap_or(-99.0), v["peak_db"].as_f64().unwrap_or(-99.0));
         if top > -6.0 && top - l > 14.5 {
             let n = v["name"].as_str().unwrap_or("");
+            if crate::styles::is_drum(n) {
+                continue;
+            }
             say(format!(
-                "{n} has short peaks far above its loudness, which use up room. If it is not a drum, give it a compressor with comp_attack 0.0005 and ratio 6 or more, or some drive."
+                "{n} has short peaks far above its loudness, which use up room. Give it a compressor with comp_attack 0.0005 and ratio 6 or more. Drive would do it too, but makes a bass buzz."
             ));
         }
     }

@@ -20,6 +20,38 @@ pub trait Settings: Default + Clone + Serialize {
     fn tame(&mut self);
     /// Name, default, range and meaning of every setting.
     fn describe() -> Value;
+    /// Whether this name alone says that it is one of these settings.
+    fn has(name: &str) -> bool {
+        Self::describe().get(name).is_some()
+    }
+    /// What differs from a new one, by the names an assistant uses.
+    fn differs(&self) -> Value {
+        changed(self, &Self::default())
+    }
+    /// Changes settings by name. Only for those whose names reach into parts, such as `curve1.freq`.
+    fn turn(&mut self, _patch: &serde_json::Map<String, Value>) -> Option<Result<(), String>> {
+        None
+    }
+}
+impl<T: Settings> Settings for Box<T> {
+    fn knob(&mut self, name: &str) -> Option<(&mut f32, Range)> {
+        (**self).knob(name)
+    }
+    fn tame(&mut self) {
+        (**self).tame();
+    }
+    fn describe() -> Value {
+        T::describe()
+    }
+    fn has(name: &str) -> bool {
+        T::has(name)
+    }
+    fn differs(&self) -> Value {
+        (**self).differs()
+    }
+    fn turn(&mut self, patch: &serde_json::Map<String, Value>) -> Option<Result<(), String>> {
+        (**self).turn(patch)
+    }
 }
 
 /// The numbers of a list of settings by their place in it, for links that turn them many times a second.
@@ -465,7 +497,11 @@ macro_rules! effects {
                 match self { $(Effect::$k(x) => x.tame()),* }
             }
             pub fn changed(&self) -> Value {
-                match self { $(Effect::$k(x) => changed(x, &$t::default())),* }
+                match self { $(Effect::$k(x) => x.differs()),* }
+            }
+            /// Changes settings by name, for the large effects.
+            pub fn turn(&mut self, patch: &serde_json::Map<String, Value>) -> Result<(), String> {
+                match self { $(Effect::$k(x) => x.turn(patch)),* }.unwrap_or_else(|| Err("This effect has no parts.".into()))
             }
             /// Changes the settings the function is given.
             pub fn edit<E>(&mut self, f: impl Edit<E>) -> Result<(), E> {
@@ -487,6 +523,9 @@ macro_rules! effects {
             pub fn describe(self) -> Value {
                 match self { $(FxKind::$k => $t::describe()),* }
             }
+            fn has(self, name: &str) -> bool {
+                match self { $(FxKind::$k => $t::has(name)),* }
+            }
         }
     };
 }
@@ -495,12 +534,46 @@ pub trait Edit<E> {
     fn edit<T: Settings + serde::de::DeserializeOwned>(self, settings: &mut T) -> Result<(), E>;
 }
 
+/// The large effects have tabs, and many more settings. They sit in a box so that the others stay small.
+pub type EqFilterFx = Box<crate::eqfilter::EqFilter>;
+pub type DistortionFx = Box<crate::distortion::Distortion>;
+pub type MovementFx = Box<crate::movement::Movement>;
+pub type StereoFx = Box<crate::stereo::Stereo>;
+pub type EchoRoomFx = Box<crate::echoroom::EchoRoom>;
+impl FxKind {
+    pub fn large(self) -> bool {
+        matches!(self, FxKind::EqFilter | FxKind::EchoRoom | FxKind::Distortion | FxKind::Movement | FxKind::Stereo)
+    }
+}
+
+impl Effect {
+    /// Switches off what makes the sound late, for inside an instrument, where nothing evens that out.
+    pub fn be_quick(&mut self) {
+        if let Effect::EqFilter(x) = self {
+            (x.sound.whole.linear, x.sound.whole.fine) = (false, false);
+        }
+        if let Effect::Distortion(x) = self {
+            x.sound.whole.quality = crate::distortion::Quality::Plain;
+        }
+    }
+    /// Works out what the audio thread has no time for.
+    pub fn ready(&mut self, rate: f32) {
+        if let Effect::EchoRoom(x) = self {
+            x.ready(rate);
+        }
+    }
+}
+
 effects! {
     Filter(FilterFx) "Filter" "filter_on" "Takes away highs, lows or everything but a band";
     Crush(CrushFx) "Crush" "crush_on" "Rough, low-fi digital sound";
     Drive(DriveFx) "Drive" "drive_on" "Distortion";
     Eq(EqFx) "EQ" "eq_on" "Simple bass, middle and treble";
     Bands(BandsFx) "Full EQ" "bands_on" "Seven free bands with a curve to drag";
+    EqFilter(EqFilterFx) "EQ and filters" "eqfilter_on" "Shapes the tone in every way: a curve with eight bands, curves to draw, eight filters to connect, and movement in time with the song";
+    Distortion(DistortionFx) "Distortion" "distortion_on" "Adds warmth, grit or destruction: three stages with a curve to draw, digital damage, pedals, an amplifier with a speaker box, and movement in time with the song";
+    Movement(MovementFx) "Movement" "movement_on" "Makes a sound move: half speed, stops, rewinds and stutters, a volume that chops in rhythm, chorus, flanger, phaser and a pad with twelve effects";
+    Stereo(StereoFx) "Stereo and volume" "stereo_on" "Where a sound is between left and right, how wide and how loud, with width for bass, middle and treble apart";
     Comp(CompFx) "Compressor" "comp_on" "Holds loud parts down, so everything is more even";
     Shaper(ShaperFx) "Transient shaper" "shaper_on" "Makes the start of each hit harder or softer, and its tail longer or shorter";
     Chorus(ChorusFx) "Chorus" "chorus_on" "Thickens with wavering copies";
@@ -508,6 +581,7 @@ effects! {
     Tremolo(TremoloFx) "Tremolo" "trem_on" "Swings the volume or the panning in time";
     Delay(DelayFx) "Delay" "delay_on" "Echoes in time with the song";
     Reverb(ReverbFx) "Reverb" "reverb_on" "Puts the sound in a room";
+    EchoRoom(EchoRoomFx) "Echo and room" "echoroom_on" "Every kind of echo and room: eight echoes that can feed each other, a room that is worked out, spaces from sound files, and movement in time with the song";
     Width(WidthFx) "Width" "width_on" "Narrower or wider stereo";
     Duck(DuckFx) "Duck" "duck_on" "Sidechain: another insert, such as the kick, pushes this one down";
     Multi(MultiFx) "Multiband comp" "multi_on" "Compresses bass, middle and treble apart from each other. For finishing a mix, or with multi_lift for the dense sound of modern bass music";
@@ -784,7 +858,7 @@ pub fn put_slot(fx: &mut Vec<Slot>, at: usize, k: FxKind) -> &mut Slot {
 
 /// The effect that has a setting or switch of this name.
 pub fn effect_with(name: &str) -> Option<FxKind> {
-    FxKind::ALL.iter().copied().find(|k| k.switch() == name || k.describe().get(name).is_some())
+    FxKind::ALL.iter().copied().find(|k| k.switch() == name || k.has(name))
 }
 
 /// Reads the effects of an insert. Songs up to version 6 had every effect once, in one long list of
