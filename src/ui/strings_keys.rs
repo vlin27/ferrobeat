@@ -474,13 +474,13 @@ impl App {
                                 s.dials.iter().for_each(|d| knob(ui, at, c, &mut first, d.0));
                             });
                         }
-                        if s.title == "Body" && c.shared.body.shape == BodyShape::Own {
-                            for n in 1..=RESONATORS {
-                                section(ui, &format!("Resonance {n}"), |ui| {
-                                    ui.push_id(n, |ui| ui.checkbox(&mut c.shared.own_mut()[n - 1].on, ""));
-                                    PEAK.iter().for_each(|d| knob(ui, at, c, &mut first, &format!("body{n}.{}", d.0)));
-                                });
-                            }
+                    }
+                    if tab == Tab::Body && c.shared.body.shape == BodyShape::Own {
+                        for n in 1..=RESONATORS {
+                            section(ui, &format!("Resonance {n}"), |ui| {
+                                ui.push_id(n, |ui| ui.checkbox(&mut c.shared.own_mut()[n - 1].on, ""));
+                                PEAK.iter().for_each(|d| knob(ui, at, c, &mut first, &format!("body{n}.{}", d.0)));
+                            });
                         }
                     }
                 });

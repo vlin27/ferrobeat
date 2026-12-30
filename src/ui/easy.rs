@@ -528,9 +528,6 @@ impl App {
                 } else if self.project.channels[self.channel].instrument.is_drums() {
                     ui.selectable_value(&mut self.editor, Editor::Sampler, "Drums")
                         .on_hover_text("Everything the drums can do: pads, sounds, samples, movement, beats and effects");
-                } else if matches!(self.project.channels[self.channel].instrument, Instrument::StringsKeys(_)) {
-                    ui.selectable_value(&mut self.editor, Editor::Sampler, "Instrument")
-                        .on_hover_text("Everything it can do: its sound, playing, body, amplifier, movement, patterns and effects");
                 } else if self.project.channels[self.channel].instrument.is_large() {
                     ui.selectable_value(&mut self.editor, Editor::Sampler, "Synth")
                         .on_hover_text("Everything the synth can do: its tones, filters, movement, notes, layers and effects");
@@ -739,7 +736,6 @@ impl App {
                 Instrument::Bass(_) => Some("Open the bass"),
                 Instrument::Drums(_) => Some("Open the drums"),
                 Instrument::SuperSynth(_) => Some("Open the synth"),
-                Instrument::StringsKeys(_) => Some("Open the instrument"),
                 _ => None,
             };
             if let Some(name) = open

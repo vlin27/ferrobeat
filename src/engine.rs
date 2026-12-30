@@ -2275,7 +2275,7 @@ mod tests {
             }
             e
         };
-        for (i, name) in ["Bass: held low", "Synth: leads", "Drum kits in one", "Strings, guitar, keys: guitars"].iter().enumerate() {
+        for (i, name) in ["Bass: held low", "Synth: leads", "Drum kits in one", "Played: guitars"].iter().enumerate() {
             let preset = crate::presets::all().iter().find(|q| q.group == *name).unwrap_or_else(|| panic!("{name}"));
             let mut c = Project::empty().channels[0].clone();
             (c.name, c.insert) = (name.to_string(), i + 1);
