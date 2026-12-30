@@ -340,7 +340,7 @@ impl App {
     pub fn grab_menu(&mut self, ui: &mut Ui) {
         let (ch, pattern) = (self.channel, self.pattern);
         let c = &self.project.channels[ch];
-        let name = c.name.clone();
+        let name = format!("{} sample", c.name);
         let key = c.instrument.range().map_or(STEP_KEY, |(lo, hi)| STEP_KEY.clamp(lo.min(hi), hi));
         let full = self.project.channels.len() >= MAX_CHANNELS || self.exporting;
         ui.add_enabled_ui(!full, |ui| {
