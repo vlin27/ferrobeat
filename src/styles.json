@@ -115,10 +115,10 @@
    ["Ending", 16, "none", "pad chords", ""]
   ]
  },
- "levels": {"Kick": -16.5, "Snare": -18, "Clap": -19, "Ghost snare": -29, "Hat": -27.5, "Open hat": -29, "Ride": -34, "Shaker": -31, "Rim": -27, "Conga": -27, "Perc": -28, "Snap": -22, "Tom": -24, "Cowbell": -23, "Timbale": -24, "Vinyl": -42, "Crash": -30, "Riser": -29, "Impact": -27, "Reverb": -29, "bass": -17, "chords": -21, "pad": -25, "strings": -26.5, "pluck": -25.5, "lead": -21.5},
+ "levels": {"Kick": -16.5, "Snare": -18, "Clap": -19, "Ghost snare": -29, "Hat": -27.5, "Open hat": -29, "Ride": -34, "Shaker": -31, "Rim": -27, "Conga": -27, "Perc": -28, "Snap": -22, "Tom": -24, "Cowbell": -23, "Timbale": -24, "Vinyl": -42, "Crash": -30, "Riser": -29, "Impact": -30, "Reverb": -29, "bass": -17, "chords": -21, "pad": -25, "strings": -26.5, "pluck": -25.5, "lead": -21.5},
  "fx": {
   "bass": {"comp_on": true, "threshold": -22, "ratio": 4, "comp_attack": 0.003, "makeup": 6, "drive_on": true, "drive": 1.5},
-  "chords": {"comp_on": true, "threshold": -24, "ratio": 6, "comp_attack": 0.0005, "makeup": 7, "filter_on": true, "filter": "High", "filter_freq": 140, "filter_res": 0, "width_on": true, "width": 1.35},
+  "chords": {"comp_on": true, "threshold": -24, "ratio": 6, "comp_attack": 0.0005, "makeup": 7, "eq_on": true, "low": -10, "filter_on": true, "filter": "Low", "filter_freq": 15000, "filter_res": 0.1, "width_on": true, "width": 1.35},
   "pad": {"filter_on": true, "filter": "High", "filter_freq": 220, "filter_res": 0, "width_on": true, "width": 1.7},
   "strings": {"comp_on": true, "threshold": -24, "ratio": 6, "comp_attack": 0.0005, "makeup": 7, "filter_on": true, "filter": "High", "filter_freq": 300, "filter_res": 0, "width_on": true, "width": 1.6},
   "pluck": {"filter_on": true, "filter": "High", "filter_freq": 300, "filter_res": 0, "delay_on": true, "delay_steps": 3, "delay_mix": 0.28, "delay_tone": 0.6, "width_on": true, "width": 1.5},
