@@ -150,6 +150,7 @@ const WHOLE: &[(&str, &str, Fmt)] = &[
     ("drive", "Drive", off_db),
     ("sweep_filter", "Sweep filter", octaves),
     ("sweep_pitch", "Sweep pitch", semis),
+    ("sweep_round", "Open and close", pct),
     ("accent", "Accent", pct),
 ];
 const GATE: &[(&str, &str, Fmt)] = &[
@@ -440,6 +441,7 @@ fn tones(ui: &mut Ui, at: Place, c: &mut Core, tone: &mut usize) {
                 ui.vertical(|ui| {
                     choose(ui, "wave", &mut c.knobs.osc[i].wave, ToneWave::ALL, ToneWave::label);
                     ui.checkbox(&mut c.knobs.osc[i].free, "Free").on_hover_text("Start anywhere in the wave, as analog synths do");
+                    ui.checkbox(&mut c.knobs.osc[i].still, "Holds still").on_hover_text("Stays on its note while sweeps and bends of the note move the other tones");
                     ui.checkbox(&mut c.knobs.osc[i].invert, "Upside down").on_hover_text("Takes sound away from other tones instead of adding");
                 });
                 knobs(ui, at, c, &head, &["level", "pan"]);
@@ -672,7 +674,7 @@ fn notes(ui: &mut Ui, at: Place, c: &mut Core) {
                 choose(ui, "voicing", &mut c.knobs.sound.voicing, Voicing::ALL, Voicing::label);
                 ui.checkbox(&mut c.knobs.sound.glide_always, "Always slide").on_hover_text("Also between notes that do not overlap");
             });
-            knobs(ui, at, c, "", &["voices", "glide", "glide_by_distance", "length", "alternate", "accent", "sweep_filter", "sweep_pitch"]);
+            knobs(ui, at, c, "", &["voices", "glide", "glide_by_distance", "length", "alternate", "accent", "sweep_filter", "sweep_pitch", "sweep_round"]);
         });
         section(ui, "One key plays a chord", |ui| {
             ui.vertical(|ui| {

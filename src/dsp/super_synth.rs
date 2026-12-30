@@ -2,7 +2,7 @@
 //! rhythm gate and effects. The waves, filters and distortion run at twice the rate. Nothing here
 //! allocates after construction.
 
-use super::bass::{Beat, Curve, Halve, Held, Hit, Ladder, Wave1, arp_place, bend, colour, distort, fall};
+use super::bass::{Beat, Curve, Halve, Held, Hit, Ladder, Wave1, arp_place, bend, colour, distort, fall, swept};
 use super::*;
 use crate::bass::{Character, PATTERNS, PlayMode, SILENT};
 use crate::motion::{ENVS, Env, LFOS, MAX_LINKS, SOURCES, Source};
@@ -768,7 +768,7 @@ impl Note {
             (self.volume, self.env) = Default::default();
             self.wander = [self.rng.next(), self.rng.next(), 0.0];
             self.now = [0.0; SOURCES];
-            self.now[Source::Sweep as usize] = if self.feel.sweep < 0.0 { 1.0 } else { 0.0 };
+            self.now[Source::Sweep as usize] = if self.feel.sweep < 0.0 && core.knobs.sound.sweep_round == 0.0 { 1.0 } else { 0.0 };
             for w in &mut self.lfo {
                 *w = Wave1 { at: 0.0, rnd: [self.rng.next(), self.rng.next()] };
             }
@@ -845,9 +845,7 @@ impl Note {
         // The sweep and the bend of the note itself, as in Bass.
         self.swept += ticks as f32 / STEP as f32;
         self.bent = (self.bent + ticks / self.span.max(1.0)).min(1.0);
-        let sweep = self.feel.sweep;
-        let part = if sweep == 0.0 { 0.0 } else { (self.swept / sweep.abs()).min(1.0) };
-        let goal = if sweep < 0.0 { 1.0 - part } else { part };
+        let goal = swept(self.feel.sweep, self.swept, s.sweep_round);
         let up = &mut self.now[Source::Sweep as usize];
         *up += (goal - *up).clamp(-dt / 0.005, dt / 0.005);
         let up = *up;
@@ -862,7 +860,8 @@ impl Note {
         let far = self.slide * n as f32;
         let from = self.pitch;
         self.pitch += (self.goal - self.pitch).clamp(-far, far);
-        let mut key = (from + self.pitch) * 0.5 + at.play.pitch + s.tune + s.sweep_pitch * up + self.feel.bend * self.bent as f32;
+        let mut key = (from + self.pitch) * 0.5 + at.play.pitch + s.tune;
+        let moved = s.sweep_pitch * up + self.feel.bend * self.bent as f32;
         if s.pitch_start != 0.0 {
             key += s.pitch_start * fall(self.since / s.pitch_time);
         }
@@ -893,7 +892,7 @@ impl Note {
         let mut on = [false; FILTERS];
         let mut bus = [[[0.0f32; WIDE]; 2]; FILTERS];
         let mut dry = [[0.0f32; WIDE]; 2];
-        let wide = self.tones(k, need, core, key, rate, dt, m, &mut bus, &mut dry, &mut on);
+        let wide = self.tones(k, need, core, [key + moved, key], rate, dt, m, &mut bus, &mut dry, &mut on);
         let pan = (self.feel.pan + self.side * s.alternate).clamp(-1.0, 1.0);
         let sides = if wide || k.filter.iter().any(|f| f.on && f.pan != 0.0) { 2 } else { 1 };
 
@@ -947,7 +946,7 @@ impl Note {
     }
     /// Runs the tones that are needed and hands them to the filters. Says whether left and right differ.
     #[allow(clippy::too_many_arguments)]
-    fn tones(&mut self, k: &Knobs, need: [bool; TONES], core: &Core, key: f32, rate: f32, dt: f32, m: usize,
+    fn tones(&mut self, k: &Knobs, need: [bool; TONES], core: &Core, keys: [f32; 2], rate: f32, dt: f32, m: usize,
         bus: &mut [Pair; FILTERS], dry: &mut Pair, on: &mut [bool; FILTERS]) -> bool {
         let s = &k.sound;
         let mut hz = [0.0f32; TONES];
@@ -957,7 +956,7 @@ impl Note {
             let o = &k.osc[i];
             hz[i] = if o.fixed { o.hz } else {
                 let semis = 12.0 * o.octave.round() + o.semi.round() + o.fine * s.detune / 100.0;
-                (key_hz(key + semis) * o.ratio + o.shift).max(0.01)
+                (key_hz(keys[o.still as usize] + semis) * o.ratio + o.shift).max(0.01)
             };
         }
         for i in (0..TONES).filter(|i| need[*i]) {
@@ -2207,6 +2206,29 @@ mod tests {
         s.core.motion.links.push(Link { from: Source::Lfo1, by: Source::Always, to: "osc1.level".into(), amount: 0.5 });
         let x = run(&s);
         assert!(rms(&x[2000..11000]) > 10.0 * rms(&x[13000..19000]) && x != plain);
+    }
+
+    #[test]
+    fn notes_sweep_and_bend_on_their_own() {
+        let mut s = bare(|c| {
+            for i in [0, 1] {
+                (c.knobs.osc[i].on, c.knobs.osc[i].wave) = (true, ToneWave::Sine);
+            }
+            (c.knobs.osc[1].octave, c.knobs.osc[1].still) = (-1.0, true);
+            c.knobs.sound.sweep_pitch = 12.0;
+        });
+        let long = STEPS / RATE as f64;
+        let run = |s: &SuperSynth, sweep: f32, bend: f32| mono(s, &[(0.0, Hit { feel: Feel { sweep, bend, ..Feel::default() }, ..hit(60, 8.0 * long) })], 8.0 * long);
+        let part = |x: &[f32], at: f64, key: f32| at_hz(&x[(at * STEPS) as usize..][..4800], hz(key));
+        let x = run(&s, 2.0, 0.0);
+        assert!(part(&x, 5.0, 72.0) > 0.3 && part(&x, 5.0, 60.0) < 0.01 && part(&x, 5.0, 48.0) > 0.3, "up, and the still one stays");
+        s.core.knobs.sound.sweep_round = 1.0;
+        for sweep in [2.0, -2.0] {
+            let x = run(&s, sweep, 0.0);
+            assert!(part(&x, 5.0, 60.0) > 0.3 && part(&x, 5.0, 72.0) < 0.01, "and back");
+        }
+        let x = run(&s, 0.0, 7.0);
+        assert!(part(&x, 7.0, 66.6) > 0.15 && part(&x, 7.0, 48.0) > 0.3);
     }
 
     #[test]

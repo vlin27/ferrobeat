@@ -31,6 +31,25 @@ pub(super) fn fall(x: f32) -> f32 {
     if x >= 1.0 { 0.0 } else { ((-5.0 * x).exp() - END) / (1.0 - END) }
 }
 
+/// How far open a sweep is after so many steps: up over `sweep` of them, or down if that is below 0. `round` is
+/// how long the way back takes, as a part of it.
+pub(super) fn swept(sweep: f32, at: f32, round: f32) -> f32 {
+    // A round sweep stays open for longer than a straight one, as a foot on a wah does.
+    let soft = |x: f32| if round > 0.0 { 1.0 - (1.0 - x) * (1.0 - x) } else { x };
+    let long = sweep.abs().max(0.001);
+    let back = long * round;
+    let (up, down) = if sweep > 0.0 { (long, back) } else { (back, long) };
+    if sweep == 0.0 {
+        0.0
+    } else if at < up {
+        soft(at / up)
+    } else if down > 0.0 {
+        soft((1.0 - (at - up) / down).max(0.0))
+    } else {
+        1.0
+    }
+}
+
 /// Where an envelope is.
 #[derive(Clone, Copy, Default)]
 pub(super) struct Curve {
@@ -676,23 +695,7 @@ impl Player {
         // Up from the knob or down to it. From one note to the next it takes 5 ms at least, so nothing clicks.
         self.swept += ticks as f32 / STEP as f32;
         self.bent = (self.bent + ticks / self.bend_over.max(1.0)).min(1.0);
-        let round_way = b.sound.sweep_round > 0.0;
-        let goal = {
-            // A round sweep stays open for longer than a straight one, as a foot on a wah does.
-            let soft = |x: f32| if round_way { 1.0 - (1.0 - x) * (1.0 - x) } else { x };
-            let (long, at) = (self.sweep.abs().max(0.001), self.swept);
-            let round = long * b.sound.sweep_round;
-            let (up, down) = if self.sweep > 0.0 { (long, round) } else { (round, long) };
-            if self.sweep == 0.0 {
-                0.0
-            } else if at < up {
-                soft(at / up)
-            } else if down > 0.0 {
-                soft((1.0 - (at - up) / down).max(0.0))
-            } else {
-                1.0
-            }
-        };
+        let goal = swept(self.sweep, self.swept, b.sound.sweep_round);
         let at = &mut self.now[Source::Sweep as usize];
         *at += (goal - *at).clamp(-dt / 0.005, dt / 0.005);
         self.since += dt;

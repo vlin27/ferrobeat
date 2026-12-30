@@ -56,6 +56,7 @@ settings!(
         wave: ToneWave = ToneWave::Saw, "Sine, Triangle, Saw, Square, Soft (a rounded square), Half (half a sine, hollow), Hump (a row of humps, soft but with all overtones), White or Pink (noise), or Over1 or Over2: the overtones made with over1 and over2";
         fixed: bool = false, "Every key gives the same pitch, the one in 'hz'";
         free: bool = false, "Start anywhere in the wave, as analog synths do, instead of always at 'phase'";
+        still: bool = false, "Stays on its note while sweeps and bends of the note move the other tones. For a low layer that holds still";
         invert: bool = false, "Turn the wave upside down, which takes sound away from other tones instead of adding";
         ring_with: Tone = Tone::Tone1, "Which tone 'ring' multiplies it with: Tone1 to Tone6";
         ---
@@ -194,6 +195,7 @@ settings!(
         drive = 0.0 in 0.0, 48.0, "Distortion of each note after the filters, in dB";
         sweep_filter = 2.0 in 0.0, 6.0, "How far a note's own sweep moves the filters, in octaves. Notes and steps say with 'sweep' which way and how fast";
         sweep_pitch = 0.0 in 0.0, 24.0, "How far a note's own sweep moves the pitch, in semitones";
+        sweep_round = 0.0 in 0.0, 2.0, "Makes each sweep open and close, like a wah. A sweep up then falls back at its end, and a sweep down opens first, over this share of the sweep's own time. 0 is one way only";
         accent = 0.3 in 0.0, 1.0, "How much louder and brighter accented steps are";
     }
 );
@@ -756,7 +758,7 @@ impl<'de> Deserialize<'de> for SuperSynth {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::motion::Link;
+    use crate::motion::{Link, Source};
     use crate::sounds::put_slot;
 
     #[test]
