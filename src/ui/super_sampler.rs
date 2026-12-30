@@ -377,6 +377,7 @@ impl App {
         let sound = s.recs.get(look.rec).and_then(|r| self.recs.get(&r.set.path).cloned().flatten());
         let taking = self.sampler.take.is_some();
         let (mut ask, mut play) = (None, None);
+        ui.spacing_mut().item_spacing.y = 5.0;
         ui.horizontal_wrapped(|ui| {
             for (t, name, tip) in [
                 (Tab::Sample, "Sample", "The recording: trim it, loop it, bring it into time, edit it"),
