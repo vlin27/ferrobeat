@@ -468,9 +468,6 @@ impl Project {
     pub fn lane_mute(&self, i: usize) -> bool {
         self.lanes.get(i).is_some_and(|l| l.mute)
     }
-    pub fn lane_name(&self, i: usize) -> String {
-        self.lanes.get(i).filter(|l| !l.name.is_empty()).map_or(format!("Track {}", i + 1), |l| l.name.clone())
-    }
     pub fn lane_mut(&mut self, i: usize) -> &mut Lane {
         if self.lanes.len() <= i {
             self.lanes.resize(i + 1, Lane::default());

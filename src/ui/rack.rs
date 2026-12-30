@@ -1,8 +1,8 @@
-//! Channel rack with step buttons, and the editor for the selected instrument.
+//! Rows of step buttons, and the editor for the selected instrument.
 
 use super::widgets::*;
 use super::*;
-use crate::presets::{self, Preset};
+use crate::presets::Preset;
 
 const CELL: f32 = 21.0;
 const ROW: f32 = 27.0;
@@ -13,76 +13,19 @@ enum Act {
 }
 
 impl App {
-    pub fn rack(&mut self, ui: &mut Ui) {
-        ui.add_space(4.0);
-        ui.horizontal(|ui| {
-            ui.heading("Channel rack");
-            ui.separator();
-            let pat = &mut self.project.patterns[self.pattern];
-            ui.label("Steps");
-            ui.add(DragValue::new(&mut pat.steps).range(1..=256).speed(0.1))
-                .on_hover_text("Pattern length; 16 steps is one bar");
-            for n in [16, 32, 64] {
-                if ui.selectable_label(pat.steps == n, n.to_string()).clicked() {
-                    pat.steps = n;
-                }
-            }
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let full = self.project.channels.len() >= MAX_CHANNELS;
-                ui.add_enabled_ui(!full, |ui| {
-                    ui.menu_button("Add channel", |ui| {
-                        if let Some(p) = App::sound_menu(ui) {
-                            self.channel = self.project.add_channel(&p.name, p.instrument.clone());
-                            p.put_on(&mut self.project.channels[self.channel]);
-                        }
-                        ui.separator();
-                        ui.menu_button("Drum kit", |ui| {
-                            for k in presets::kits() {
-                                if ui.button(k.name).on_hover_text(k.about).clicked() {
-                                    self.channel = self.project.add_kit(k).start;
-                                }
-                            }
-                        });
-                        ui.menu_button("Start from scratch", |ui| {
-                            for (name, i) in [
-                                ("Synth", Instrument::Synth(Synth::default())),
-                                ("FM synth", Instrument::Fm(Fm::default())),
-                                ("Plucked string", Instrument::Pluck(Pluck::default())),
-                                ("Struck or plucked", Instrument::Struck(Struck::default())),
-                                ("Bowed, blown or sung", Instrument::Held(Held::default())),
-                                ("Organ", Instrument::Organ(Organ::default())),
-                            ] {
-                                if ui.button(name).clicked() {
-                                    self.channel = self.project.add_channel(name, i);
-                                }
-                            }
-                        });
-                        if ui.button("VST3 instrument...").clicked() {
-                            self.open_picker(plugins::Pick::Instrument);
-                        }
-                        if ui.button("Sound files...").clicked() {
-                            self.dialog(ui.ctx(), |d| {
-                                d.add_filter("Sound files", &files::AUDIO).pick_files().map(Job::Samples)
-                            });
-                        }
-                    });
-                });
-            });
-        });
-        ui.separator();
-
-        let editor_h = 250.0;
+    /// The steps of the track's channels, or of all of them.
+    pub fn steps(&mut self, ui: &mut Ui) {
+        let mut some = self.project.lane_channels(self.playlist.track.min(LANES - 1));
+        if self.all_steps || !some.contains(&self.channel) {
+            some = (0..self.project.channels.len()).collect();
+        }
         let mut act = None;
-        ScrollArea::both()
-            .id_salt("rack")
-            .max_height((ui.available_height() - editor_h).max(80.0))
-            .auto_shrink([false, false])
-            .show(ui, |ui| {
-                ui.spacing_mut().item_spacing = vec2(5.0, 2.0);
-                for i in 0..self.project.channels.len() {
-                    ui.push_id(i, |ui| ui.horizontal(|ui| self.rack_row(ui, i, &mut act)));
-                }
-            });
+        ScrollArea::both().id_salt("rack").auto_shrink([false, false]).show(ui, |ui| {
+            ui.spacing_mut().item_spacing = vec2(5.0, 2.0);
+            for i in some {
+                ui.push_id(i, |ui| ui.horizontal(|ui| self.rack_row(ui, i, &mut act)));
+            }
+        });
         if !ui.input(|i| i.pointer.any_down()) {
             self.rack_paint = None;
         }
@@ -106,8 +49,6 @@ impl App {
             }
             None => {}
         }
-        ui.separator();
-        ScrollArea::vertical().id_salt("inst").auto_shrink([false, false]).show(ui, |ui| self.instrument(ui));
     }
 
     fn rack_row(&mut self, ui: &mut Ui, i: usize, act: &mut Option<Act>) {
@@ -138,10 +79,9 @@ impl App {
             .truncate()
             .fill(if selected { col(c.color) } else { RAISED })
             .stroke(Stroke::new(1.0, col(c.color)));
-        let r = ui.add_sized([88.0, 21.0], b).on_hover_text("Click to select, double-click for the piano roll");
+        let r = ui.add_sized([88.0, 21.0], b).on_hover_text("Click to select, double-click for its notes");
         if r.clicked() || r.secondary_clicked() {
-            self.channel = i;
-            self.piano.selection.clear();
+            self.pick_channel(i);
         }
         if r.double_clicked() {
             self.editor = Editor::Piano;
@@ -158,7 +98,7 @@ impl App {
                     }
                 }
             });
-            if ui.button("Open in piano roll").clicked() {
+            if ui.button("Open its notes").clicked() {
                 self.editor = Editor::Piano;
             }
             if ui.button("Clear its notes in this pattern").clicked() {
@@ -223,7 +163,7 @@ impl App {
                     notes.retain(|n| n.start != start);
                 }
             }
-            r.on_hover_text_at_pointer("Click for a hit. Set its loudness and pitch in the piano roll");
+            r.on_hover_text_at_pointer("Click for a hit. Set its loudness and pitch under Notes");
         } else {
             p.rect_filled(rect.shrink(1.0), 3.0, BG);
             let lo = notes.iter().map(|n| n.key).min().unwrap_or(0) as f32 - 1.0;
@@ -240,7 +180,7 @@ impl App {
             if let Some(s) = play {
                 p.vline(rect.left() + s as f32 * CELL, rect.y_range(), Stroke::new(1.0, Color32::WHITE));
             }
-            if r.on_hover_text("Click to edit in the piano roll").clicked() {
+            if r.on_hover_text("Click to edit these under Notes").clicked() {
                 self.channel = i;
                 self.piano.selection.clear();
                 self.editor = Editor::Piano;
@@ -279,7 +219,7 @@ impl App {
         chosen
     }
 
-    fn instrument(&mut self, ui: &mut Ui) {
+    pub fn instrument(&mut self, ui: &mut Ui) {
         if self.channel >= self.project.channels.len() {
             ui.label("Add a channel to start.");
             return;
@@ -290,15 +230,14 @@ impl App {
         let mut spread = false;
         let mut preset = None;
         let mut easy = false;
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             let c = &self.project.channels[self.channel];
-            ui.heading(RichText::new(&c.name).color(col(c.color)));
             let both = sound::has_easy(&c.instrument);
             easy = both && !self.settings.advanced;
             if both {
                 for (on, name, tip) in [
-                    (false, "Easy", "Pick a sound and turn a few knobs"),
-                    (true, "Advanced", "Every setting of the same sound"),
+                    (false, "Main", "The few knobs that matter most"),
+                    (true, "All settings", "Every setting of the same sound"),
                 ] {
                     if ui.selectable_label(self.settings.advanced == on, name).on_hover_text(tip).clicked() {
                         self.settings.advanced = on;
@@ -594,7 +533,7 @@ impl App {
     }
 
     /// Plays one short note when asked to, and ends it in time.
-    fn test_sound(&mut self, ui: &Ui, preview: bool) {
+    pub fn test_sound(&mut self, ui: &Ui, preview: bool) {
         if preview {
             // On and off together would cancel out, so let the note ring for a moment.
             let ch = self.channel;

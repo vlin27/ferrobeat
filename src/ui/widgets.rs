@@ -28,7 +28,6 @@ pub fn col(c: [u8; 3]) -> Color32 {
 }
 
 /// The heavier weight, for names and titles.
-#[expect(dead_code, reason = "the new views use it")]
 pub fn bold(size: f32) -> FontId {
     FontId::new(size, FontFamily::Name("bold".into()))
 }
@@ -336,17 +335,18 @@ pub fn toggle(ui: &mut Ui, on: &mut bool, text: &str, color: Color32, tip: &str)
     r
 }
 
-pub fn meter(p: &Painter, r: Rect, level: f32) {
-    p.rect_filled(r, 1.0, BG);
-    let t = ((20.0 * level.max(1e-6).log10() + 54.0) / 54.0).clamp(0.0, 1.0);
-    let c = if level > 0.97 {
-        RED
-    } else if level > 0.6 {
-        TEXT
-    } else {
-        DIM
+/// A level lying down, in one tint that turns bright near the top.
+pub fn level(p: &Painter, r: Rect, level: f32) {
+    p.rect_filled(r, 0.0, EDGE);
+    let at = |db: f32| ((db + 54.0) / 54.0).clamp(0.0, 1.0) * r.width();
+    let w = at(20.0 * level.max(1e-6).log10());
+    let part = |a: f32, b: f32, c: Color32| {
+        if b > a {
+            p.rect_filled(Rect::from_x_y_ranges(r.left() + a..=r.left() + b, r.y_range()), 0.0, c);
+        }
     };
-    p.rect_filled(Rect::from_min_max(pos2(r.left(), r.bottom() - r.height() * t), r.max), 1.0, c);
+    part(0.0, w.min(at(-6.0)), DIM);
+    part(at(-6.0), w, if level > 0.97 { RED } else { TEXT });
 }
 
 /// Shared pan and zoom for the two timeline editors.

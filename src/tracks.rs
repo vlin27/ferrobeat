@@ -28,7 +28,10 @@ pub const ICONS: [(&str, &str); 21] = [
     ("heart", "M12 20S4 15 4 9a4 4 0 0 1 8-1.5A4 4 0 0 1 20 9c0 6-8 11-8 11z"),
     ("bolt", "M13 2L5 14h6l-1 8 9-13h-6z"),
     ("moon", "M20 14A8.5 8.5 0 1 1 10 4a7 7 0 0 0 10 10z"),
-    ("sun", "M12 8a4 4 0 1 0 0 8a4 4 0 0 0 0-8zM12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M19 5l-1.5 1.5M6.5 17.5L5 19"),
+    (
+        "sun",
+        "M12 8a4 4 0 1 0 0 8a4 4 0 0 0 0-8zM12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M19 5l-1.5 1.5M6.5 17.5L5 19",
+    ),
     ("flame", "M12 22c4 0 7-3 7-7 0-5-5-7-5-13-4 2-5 6-4.5 9C8 10 7.5 9 7.5 8 6 10 5 12 5 15c0 4 3 7 7 7z"),
     ("drop", "M12 3s7 7 7 12a7 7 0 0 1-14 0C5 10 12 3 12 3z"),
     ("crown", "M4 18h16l1-11-5 4-4-7-4 7-5-4z"),
@@ -142,10 +145,7 @@ impl Project {
         let drums = channels.len() > 1 && channels.iter().all(|c| suits(&self.channels[*c]) != "keys");
         Look {
             name: mine.filter(|l| !l.name.is_empty()).map_or_else(name, |l| l.name.clone()),
-            icon: (mine.and_then(|l| icon(&l.icon)))
-                .or(drums.then_some("drum"))
-                .or(first.map(suits))
-                .unwrap_or("tape"),
+            icon: (mine.and_then(|l| icon(&l.icon))).or(drums.then_some("drum")).or(first.map(suits)).unwrap_or("tape"),
             color: (mine.and_then(|l| l.color)).or(first.or(of).map(|c| c.color)).unwrap_or(PALETTE[10]),
         }
     }
@@ -184,21 +184,57 @@ impl Project {
         }
     }
 
+    /// A second track like this one, right below it. Its parts have patterns of their own.
+    pub fn copy_track(&mut self, lane: usize) -> Option<usize> {
+        let free = (0..LANES).find(|l| !self.lane_used(*l))?;
+        let mut same: Vec<(usize, usize)> = vec![];
+        for mut c in self.clips.clone().into_iter().filter(|c| c.lane == lane) {
+            c.pattern = match same.iter().find(|s| s.0 == c.pattern) {
+                Some(s) => s.1,
+                None => {
+                    self.patterns.push(self.patterns[c.pattern].clone());
+                    same.push((c.pattern, self.patterns.len() - 1));
+                    self.patterns.len() - 1
+                }
+            };
+            c.lane = free;
+            self.clips.push(c);
+        }
+        let audio: Vec<_> = self.audio.iter().filter(|c| c.lane == lane).cloned().collect();
+        self.audio.extend(audio.into_iter().map(|c| AudioClip { lane: free, ..c }));
+        let look = self.lane_look(lane);
+        *self.lane_mut(free) =
+            Lane { name: format!("{} copy", look.name), ..self.lanes.get(lane).cloned().unwrap_or_default() };
+        let to = if free > lane { lane + 1 } else { lane };
+        self.move_lane(free, to);
+        Some(to)
+    }
+
     /// A new track with a sound of its own and an empty part of four bars, starting at bar `at`.
     /// Gives the track, its channel and its pattern.
     pub fn add_track(&mut self, name: &str, instrument: Instrument, at: u32) -> Option<(usize, usize, usize)> {
         if self.channels.len() >= MAX_CHANNELS {
             return None;
         }
-        let lane = (0..LANES).rev().find(|l| self.lane_used(*l)).map_or(0, |l| l + 1);
-        let lane = if lane < LANES { lane } else { (0..LANES).find(|l| !self.lane_used(*l))? };
+        let lane = self.next_lane()?;
         let channel = self.add_channel(name, instrument);
+        let pattern = self.place_channel(channel, lane, at);
+        Some((lane, channel, pattern))
+    }
+    /// The first free lane after every used one, or any other.
+    pub fn next_lane(&self) -> Option<usize> {
+        let lane = (0..LANES).rev().find(|l| self.lane_used(*l)).map_or(0, |l| l + 1);
+        if lane < LANES { Some(lane) } else { (0..LANES).find(|l| !self.lane_used(*l)) }
+    }
+    /// Gives a channel a track, with one empty part.
+    pub fn place_channel(&mut self, channel: usize, lane: usize, at: u32) -> usize {
+        let name = self.channels[channel].name.clone();
         let pattern = self.add_pattern();
         let p = &mut self.patterns[pattern];
-        (p.name, p.steps) = (name.into(), 4 * BAR / STEP);
+        (p.name, p.steps) = (name, 4 * BAR / STEP);
         self.clips.push(Clip::new(pattern, lane, at * BAR, 4 * BAR));
         self.lane_mut(lane).channel = Some(channel);
-        Some((lane, channel, pattern))
+        pattern
     }
 }
 

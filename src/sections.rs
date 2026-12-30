@@ -10,10 +10,14 @@ use std::ops::Range;
 pub struct Section {
     pub name: String,
     pub bars: u32,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub icon: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<[u8; 3]>,
 }
 impl Section {
     pub fn new(name: impl Into<String>, bars: u32) -> Section {
-        Section { name: name.into(), bars }
+        Section { name: name.into(), bars, icon: String::new(), color: None }
     }
     pub fn len(&self) -> u32 {
         self.bars * BAR

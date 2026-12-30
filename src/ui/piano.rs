@@ -112,7 +112,7 @@ impl App {
     fn note_tools(&mut self, ui: &mut Ui) -> Option<Tool> {
         let mut tool = None;
         let snap = self.snap;
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             let s = &mut self.piano;
             let what = if s.selection.is_empty() { "all notes" } else { "the selected notes" };
             ui.menu_button("Tools", |ui| {
