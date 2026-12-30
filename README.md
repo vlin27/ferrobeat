@@ -35,7 +35,7 @@ Press F1 in the app for the shortcuts.
 - Mixer with 8 inserts and a master: drive, EQ, compressor, delay, reverb
 - Live playing and recording from the computer keyboard or a MIDI keyboard
 - VST3 instruments and effects, with their own windows
-- Automation: right-click a knob, fader or plugin setting, choose Automate, then draw its curve
+- Automation: right-click a knob, fader, plugin setting or the tempo, choose Automate, then draw its curve
 - Audio clips on the playlist, from WAV, FLAC, MP3 and OGG files
 - Recording from a microphone or instrument onto the playlist, lined up with the song. Files go to `Music/Ferrobeat`
 - Sample browser: click to listen, drag to the playlist, double-click for a sampler channel
@@ -64,7 +64,7 @@ Linux. Then use Add channel, VST3 instrument, or "+ VST3 effect" in the mixer.
 
 ## Not there yet
 
-VST2 and CLAP plugins, tempo automation, time stretching, hearing the microphone through the app, ASIO.
+VST2 and CLAP plugins, time stretching, hearing the microphone through the app, ASIO.
 
 ## How the code is laid out
 

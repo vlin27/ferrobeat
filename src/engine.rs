@@ -2,7 +2,7 @@
 //! allocate, free, lock or do I/O. The UI sends it whole immutable songs over a
 //! lock-free ring, and the engine sends old ones back to be freed elsewhere.
 
-use crate::auto::{self, Curve, Target};
+use crate::auto::{self, Curve, Target, Tempo};
 use crate::dsp::*;
 use crate::model::*;
 use crate::plugins::{Moment, Node, Nodes};
@@ -37,6 +37,8 @@ pub struct Song {
     /// The sound of each audio clip.
     audio: Vec<Option<Arc<Sample>>>,
     waits: Waits,
+    /// For playing a pattern, and for playing the song.
+    tempo: [Tempo; 2],
 }
 
 /// All the curves of one setting.
@@ -153,6 +155,7 @@ impl Song {
             samples,
             autos,
             audio: vec![None; project.audio.len()],
+            tempo: [Tempo::flat(project.bpm), Tempo::new(project)],
             waits: Waits::new(&vec![0; project.channels.len()], &[0; INSERTS]),
             nodes: vec![None; project.channels.len()],
             fx_nodes: vec![vec![]; project.inserts.len()],
@@ -535,7 +538,7 @@ impl Engine {
     }
 
     /// Starts every event in the next `frames` frames and moves the transport.
-    fn schedule(&mut self, frames: usize, tps: f64) {
+    fn schedule(&mut self, frames: usize) {
         let mut done = 0usize;
         // At most a few loop wraps fit in one chunk; the bound rules out spinning.
         for _ in 0..8 {
@@ -549,14 +552,19 @@ impl Engine {
                 self.pos %= len;
             }
             let left = frames - done;
-            let to_end = ((len - self.pos) / tps).ceil().max(1.0) as usize;
-            let n = left.min(to_end);
             let from = self.pos;
+            let tempo = &self.song.tempo[self.song_mode as usize];
+            let t = tempo.secs(from);
+            let to_end = ((tempo.secs(len) - t) * self.rate as f64 - 1e-6).ceil().max(1.0) as usize;
+            let n = left.min(to_end);
+            let next = tempo.tick(t + n as f64 / self.rate as f64);
+            // The tempo hardly moves within a chunk, so spread the ticks evenly.
+            let tps = (next - from) / n as f64;
             if self.song_mode {
                 let ease = if std::mem::take(&mut self.ease) { 0.0 } else { 1.0 };
-                play_audio(&self.song, &mut self.buses, from, done, n, tps, self.rate, [ease, 1.0]);
+                play_audio(&self.song, &mut self.buses, from, done, n, self.rate, [ease, 1.0]);
             }
-            let to = (from + n as f64 * tps).min(len);
+            let to = next.min(len);
             let scan = if std::mem::take(&mut self.wrapped) { 0.0 } else { from };
             let mut i = events.partition_point(|e| e.tick < scan);
             loop {
@@ -571,7 +579,7 @@ impl Engine {
                     self.click = (0.0, if beat as u32 % 4 == 0 { 1760.0 } else { 1175.0 });
                 }
             }
-            self.pos = from + n as f64 * tps;
+            self.pos = next;
             if self.pos >= len && self.looping {
                 self.pos = (self.pos - len) % len;
                 self.wrapped = true;
@@ -614,18 +622,20 @@ impl Engine {
         self.automate();
         let rate = self.rate;
         let bpm = self.song.project.bpm;
-        let tps = bpm as f64 / 60.0 * PPQ as f64 / rate as f64;
-        let now = Moment { playing: self.playing, bpm: bpm as f64, ticks: self.pos, rate: rate as f64 };
+        let tempo = &self.song.tempo[self.song_mode as usize];
+        let secs = tempo.secs(self.pos);
+        let tps = (tempo.tick(secs + n as f64 / rate as f64) - self.pos) / n as f64;
+        let now = Moment { playing: self.playing, bpm: bpm as f64, ticks: self.pos, secs, rate: rate as f64 };
         let reset = std::mem::take(&mut self.reset_plugins);
         let wait = self.offline;
         for b in &mut self.buses {
             b[..n].fill([0.0; 2]);
         }
         if let Some(at) = self.cut.take() {
-            play_audio(&self.song, &mut self.buses, at, 0, n, tps, rate, [1.0, 0.0]);
+            play_audio(&self.song, &mut self.buses, at, 0, n, rate, [1.0, 0.0]);
         }
         if self.playing {
-            self.schedule(n, tps);
+            self.schedule(n);
         }
 
         let song = &*self.song;
@@ -716,23 +726,26 @@ impl Engine {
 }
 
 /// Adds the audio clips that sound from `tick` on to the mixer inputs, `n` frames from `done`.
-#[allow(clippy::too_many_arguments)]
 fn play_audio(
     song: &Song,
     buses: &mut [[[f32; 2]; CHUNK]],
     tick: f64,
     done: usize,
     n: usize,
-    tps: f64,
     rate: f32,
     ramp: [f32; 2],
 ) {
+    let tempo = &song.tempo[1];
+    let now = tempo.secs(tick) * rate as f64;
+    let until = tempo.after(tick, n as f64 / rate as f64);
     for (c, s) in song.project.audio.iter().zip(&song.audio) {
         let Some(s) = s else { continue };
         let (start, end) = (c.start as f64, (c.start + c.len) as f64);
-        if tick >= end || tick + n as f64 * tps <= start {
+        if tick >= end || until <= start {
             continue;
         }
+        // In frames of the output, from here on.
+        let [start, end] = [start, end].map(|t| tempo.secs(t) * rate as f64);
         let gain = c.volume * c.volume;
         let edge = 0.002 * rate as f64;
         let skip = c.offset as f64 * s.rate as f64;
@@ -740,17 +753,17 @@ fn play_audio(
         let bus = &mut buses[c.insert.min(INSERTS - 1)][done..done + n];
         for (i, o) in bus.iter_mut().enumerate() {
             // Frames since the clip began, and until it ends.
-            let t = tick + i as f64 * tps;
-            if t < start || t >= end {
+            let t = now + i as f64;
+            if t + 1e-6 < start || t >= end {
                 continue;
             }
-            let mut since = (t - start) / tps;
+            let mut since = (t - start).max(0.0);
             if s.rate == rate {
                 // Land on whole samples, so a file at the device's own rate plays back untouched.
                 since = (since + 0.3137).floor();
             }
             let mut g = gain * (ramp[0] + (ramp[1] - ramp[0]) * (i + 1) as f32 / n as f32);
-            g *= ((end - t) / tps / edge).min(1.0) as f32;
+            g *= ((end - t) / edge).min(1.0) as f32;
             if c.offset > 0.0 {
                 g *= ((since + 1.0) / edge).min(1.0) as f32;
             }
@@ -775,7 +788,7 @@ fn mix(dst: &mut [[f32; 2]], src: &[[f32; 2]], from: [f32; 2], to: [f32; 2]) {
 /// Plays the song through in blocks of `block` frames. Returns how long each took, in seconds, and
 /// the most voices that sounded at once.
 pub fn bench(song: Song, rate: u32, block: usize) -> (Vec<f32>, usize) {
-    let frames = song.song.1 / PPQ as f64 * 60.0 / song.project.bpm as f64 * rate as f64;
+    let frames = song.tempo[1].secs(song.song.1) * rate as f64;
     let shared = Arc::<Shared>::default();
     let (mut e, _remote, _midi) = Engine::new(rate as f32, song, shared.clone());
     e.song_mode = true;
@@ -795,7 +808,7 @@ pub fn bench(song: Song, rate: u32, block: usize) -> (Vec<f32>, usize) {
 /// Renders a song faster than real time, using the same engine the speakers use.
 pub fn render(song: Song, song_mode: bool, rate: u32) -> Vec<[f32; 2]> {
     let ticks = if song_mode { song.song.1 } else { song.pattern.1 };
-    let secs = ticks / PPQ as f64 * 60.0 / song.project.bpm as f64;
+    let secs = song.tempo[song_mode as usize].secs(ticks);
     let late = song.late();
     let nodes: Vec<_> = song.all_nodes().cloned().collect();
     nodes.iter().for_each(|n| n.exporting.store(true, Relaxed));
@@ -987,6 +1000,43 @@ mod tests {
         assert!(quiet(&p));
     }
 
+    #[test]
+    fn the_song_follows_its_tempo_curve() {
+        // A kick on every bar while the tempo climbs from 60 to 180 over eight bars.
+        let mut p = one_kick(0);
+        if let Instrument::Drum(d) = &mut p.channels[0].instrument {
+            d.decay = 0.05; // silent again before the next one
+        }
+        for i in &mut p.inserts {
+            (i.volume, i.fx) = (1.0, Fx::default());
+        }
+        p.clips = (0..8).map(|b| Clip { pattern: 0, lane: 0, start: b * BAR, len: BAR }).collect();
+        let c = p.add_curve(Target::Tempo, 0.0);
+        let h = |bpm: f32| (bpm - 20.0) / 380.0;
+        (p.curves[c].points[0].value, p.curves[c].points[1].value) = (h(60.0), h(180.0));
+        let out = render(song(&p), true, 48000);
+        let tempo = Tempo::new(&p);
+        let total = 32.0 * 60.0 * 3f64.ln() / 120.0;
+        assert!((tempo.secs((8 * BAR) as f64) - total).abs() < 0.01);
+        for bar in 0..8 {
+            let at = (tempo.secs((bar * BAR) as f64) * 48000.0) as usize;
+            let on = onset(&out[at.saturating_sub(2000)..]).unwrap() + at.saturating_sub(2000);
+            assert!((0..40).contains(&(on as i64 - at as i64)), "bar {bar}: {on} instead of {at}");
+        }
+        // A recording keeps its own speed throughout, sample for sample.
+        p.clips.clear();
+        let tone = |i: usize| (i as f32 * 0.05).sin() * 0.4;
+        let s = Sample { frames: (0..400_000).map(|i| [tone(i); 2]).collect(), rate: 48000.0 };
+        let (path, name) = (String::new(), String::new());
+        let (start, len) = (BAR, BAR * 7);
+        p.audio.push(AudioClip { path, name, lane: 1, start, len, offset: 0.0, volume: 1.0, insert: 0 });
+        let out = render(song(&p).with_audio(vec![Some(Arc::new(s))]), true, 48000);
+        let at = (tempo.secs(BAR as f64) * 48000.0).ceil() as usize;
+        for i in (200..390_000).step_by(997) {
+            let d = out[at + i][0] - tone(i);
+            assert!(d.abs() < 0.03, "{i}: {d}");
+        }
+    }
     #[test]
     fn tracks_line_up_when_plugins_are_late() {
         let w = Waits::new(&[0, 300, 100], &[50, 0, 1000, 200]);

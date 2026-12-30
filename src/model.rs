@@ -11,7 +11,7 @@ pub const INSERTS: usize = 9; // 0 is the master
 pub const LANES: usize = 12;
 pub const STEP_KEY: u8 = 60;
 pub const MAX_CHANNELS: usize = 128;
-pub const FORMAT_VERSION: u32 = 4;
+pub const FORMAT_VERSION: u32 = 5;
 pub const MAX_TICK: u32 = BAR * 2000;
 
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]

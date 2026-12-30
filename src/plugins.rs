@@ -143,6 +143,7 @@ pub struct Moment {
     pub playing: bool,
     pub bpm: f64,
     pub ticks: f64,
+    pub secs: f64,
     pub rate: f64,
 }
 
@@ -196,7 +197,7 @@ impl Node {
         let _ = p.set_tempo(now.bpm);
         let _ = p.set_playing(now.playing);
         let _ = p.set_transport_position(vst3_host::plugin::TransportPosition {
-            samples: (quarters * 60.0 / now.bpm * now.rate) as i64,
+            samples: (now.secs * now.rate) as i64,
             quarter_notes: quarters,
         });
         notes(&mut p);
@@ -437,7 +438,12 @@ mod tests {
         let Some(r) = real("ZamEQ2.vst3") else { return };
         let live = Live::load(&r, 48000.0).unwrap();
         let mut buf = [[0.25, -0.5]; 128];
-        live.node.effect(true, &mut buf, Moment { playing: true, bpm: 120.0, ticks: 0.0, rate: 48000.0 }, false);
+        live.node.effect(
+            true,
+            &mut buf,
+            Moment { playing: true, bpm: 120.0, ticks: 0.0, secs: 0.0, rate: 48000.0 },
+            false,
+        );
         assert_eq!(buf, [[0.25, -0.5]; 128]);
     }
 
