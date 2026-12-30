@@ -38,7 +38,7 @@ fn tool(name: &str, about: &str, props: Value, required: &[&str]) -> Value {
     })
 }
 
-const KINDS: [&str; 17] = ["synth", "super_synth", "bass", "drums", "fm", "pluck", "drum", "struck", "held", "organ", "sample", "effects", "EqFilter", "EchoRoom", "Distortion", "Movement", "Stereo"];
+const KINDS: [&str; 18] = ["synth", "super_synth", "bass", "drums", "fm", "pluck", "drum", "struck", "held", "organ", "sample", "effects", "EqFilter", "EchoRoom", "Distortion", "Movement", "Stereo", "Loudness"];
 
 pub fn list() -> Value {
     let int = json!({"type": "integer", "minimum": 0});
@@ -360,7 +360,8 @@ pub fn list() -> Value {
              So does Distortion, for warmth, grit, digital damage, pedals and amplifiers: {\"Distortion\": {\"drive1.kind\": \"Tape\", \"drive1.drive\": 12}}. \
              So does Movement, for chorus, flanger, phaser, chopped volume, half speed, tape stops and stutters: {\"Movement\": {\"chop.on\": true, \"chop.slot\": 7}}. \
              So does Stereo, for place, width and volume: {\"Stereo\": {\"wide.width\": 1.4, \"wide.centre_below\": 120}}. \
-             For sidechain ducking, set duck_on and duck_from to the kick's insert. For a loud finished song, put a Limiter last on the master.",
+             So does Loudness, for compressors, gate, punch, clipper, limiter and a loudness to reach: {\"Loudness\": {\"comp.threshold\": -24, \"comp.ratio\": 4}}. \
+             For sidechain ducking, set duck_on and duck_from to the kick's insert, or key_from and comp.key in Loudness. For a loud finished song, put Loudness last on the master with a preset for finished songs and the volume of insert 0 at 1, or a Limiter.",
             json!({"insert": int, "name": text, "volume": {"type": "number", "minimum": 0, "maximum": 1.25, "description": "Fader. 1 leaves it as it is. A change in dB is 40*log10(new/old): multiply by 0.89 for 2 dB quieter, 0.84 for 3, 0.71 for 6"}, "pan": num, "mute": flag, "solo": flag, "fx": object, "effects": {"type": "array", "items": effect},
                 "output": {"type": "integer", "minimum": 0, "description": "Where it goes: 0 for the master, or another insert to group them"},
                 "sends": {"type": "array", "description": "Copies for other inserts, such as a shared reverb. Replaces its sends", "items": {"type": "object",
@@ -2561,6 +2562,30 @@ mod tests {
             json!({"preset": "Nope"}), json!({"links": [{"from": "Lfo1", "to": "nothing", "amount": 1}]}), json!({"curve1.on": 3}),
         ] {
             assert!(call(&mut p, "set_mixer", json!({"insert": 2, "fx": {"EqFilter": bad}})).is_err(), "{bad}");
+            assert_eq!(p, before);
+        }
+    }
+
+    #[test]
+    fn loudness_is_played_by_name() {
+        let mut p = Project::demo();
+        let set = json!({"preset": "Three rooms", "key_from": 1, "low.key": true, "comp.on": true, "comp.rule": "Drawn", "comp.curve": "0:0 0.7:0.7 1:0.8", "aim.on": true, "aim.loud": -11.5,
+            "limit.on": true, "links": [{"from": "Macro1", "to": "low.threshold", "amount": -0.3}]});
+        call(&mut p, "set_mixer", json!({"insert": 2, "effects": [{"kind": "Loudness", "settings": set}]})).unwrap();
+        let v = call(&mut p, "get_song", json!({})).unwrap();
+        let s = &v["mixer"][2]["effects"][0]["settings"];
+        assert_eq!((&s["key_from"], &s["aim.loud"], &s["split.on"]), (&json!(1), &json!(-11.5), &json!(true)), "{s}");
+        assert_eq!(p.inserts[2].fx[0].effect.key(), Some(1));
+        let mut q = Project::demo();
+        call(&mut q, "set_mixer", json!({"insert": 2, "effects": [{"kind": "Loudness", "settings": s}]})).unwrap();
+        assert_eq!(q.inserts[2].fx, p.inserts[2].fx);
+        call(&mut p, "write_automation", json!({"insert": 2, "setting": "comp.threshold", "points": [{"bar": 0, "value": -30}, {"bar": 4, "value": -5}]})).unwrap();
+        let before = p.clone();
+        for bad in [
+            json!({"comp.ratio": 100}), json!({"treble.on": true}), json!({"key_from": 1000}), json!({"key_from": -1}), json!({"comp.curve": "0:3"}), json!({"look": "Far"}),
+            json!({"links": [{"from": "Lfo1", "to": "key_from", "amount": 1}]}),
+        ] {
+            assert!(call(&mut p, "set_mixer", json!({"insert": 2, "fx": {"Loudness": bad}})).is_err(), "{bad}");
             assert_eq!(p, before);
         }
     }

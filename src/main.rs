@@ -16,6 +16,7 @@ mod files;
 mod flac;
 mod instruments;
 mod listen;
+mod loudness;
 mod mcp;
 mod measured;
 mod midi;

@@ -131,10 +131,10 @@ impl Graph {
         // receives that sound, its previous few frames do instead.
         for (i, ins) in p.inserts.iter().enumerate() {
             for s in ins.fx.iter().filter(|s| s.on) {
-                if let Effect::Duck(d) = &s.effect
-                    && !above(&before, d.duck_from, i)
+                if let Some(from) = s.effect.key()
+                    && !above(&before, from, i)
                 {
-                    before[i].push(d.duck_from);
+                    before[i].push(from);
                 }
             }
         }
@@ -440,6 +440,8 @@ pub struct Scope {
     /// Where the next frame goes.
     pub i: AtomicUsize,
     pub ring: Vec<[AtomicU32; 2]>,
+    /// How far Loudness turns the sound down, in dB.
+    pub meters: [AtomicU32; crate::dsp::loudness::METERS],
 }
 impl Scope {
     pub const LEN: usize = 8192;
@@ -480,6 +482,7 @@ impl Default for Shared {
                 at: Default::default(),
                 i: Default::default(),
                 ring: (0..Scope::LEN).map(|_| Default::default()).collect(),
+                meters: Default::default(),
             },
         }
     }
@@ -1222,7 +1225,7 @@ impl Engine {
             let bus = &mut bus[..n];
             for (slot, state) in ins.fx.iter().zip(self.fx.get_mut(i).into_iter().flatten()) {
                 if slot.on && slot.id == state.id && slot.effect.kind() == state.kind {
-                    let from = if let Effect::Duck(d) = &slot.effect { d.duck_from } else { 0 };
+                    let from = slot.effect.key().unwrap_or(0);
                     let scene = Scene { rate, bpm, pos, ticks: tps, key: &self.keys[from][..n] };
                     let seen = slot.effect.kind().large() && self.shared.scope.at.load(Relaxed) == Scope::key(i, slot.id);
                     // A picture of the sides needs both of them afterwards, instead of before and after.
@@ -1234,6 +1237,9 @@ impl Engine {
                     state.run(bus, &slot.effect, &scene);
                     if seen {
                         self.shared.scope.put(&before[..n], bus, sides);
+                        if let Some(m) = state.meters() {
+                            self.shared.scope.meters.iter().zip(m).for_each(|(s, m)| s.store(m.to_bits(), Relaxed));
+                        }
                     }
                 }
             }

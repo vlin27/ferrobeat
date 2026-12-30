@@ -15,6 +15,7 @@ pub mod distortion;
 pub mod echoroom;
 pub mod eqfilter;
 pub mod movement;
+pub mod loudness;
 pub mod moves;
 pub mod stereo;
 pub mod space;
@@ -1102,6 +1103,7 @@ pub struct FxState {
     movement: Option<Box<movement::Player>>,
     stereo: Option<Box<stereo::Player>>,
     echo_room: Option<Box<echoroom::Player>>,
+    loudness: Option<Box<loudness::Player>>,
     /// Something may still be sounding inside.
     used: bool,
 }
@@ -1112,6 +1114,7 @@ pub fn lateness(e: &Effect) -> usize {
         Effect::Limiter(_) => AHEAD,
         Effect::EqFilter(x) => x.lateness(),
         Effect::Distortion(x) => x.lateness(),
+        Effect::Loudness(x) => x.lateness(),
         _ => 0,
     }
 }
@@ -1173,6 +1176,7 @@ impl FxState {
             movement: (kind == FxKind::Movement).then(|| Box::new(movement::Player::new(rate))),
             stereo: (kind == FxKind::Stereo).then(|| Box::new(stereo::Player::new(rate))),
             echo_room: (kind == FxKind::EchoRoom).then(|| Box::new(echoroom::Player::new(rate))),
+            loudness: (kind == FxKind::Loudness).then(|| Box::new(loudness::Player::new(rate))),
             used: false,
         }
     }
@@ -1180,6 +1184,10 @@ impl FxState {
     /// It has run, so an echo may still be on its way.
     pub fn rings(&self) -> bool {
         self.used
+    }
+    /// How far the parts of Loudness turn the sound down at the moment, in dB.
+    pub fn meters(&self) -> Option<&[f32; loudness::METERS]> {
+        self.loudness.as_ref().map(|p| &p.meters)
     }
     pub fn clear(&mut self) {
         // Untouched memory costs nothing, so leave the effects that never ran alone.
@@ -1217,6 +1225,9 @@ impl FxState {
         if let Some(p) = &mut self.stereo {
             p.clear();
         }
+        if let Some(p) = &mut self.loudness {
+            p.clear();
+        }
         if let Some(p) = &mut self.echo_room {
             p.clear();
         }
@@ -1229,6 +1240,7 @@ impl FxState {
             Effect::Drive(x) => self.drive(buf, x, s.rate),
             Effect::Eq(x) => self.eq(buf, x, s.rate),
             Effect::Bands(x) => self.bands(buf, x, s.rate),
+            Effect::Loudness(x) => self.loudness.as_mut().is_some_and(|p| p.run(buf, x, s)),
             Effect::EqFilter(x) => self.eq_filter.as_mut().is_some_and(|p| p.run(buf, x, s)),
             Effect::Distortion(x) => self.distortion.as_mut().is_some_and(|p| p.run(buf, x, s)),
             Effect::Movement(x) => self.movement.as_mut().is_some_and(|p| p.run(buf, x, s)),

@@ -169,7 +169,8 @@ mod tests {
     }
 
     /// With each of them the example is as loud as without, and no two sound alike. Those that
-    /// take the bass out are only not louder: making up for it would blast a sound without bass.
+    /// take the bass out are only not louder: making up for it would blast a sound without bass. Those
+    /// for a finished song go to a loudness of their own.
     #[test]
     fn ready_made_ones_are_equally_loud_and_all_different() {
         let mut wrong = vec![];
@@ -193,11 +194,17 @@ mod tests {
                 let top = x.iter().flatten().fold(0f32, |a, v| a.max(v.abs()));
                 println!("LEVEL {}|{l:.2}|{top:.2}", r.name);
                 let thin = r.group == "Clean up" || r.name == "Lift off";
-                if l > 1.0 || l < if thin { -7.0 } else { -1.0 } {
+                if top > 1.0 {
+                    wrong.push(format!("{} has a peak of {top:.2}", r.name));
+                }
+                // These are there to change the loudness, and hold their own peaks.
+                let song = r.group == "Finished song" && top < 0.99;
+                if !song && (l > 1.0 || l < if thin { -7.0 } else { -1.0 }) {
                     off.push((&r.name, l));
                 }
             }
-            let mut prints: Vec<_> = all.iter().zip(&heard).map(|(r, x)| (r.name.as_str(), print(x))).collect();
+            // Two for a finished song may differ in loudness alone, which is not looked at here.
+            let mut prints: Vec<_> = all.iter().zip(&heard).filter(|(r, _)| r.group != "Finished song").map(|(r, x)| (r.name.as_str(), print(x))).collect();
             prints.push(("nothing", print(&plain)));
             let mut close = vec![];
             for i in 0..prints.len() {
