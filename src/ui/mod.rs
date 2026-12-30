@@ -3,6 +3,7 @@ mod bass;
 mod browser;
 mod curve;
 mod easy;
+mod echoroom;
 mod eqfilter;
 mod heads;
 mod icons;
@@ -1533,6 +1534,7 @@ impl eframe::App for App {
         let ctx = ui.ctx().clone();
         // For the effects that draw the sound they work on.
         ctx.data_mut(|d| d.insert_temp(Id::unique("shared"), self.shared.clone()));
+        ctx.data_mut(|d| d.insert_temp(Id::unique("bpm"), self.project.bpm));
         self.shortcuts(&ctx);
         if self.settings.full_view {
             Panel::top("bar").show(ui, |ui| {

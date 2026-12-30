@@ -141,6 +141,14 @@ fn drawing(ui: &mut Ui, m: &mut Moves, lane: usize) {
     let slot = (m.lane[lane].slot.round() as usize).clamp(1, PATTERNS) - 1;
     let mut d = m.pattern(slot).cloned().unwrap_or_default();
     let old = d.clone();
+    sketch(ui, &mut d, |_| {});
+    if d != old {
+        *m.pattern_mut(slot) = d;
+    }
+}
+/// A line to draw, with whatever `more` puts beside the button for ready-made ones.
+pub fn sketch(ui: &mut Ui, now: &mut Drawn, more: impl FnOnce(&mut Ui)) {
+    let mut d = now.clone();
     let wide = ui.max_rect().width().clamp(180.0, 420.0);
     block(ui, wide, |ui| {
         let (r, c) = ui.allocate_exact_size(vec2(wide, 84.0), Sense::click_and_drag());
@@ -211,20 +219,21 @@ fn drawing(ui: &mut Ui, m: &mut Moves, lane: usize) {
             p.circle_filled(place(q), 3.5, TEXT);
         }
         c.on_hover_text("Click to add a point and drag to move it. Shift moves it freely. Right-click a point to bend the line, to let it stay, or to remove it");
-        ui.menu_button("Ready-made pattern", |ui| {
-            ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
-                for x in crate::effects::patterns() {
-                    if ui.button(&x.name).on_hover_text(&x.about).clicked() {
-                        d = x.drawn.clone();
-                        ui.close();
+        ui.horizontal(|ui| {
+            ui.menu_button("Ready-made pattern", |ui| {
+                ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
+                    for x in crate::effects::patterns() {
+                        if ui.button(&x.name).on_hover_text(&x.about).clicked() {
+                            d = x.drawn.clone();
+                            ui.close();
+                        }
                     }
-                }
+                });
             });
+            more(ui);
         });
     });
-    if d != old {
-        *m.pattern_mut(slot) = d;
-    }
+    *now = d;
 }
 
 fn pad(ui: &mut Ui, owner: Owner, m: &mut Moves) {

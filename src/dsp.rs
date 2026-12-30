@@ -7,8 +7,10 @@ use std::sync::Arc;
 
 mod acoustic;
 pub mod bass;
+pub mod echoroom;
 pub mod eqfilter;
 pub mod moves;
+pub mod space;
 
 pub fn db(x: f32) -> f32 {
     10f32.powf(x / 20.0)
@@ -1089,6 +1091,7 @@ pub struct FxState {
     levels: [f32; 3],
     ahead: Option<Ahead>,
     eq_filter: Option<Box<eqfilter::Player>>,
+    echo_room: Option<Box<echoroom::Player>>,
     /// Something may still be sounding inside.
     used: bool,
 }
@@ -1155,6 +1158,7 @@ impl FxState {
             levels: [0.0; 3],
             ahead: (kind == FxKind::Limiter).then(Ahead::new),
             eq_filter: (kind == FxKind::EqFilter).then(|| Box::new(eqfilter::Player::new(rate))),
+            echo_room: (kind == FxKind::EchoRoom).then(|| Box::new(echoroom::Player::new(rate))),
             used: false,
         }
     }
@@ -1190,6 +1194,9 @@ impl FxState {
         if let Some(p) = &mut self.eq_filter {
             p.clear();
         }
+        if let Some(p) = &mut self.echo_room {
+            p.clear();
+        }
     }
 
     pub fn run(&mut self, buf: &mut [[f32; 2]], effect: &Effect, s: &Scene) {
@@ -1207,6 +1214,7 @@ impl FxState {
             Effect::Tremolo(x) => self.tremolo(buf, x, s),
             Effect::Delay(x) => self.echo(buf, x, s),
             Effect::Reverb(x) => self.reverb(buf, x, s.rate),
+            Effect::EchoRoom(x) => self.echo_room.as_mut().is_some_and(|p| p.run(buf, x, s)),
             Effect::Width(x) => width(buf, x.width),
             Effect::Duck(x) => self.duck(buf, x, s),
             Effect::Multi(x) => self.multi(buf, x, s.rate),

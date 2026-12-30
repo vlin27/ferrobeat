@@ -92,6 +92,10 @@ Press F1 in the app for the shortcuts.
   blend between, eight filters in a row or side by side with distortion, comb and vowel sounds, and movements, drawn
   patterns, a follower, macro knobs and a pad that turn any of it. With a Character switch, 27 ready-made sounds, a view
   of the sound as it plays, and two versions to compare
+- Echo and room, one effect for all echoes and rooms: eight echoes with exact times, each with its own filter, distortion,
+  blur and way of moving between left and right; a room, hall, plate, spring or slow bloom that fades in the time you
+  set; and a space made from any sound file or from five built-in shapes. It can step back while the sound plays, or hold
+  it for ever. The same Character switch and movements, and 23 ready-made sounds
 - Tracks stay in time when a plugin delays its sound
 
 **Files**
@@ -166,6 +170,7 @@ note only reach the built-in instruments, not VST3 ones. A sampler plays one rec
 | `src/notes.rs` | Chords, scales and tools that change notes |
 | `src/dsp.rs` | Voices and effects |
 | `src/eqfilter.rs`, `src/dsp/eqfilter.rs` | EQ and filters: its settings, and its sound |
+| `src/echoroom.rs`, `src/dsp/echoroom.rs`, `src/dsp/space.rs` | Echo and room: its settings, its sound, and the space made from a sound file |
 | `src/moves.rs`, `src/dsp/moves.rs` | What turns the knobs of a large effect by itself |
 | `src/effects.rs`, `src/effects.json` | Ready-made sounds and patterns for the large effects |
 | `src/dsp/acoustic.rs` | Struck, plucked, bowed, blown and sung sounds, and the organ |

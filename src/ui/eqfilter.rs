@@ -8,7 +8,7 @@ use crate::bass::Character;
 use crate::dsp::eqfilter::{band_gain, drawn, unit_gain};
 use crate::engine::{Scope, Shared};
 use crate::eqfilter::{
-    BANDS, BANKS, Bank, CurveBand, CurveKind, EqFilter, EqSound, Listen, POINTS, Route, Side, Slope, UNITS, UnitKind, point_hz,
+    BANDS, BANKS, Bank, CurveBand, CurveKind, EqFilter, Listen, POINTS, Route, Side, Slope, UNITS, UnitKind, point_hz,
 };
 use std::sync::LazyLock;
 use std::sync::atomic::Ordering::Relaxed;
@@ -571,7 +571,7 @@ fn filters(ui: &mut Ui, owner: Owner, x: &mut EqFilter, look: &mut Look, sound: 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::eqfilter::linkable;
+    use crate::eqfilter::{EqSound, linkable};
 
     #[test]
     fn every_name_is_a_knob() {

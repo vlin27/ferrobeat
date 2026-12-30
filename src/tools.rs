@@ -47,7 +47,7 @@ fn tool(name: &str, about: &str, props: Value, required: &[&str]) -> Value {
     })
 }
 
-const KINDS: [&str; 11] = ["synth", "bass", "fm", "pluck", "drum", "struck", "held", "organ", "sample", "effects", "EqFilter"];
+const KINDS: [&str; 12] = ["synth", "bass", "fm", "pluck", "drum", "struck", "held", "organ", "sample", "effects", "EqFilter", "EchoRoom"];
 
 pub fn list() -> Value {
     let int = json!({"type": "integer", "minimum": 0});
@@ -347,7 +347,7 @@ pub fn list() -> Value {
             "set_mixer",
             "Change a mixer insert; 0 is the master. 'effects' is its whole chain of effects, in the order they run, any kind any number of times; what is left out is removed. \
              'fx' is the quick way for the first effect of each kind: any settings listed by get_sounds with settings 'effects', in one object, and the effect's switch such as reverb_on. An effect that is not there yet is added where it usually belongs. \
-             The large effect EqFilter takes its settings together: 'fx': {\"EqFilter\": {\"preset\": \"...\", \"curve3.gain\": -4}}, listed by get_sounds with settings 'EqFilter'. \
+             The large effects EqFilter (all shaping of tone) and EchoRoom (all echoes, rooms and spaces) take their settings together: 'fx': {\"EqFilter\": {\"preset\": \"...\", \"curve3.gain\": -4}}, listed by get_sounds with settings 'EqFilter' or 'EchoRoom'. \
              For sidechain ducking, set duck_on and duck_from to the kick's insert. For a loud finished song, put a Limiter last on the master.",
             json!({"insert": int, "name": text, "volume": num, "pan": num, "mute": flag, "solo": flag, "fx": object, "effects": {"type": "array", "items": effect},
                 "output": {"type": "integer", "minimum": 0, "description": "Where it goes: 0 for the master, or another insert to group them"},
@@ -2265,6 +2265,36 @@ mod tests {
             assert!(call(&mut p, "set_mixer", json!({"insert": 2, "fx": {"EqFilter": bad}})).is_err(), "{bad}");
             assert_eq!(p, before);
         }
+    }
+
+    #[test]
+    fn echo_and_room_is_played_by_name() {
+        let mut p = Project::demo();
+        let set = json!({"preset": "Slow dawn", "echo2.on": true, "echo2.steps": 2.6667, "echo2.way": "PingPong", "room.decay": 3.3, "space.on": true, "space.source": "Tube",
+            "space.length": 0.7, "space.volume": "0:1 1:0", "space.tone": {"1000": 3}, "links": [{"from": "Macro1", "to": "room.decay", "amount": 0.3}]});
+        call(&mut p, "set_mixer", json!({"insert": 2, "effects": [{"kind": "EchoRoom", "settings": set}]})).unwrap();
+        let v = call(&mut p, "get_song", json!({})).unwrap();
+        let s = &v["mixer"][2]["effects"][0]["settings"];
+        assert_eq!((&s["room.kind"], &s["echo2.steps"], &s["space.length"]), (&json!("Bloom"), &json!(2.6667), &json!(0.7)), "{s}");
+        let mut q = Project::demo();
+        call(&mut q, "set_mixer", json!({"insert": 2, "effects": [{"kind": "EchoRoom", "settings": s}]})).unwrap();
+        assert_eq!(q.inserts[2].fx, p.inserts[2].fx);
+        call(&mut p, "write_automation", json!({"insert": 2, "setting": "echo2.feedback", "points": [{"bar": 0, "value": 0.2}, {"bar": 4, "value": 1.1}]})).unwrap();
+        // A file is read at once. What shapes the space before it plays cannot be automated.
+        let file = std::env::temp_dir().join("ferrobeat-space.wav");
+        crate::files::write_wav(&file, &[[0.5, 0.25], [0.0, 0.1], [0.1, 0.0]], 48000).unwrap();
+        call(&mut p, "set_mixer", json!({"insert": 2, "fx": {"EchoRoom": {"space.file": file.to_str()}}})).unwrap();
+        let Effect::EchoRoom(x) = &p.inserts[2].fx[0].effect else { panic!() };
+        assert_eq!(x.make.source, crate::echoroom::Source::File);
+        let before = p.clone();
+        for bad in [
+            json!({"echo1.feedback": 2}), json!({"echo9.on": true}), json!({"space.file": "/nowhere.wav"}), json!({"space.length": 100}), json!({"room.kind": "Cave"}),
+            json!({"links": [{"from": "Lfo1", "to": "space.length", "amount": 1}]}), json!({"space.volume": "0:2"}),
+        ] {
+            assert!(call(&mut p, "set_mixer", json!({"insert": 2, "fx": {"EchoRoom": bad}})).is_err(), "{bad}");
+            assert_eq!(p, before);
+        }
+        assert!(call(&mut p, "write_automation", json!({"insert": 2, "setting": "space.length", "points": [{"bar": 0, "value": 1}]})).is_err());
     }
 
     #[test]

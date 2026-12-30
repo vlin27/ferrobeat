@@ -513,9 +513,10 @@ pub trait Edit<E> {
 
 /// The large effects have tabs, and many more settings. They sit in a box so that the others stay small.
 pub type EqFilterFx = Box<crate::eqfilter::EqFilter>;
+pub type EchoRoomFx = Box<crate::echoroom::EchoRoom>;
 impl FxKind {
     pub fn large(self) -> bool {
-        matches!(self, FxKind::EqFilter)
+        matches!(self, FxKind::EqFilter | FxKind::EchoRoom)
     }
 }
 
@@ -524,6 +525,12 @@ impl Effect {
     pub fn be_quick(&mut self) {
         if let Effect::EqFilter(x) = self {
             (x.sound.whole.linear, x.sound.whole.fine) = (false, false);
+        }
+    }
+    /// Works out what the audio thread has no time for.
+    pub fn ready(&mut self, rate: f32) {
+        if let Effect::EchoRoom(x) = self {
+            x.ready(rate);
         }
     }
 }
@@ -542,6 +549,7 @@ effects! {
     Tremolo(TremoloFx) "Tremolo" "trem_on" "Swings the volume or the panning in time";
     Delay(DelayFx) "Delay" "delay_on" "Echoes in time with the song";
     Reverb(ReverbFx) "Reverb" "reverb_on" "Puts the sound in a room";
+    EchoRoom(EchoRoomFx) "Echo and room" "echoroom_on" "Every kind of echo and room: eight echoes that can feed each other, a room that is worked out, spaces from sound files, and movement in time with the song";
     Width(WidthFx) "Width" "width_on" "Narrower or wider stereo";
     Duck(DuckFx) "Duck" "duck_on" "Sidechain: another insert, such as the kick, pushes this one down";
     Multi(MultiFx) "Multiband comp" "multi_on" "Compresses bass, middle and treble apart from each other. For finishing a mix, or with multi_lift for the dense sound of modern bass music";
