@@ -84,6 +84,9 @@ pub fn setting<'a>(p: &'a mut Project, t: &Target) -> Option<Setting<'a>> {
                 (n, Instrument::Fm(s)) => s.knob(n)?,
                 (n, Instrument::Pluck(s)) => s.knob(n)?,
                 (n, Instrument::Drum(s)) => s.knob(n)?,
+                (n, Instrument::Struck(s)) => s.knob(n)?,
+                (n, Instrument::Held(s)) => s.knob(n)?,
+                (n, Instrument::Organ(s)) => s.knob(n)?,
                 (n, Instrument::Sampler(s)) => s.knob(n)?,
                 (_, Instrument::Plugin(_)) => return None,
             }

@@ -6,6 +6,7 @@ mod playlist;
 mod plugins;
 mod rack;
 mod shape;
+mod sound;
 mod widgets;
 
 use crate::audio::{self, Audio};
@@ -116,7 +117,8 @@ pub struct App {
     recovered: Option<Project>,
     rack_paint: Option<bool>,
     preset_name: String,
-    /// The effect whose knobs show in the mixer.
+    /// The channel whose sounds Easy mode lists, and the family it shows.
+    browsing: (usize, String),
     /// The effect whose settings show in the mixer.
     slot: u32,
     held: HashMap<Key, (usize, u8)>,
@@ -184,6 +186,7 @@ impl App {
             recovered: plugins::recovery_file().and_then(|p| files::load(&p).ok()),
             rack_paint: None,
             preset_name: String::new(),
+            browsing: (0, String::new()),
             slot: 0,
             held: HashMap::new(),
             rec_held: HashMap::new(),

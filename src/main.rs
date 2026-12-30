@@ -6,8 +6,10 @@ mod dsp;
 mod engine;
 mod files;
 mod flac;
+mod instruments;
 mod listen;
 mod mcp;
+mod measured;
 mod midi;
 mod model;
 mod notes;
@@ -52,6 +54,47 @@ fn ready(project: &Path) -> Result<(engine::Song, Vec<plugins::Live>), String> {
         println!("Preparing the song after an edit: {:.2} ms", t.elapsed().as_secs_f32() * 1000.0);
     }
     Ok((song, loaded))
+}
+
+/// `ferrobeat --sound "Grand piano" 60 0.8 2 4 note.wav` writes one note of a sound: key, velocity, seconds held and
+/// seconds in all. Without anything more it lists the sounds. Also takes the name of a measured instrument, to compare it with the real one.
+fn sound(words: &[std::borrow::Cow<str>]) -> Result<(), String> {
+    if words.is_empty() {
+        for p in presets::all() {
+            let (lo, hi) = p.instrument.range().unwrap_or((0, 0));
+            println!("{}\t{}\t{lo}\t{hi}", p.name, p.group);
+        }
+        return Ok(());
+    }
+    let [name, numbers @ .., out] = words else {
+        return Err("Usage: --sound name key velocity held total out.wav".into());
+    };
+    let n: Vec<f32> = numbers.iter().filter_map(|w| w.parse().ok()).collect();
+    let [key, vel, held, total] = n[..] else { return Err("Give four numbers: key, velocity, held, total".into()) };
+    let ins = if let Some(body) = measured::Body::new(name) {
+        model::Instrument::Struck(sounds::Struck { body, human: 0.0, ..Default::default() })
+    } else if let Some(body) = measured::Breath::new(name) {
+        let vibrato = 0.0;
+        model::Instrument::Held(sounds::Held { body, vibrato, ..Default::default() })
+    } else if let Some(p) = presets::find(name, &[]) {
+        p.instrument
+    } else {
+        return Err(format!("No sound is called {name}."));
+    };
+    if let model::Instrument::Held(s) = &ins {
+        s.body.prepare();
+    }
+    let rate = 48000.0;
+    let mut frames = vec![[0.0; 2]; (total * rate) as usize];
+    let mut v = dsp::Voice::ready();
+    v.start(0, key as u8, vel, (held * rate) as f64, 0, 1);
+    for part in frames.chunks_mut(512) {
+        if !v.active {
+            break;
+        }
+        v.render(part, &dsp::Play { ins: &ins, sample: None, rate, ticks: 1.0, pitch: 0.0 });
+    }
+    files::write_wav(Path::new(out.as_ref()), &frames, 48000)
 }
 
 /// `ferrobeat --bench song.fbeat` measures how hard a song is to play in real time.
@@ -101,6 +144,14 @@ fn main() -> eframe::Result {
             _ => Err("Usage: ferrobeat --render song.fbeat out.wav".into()),
         };
         if let Err(e) = r {
+            eprintln!("{e}");
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
+    if args.first().is_some_and(|a| a.as_os_str() == "--sound") {
+        let words: Vec<_> = args[1..].iter().map(|a| a.to_string_lossy()).collect();
+        if let Err(e) = sound(&words) {
             eprintln!("{e}");
             std::process::exit(1);
         }

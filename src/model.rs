@@ -66,8 +66,24 @@ pub enum Instrument {
     Fm(Fm),
     Pluck(Pluck),
     Drum(Drum),
+    Struck(Struck),
+    Held(Held),
+    Organ(Organ),
     Sampler(Sampler),
     Plugin(PluginRef),
+}
+
+impl Instrument {
+    /// The keys on which a measured instrument sounds like the real one. None for the rest, and for drums.
+    pub fn range(&self) -> Option<(u8, u8)> {
+        let (r, tune) = match self {
+            Instrument::Struck(s) => (s.body.range()?, s.tune),
+            Instrument::Held(s) => (s.body.range(), s.tune),
+            _ => return None,
+        };
+        let at = |k: u8| (k as f32 - tune).round().clamp(0.0, 127.0) as u8;
+        Some((at(r.0), at(r.1)))
+    }
 }
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
@@ -75,6 +91,9 @@ pub struct Channel {
     pub name: String,
     pub color: [u8; 3],
     pub instrument: Instrument,
+    /// The ready-made sound it started from.
+    #[serde(default)]
+    pub sound: String,
     pub volume: f32,
     pub pan: f32,
     pub mute: bool,
@@ -453,6 +472,7 @@ impl Project {
             name: name.into(),
             color: PALETTE[i % PALETTE.len()],
             instrument,
+            sound: String::new(),
             volume: 0.75,
             pan: 0.0,
             mute: false,
@@ -580,6 +600,9 @@ impl Project {
                 Instrument::Fm(s) => s.tame(),
                 Instrument::Pluck(s) => s.tame(),
                 Instrument::Drum(s) => s.tame(),
+                Instrument::Struck(s) => s.tame(),
+                Instrument::Held(s) => s.tame(),
+                Instrument::Organ(s) => s.tame(),
                 Instrument::Sampler(s) => {
                     s.root = s.root.min(127);
                     s.tame();

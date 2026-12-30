@@ -31,27 +31,29 @@ impl App {
                 let full = self.project.channels.len() >= MAX_CHANNELS;
                 ui.add_enabled_ui(!full, |ui| {
                     ui.menu_button("Add channel", |ui| {
-                        for (name, i) in [
-                            ("Synth", Instrument::Synth(Synth::default())),
-                            ("FM synth", Instrument::Fm(Fm::default())),
-                            ("Plucked string", Instrument::Pluck(Pluck::default())),
-                        ] {
-                            if ui.button(name).clicked() {
-                                self.channel = self.project.add_channel(name, i);
-                            }
+                        if let Some(p) = App::sound_menu(ui) {
+                            self.channel = self.project.add_channel(&p.name, p.instrument.clone());
+                            p.put_on(&mut self.project.channels[self.channel]);
                         }
-                        ui.menu_button("Drum", |ui| {
-                            for k in DrumKind::ALL {
-                                if ui.button(k.label()).clicked() {
-                                    let d = Instrument::Drum(Drum::new(*k));
-                                    self.channel = self.project.add_channel(k.label(), d);
-                                }
-                            }
-                        });
+                        ui.separator();
                         ui.menu_button("Drum kit", |ui| {
                             for k in presets::kits() {
                                 if ui.button(k.name).on_hover_text(k.about).clicked() {
                                     self.channel = self.project.add_kit(k).start;
+                                }
+                            }
+                        });
+                        ui.menu_button("Start from scratch", |ui| {
+                            for (name, i) in [
+                                ("Synth", Instrument::Synth(Synth::default())),
+                                ("FM synth", Instrument::Fm(Fm::default())),
+                                ("Plucked string", Instrument::Pluck(Pluck::default())),
+                                ("Struck or plucked", Instrument::Struck(Struck::default())),
+                                ("Bowed, blown or sung", Instrument::Held(Held::default())),
+                                ("Organ", Instrument::Organ(Organ::default())),
+                            ] {
+                                if ui.button(name).clicked() {
+                                    self.channel = self.project.add_channel(name, i);
                                 }
                             }
                         });
@@ -271,14 +273,8 @@ impl App {
                     }
                 });
             }
-            for g in presets::all().chunk_by(|a, b| a.group == b.group) {
-                ui.menu_button(&g[0].group, |ui| {
-                    for p in g {
-                        if ui.button(&p.name).on_hover_text(&p.about).clicked() {
-                            chosen = Some(p.clone());
-                        }
-                    }
-                });
+            if let Some(p) = App::sound_menu(ui) {
+                chosen = Some(p);
             }
         });
         chosen
@@ -294,10 +290,25 @@ impl App {
         let mut slice = None;
         let mut spread = false;
         let mut preset = None;
+        let mut easy = false;
         ui.horizontal(|ui| {
             let c = &self.project.channels[self.channel];
             ui.heading(RichText::new(&c.name).color(col(c.color)));
-            preset = self.preset_menu(ui);
+            let both = sound::has_easy(&c.instrument);
+            easy = both && !self.settings.advanced;
+            if both {
+                for (on, name, tip) in [
+                    (false, "Easy", "Pick a sound and turn a few knobs"),
+                    (true, "Advanced", "Every setting of the same sound"),
+                ] {
+                    if ui.selectable_label(self.settings.advanced == on, name).on_hover_text(tip).clicked() {
+                        self.settings.advanced = on;
+                    }
+                }
+            }
+            if !easy {
+                preset = self.preset_menu(ui);
+            }
             preview = ui.button("Test sound").clicked();
             let c = &mut self.project.channels[self.channel];
             ui.label("Mixer");
@@ -322,15 +333,22 @@ impl App {
                             mono: c.mono,
                             glide: c.glide,
                         });
+                        c.sound = self.preset_name.trim().into();
                         self.preset_name.clear();
+                        self.browsing.1.clear();
                     }
                 });
             }
         });
-        let c = &mut self.project.channels[self.channel];
         if let Some(p) = preset {
-            p.put_on(c);
+            self.use_sound(&p);
         }
+        if easy {
+            preview |= self.easy(ui);
+            self.test_sound(ui, preview);
+            return;
+        }
+        let c = &mut self.project.channels[self.channel];
         let owner = Owner::Channel(self.channel);
         ui.horizontal(|ui| {
             let dim = |ui: &mut Ui, t: &str| ui.label(RichText::new(t).color(DIM));
@@ -455,6 +473,15 @@ impl App {
                     dial(ui, owner, s, "noise", "Pick", pct);
                     dial(ui, owner, s, "drive", "Drive", pct);
                 }),
+                Instrument::Struck(s) => {
+                    ui.push_id("struck", |ui| sound::struck(ui, owner, s));
+                }
+                Instrument::Held(s) => {
+                    ui.push_id("held", |ui| sound::held(ui, owner, s));
+                }
+                Instrument::Organ(s) => {
+                    ui.push_id("organ", |ui| sound::organ(ui, owner, s));
+                }
                 Instrument::Drum(d) => section(ui, "Drum", |ui| {
                     ComboBox::from_id_salt("drum").width(90.0).selected_text(d.kind.label()).show_ui(ui, |ui| {
                         for k in DrumKind::ALL {
@@ -558,23 +585,34 @@ impl App {
         if let Some(id) = plugin {
             self.plugin_panel(ui, id);
         }
+        self.test_sound(ui, preview);
+        if relink {
+            let ch = self.channel;
+            self.dialog(ui.ctx(), move |d| {
+                d.add_filter("Sound files", &files::AUDIO).pick_file().map(|p| Job::Relink(ch, p))
+            });
+        }
+    }
+
+    /// Plays one short note when asked to, and ends it in time.
+    fn test_sound(&mut self, ui: &Ui, preview: bool) {
         if preview {
             // On and off together would cancel out, so let the note ring for a moment.
             let ch = self.channel;
-            self.note_on(ch, STEP_KEY, 0.8);
-            self.piano.pending_off = Some((ch, STEP_KEY, ui.input(|i| i.time) + 0.3));
+            if let Some((c, k, _)) = self.piano.pending_off.take() {
+                self.note_off(c, k);
+            }
+            // A key that the real instrument has, as near to the middle as it gets.
+            let c = &self.project.channels[ch];
+            let key = c.instrument.range().map_or(STEP_KEY, |(lo, hi)| STEP_KEY.clamp(lo.min(hi), hi));
+            self.note_on(ch, key, 0.8);
+            self.piano.pending_off = Some((ch, key, ui.input(|i| i.time) + 0.6));
         }
         if let Some((ch, k, at)) = self.piano.pending_off {
             if ui.input(|i| i.time) > at {
                 self.note_off(ch, k);
                 self.piano.pending_off = None;
             }
-        }
-        if relink {
-            let ch = self.channel;
-            self.dialog(ui.ctx(), move |d| {
-                d.add_filter("Sound files", &files::AUDIO).pick_file().map(|p| Job::Relink(ch, p))
-            });
         }
     }
 }
