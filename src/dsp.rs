@@ -146,6 +146,11 @@ pub struct Voice {
     kill: Option<f32>,
     /// Frames until something cuts it off.
     cut: Option<usize>,
+    /// What this note has for itself, and the filter that does its part of it.
+    feel: Feel,
+    tone: [Svf; 2],
+    /// When a sample's note was let go.
+    off: Option<f32>,
     /// For plugin channels: the note as the plugin knows it, once it has been told.
     pub note: Option<vst3_host::NoteId>,
 }
@@ -229,6 +234,9 @@ impl Voice {
             at: 0,
             kill: None,
             cut: None,
+            feel: Feel::default(),
+            tone: Default::default(),
+            off: None,
             note: None,
         }
     }
@@ -254,6 +262,12 @@ impl Voice {
             string,
             ..Voice::idle()
         };
+    }
+    /// Gives the note its own panning, tuning, filter and release. Right after `start`.
+    pub fn feel(&mut self, f: Feel) {
+        self.feel = f;
+        self.goal += f.fine / 100.0;
+        self.pitch = self.goal;
     }
     pub fn release(&mut self) {
         self.gate = 0.0;
@@ -314,7 +328,10 @@ impl Voice {
         let skip = self.delay.min(out.len());
         self.delay -= skip;
         let mut done = skip;
-        for part in out[skip..].chunks_mut(SLICE) {
+        let plain = self.feel.pan == 0.0 && self.feel.filter == 0.0;
+        for whole in out[skip..].chunks_mut(SLICE) {
+            let mut apart = [[0.0f32; 2]; SLICE];
+            let part = if plain { &mut *whole } else { &mut apart[..whole.len()] };
             // Close enough: within a third of a millisecond of the new note.
             done += part.len();
             if self.cut.is_some_and(|c| c < done) {
@@ -332,6 +349,9 @@ impl Voice {
                 Instrument::Plugin(_) => self.active = false,
             }
             self.fresh = false;
+            if !plain {
+                self.color(&apart, whole, play.rate);
+            }
             if !self.active {
                 return;
             }
@@ -339,9 +359,27 @@ impl Voice {
         self.cut = self.cut.map(|c| c.saturating_sub(out.len()));
     }
 
+    /// Adds the note to `out` with its own filter and panning.
+    fn color(&mut self, from: &[[f32; 2]], out: &mut [[f32; 2]], rate: f32) {
+        let f = self.feel.filter;
+        let (kind, hz) = if f < 0.0 {
+            (Filter::Low, 18000.0 * 2f32.powf(f * 7.5))
+        } else {
+            (Filter::High, 20.0 * 2f32.powf(f * 8.5))
+        };
+        let g = svf_g(hz, rate);
+        let side = [1.0 - self.feel.pan.max(0.0), 1.0 + self.feel.pan.min(0.0)];
+        for (o, x) in out.iter_mut().zip(from) {
+            for c in 0..2 {
+                let y = if f == 0.0 { x[c] } else { self.tone[c].pick(kind, x[c], g, 1.2) };
+                o[c] += y * side[c];
+            }
+        }
+    }
+
     fn synth(&mut self, out: &mut [[f32; 2]], s: &Synth, key: f32, play: &Play) {
         let dt = 1.0 / play.rate;
-        let adsr = Adsr::new(dt, s.attack, s.decay, s.sustain, s.release);
+        let adsr = Adsr::new(dt, s.attack, s.decay, s.sustain, s.release * self.feel.release);
         let copies = (s.unison.round() as usize).clamp(1, 8);
         let wide = copies > 1 && s.width > 0.0;
         if self.fresh && copies > 1 {
@@ -413,7 +451,7 @@ impl Voice {
 
     fn fm(&mut self, out: &mut [[f32; 2]], s: &Fm, key: f32, play: &Play) {
         let dt = 1.0 / play.rate;
-        let adsr = Adsr::new(dt, s.attack, s.decay, s.sustain, s.release);
+        let adsr = Adsr::new(dt, s.attack, s.decay, s.sustain, s.release * self.feel.release);
         let wobble = (self.lfo * TAU).sin();
         self.lfo = (self.lfo + s.lfo_rate * dt * out.len() as f32).fract();
         let copies = if s.detune > 0.0 { 2 } else { 1 };
@@ -495,7 +533,7 @@ impl Voice {
             self.at = base + whole;
         }
         let hold = 0.001f32.powf(1.0 / (hz * s.decay));
-        let mute = (-dt / (s.release * 0.35)).exp();
+        let mute = (-dt / (s.release * self.feel.release * 0.35)).exp();
         let (g1, g2) = (svf_g(115.0, play.rate), svf_g(230.0, play.rate));
         let (whole, part) = (len as usize, len.fract());
         if self.fresh {
@@ -673,16 +711,56 @@ impl Voice {
             self.active = false;
             return;
         }
-        let step = 2f64.powf((key + s.tune as f64 - s.root as f64) / 12.0) * (smp.rate / play.rate) as f64;
-        let rel = (-dt / (s.release * 0.35)).exp();
+        let rel = (-dt / (s.release * self.feel.release * 0.35)).exp();
         let round = s.looped && !s.one_shot;
         let blend = (smp.rate as f64 * 0.01).min(len / 2.0);
         let edge = 0.002 * smp.rate as f64;
+        // Everything that moves is worked out where this part begins and where it ends.
+        let (t, n) = ((self.time - s.delay).max(0.0), out.len() as f32);
+        let mut wobble = [0.0f32; 4];
+        for (i, (w, m)) in wobble.iter_mut().zip(Moves::ALL).enumerate() {
+            let l = s.motion(m);
+            if l.lfo > 0.0 {
+                let step = if s.lfo_sync { (play.ticks / (l.rate * STEP as f32) as f64) as f32 } else { l.rate * dt };
+                self.ph[i] = (self.ph[i] + step * n).fract();
+                let rise = if l.rise > 0.0 { (t / l.rise).min(1.0) } else { 1.0 };
+                *w = osc(l.wave, self.ph[i], 0.0, 0.5) * l.lfo * rise;
+            }
+        }
+        let off = self.off;
+        let shape = |m: Moves| {
+            let e = s.motion(m);
+            if e.amount == 0.0 { 0.0 } else { e.amount * e.at(t, off) }
+        };
+        let bend = shape(Moves::Pitch) + wobble[3];
+        let step =
+            2f64.powf((key + s.tune as f64 + bend as f64 - s.root as f64) / 12.0) * (smp.rate / play.rate) as f64;
+        let open = shape(Moves::Filter) + wobble[2] - s.vel_cutoff * (1.0 - self.vel)
+            + s.key_track * (self.pitch + play.pitch - 60.0) / 12.0;
+        let (g, k) = (svf_g(s.cutoff * 2f32.powf(open), play.rate), 2.0 - 1.9 * s.resonance);
+        let volume = s.motion(Moves::Volume);
+        let level = [t, t + n * dt].map(|t| volume.at(t + s.delay, None));
+        let shake = 1.0 - 0.5 * s.vol_lfo + 0.5 * wobble[0];
+        let pan = (shape(Moves::Pan) + wobble[1]).clamp(-1.0, 1.0);
+        let side = [shake * (1.0 - pan.max(0.0)), shake * (1.0 + pan.min(0.0))];
         if self.fresh {
             self.env = 1.0;
+            self.last = side;
         }
-        for o in out {
+        let was = std::mem::replace(&mut self.last, side);
+        for (i, o) in out.iter_mut().enumerate() {
             self.tick_gate(play.ticks);
+            if self.released && !s.one_shot {
+                self.off.get_or_insert(self.time);
+            }
+            if self.time < s.delay {
+                self.time += dt;
+                if self.released && !s.one_shot || !self.emit(o, [0.0; 2], dt) {
+                    self.active = false;
+                    return;
+                }
+                continue;
+            }
             if self.pos >= len {
                 if !round {
                     self.active = false;
@@ -697,7 +775,8 @@ impl Voice {
                     return;
                 }
             }
-            let mut amp = self.env * self.vel * if s.attack > 0.0 { (self.time / s.attack).min(1.0) } else { 1.0 };
+            let part = i as f32 / n;
+            let mut amp = self.env * self.vel * (level[0] + (level[1] - level[0]) * part);
             let get = |p: f64| smp.at(if s.reverse { hi - 1.0 - p } else { lo + p });
             let mut y = get(self.pos);
             let left = len - self.pos;
@@ -708,12 +787,21 @@ impl Voice {
             } else if !round && (hi < frames || s.reverse) {
                 amp *= (left / edge).min(1.0) as f32;
             }
-            if lo > 0.0 && self.time < 0.001 {
-                amp *= self.time / 0.001;
+            if lo > 0.0 && self.time - s.delay < 0.001 {
+                amp *= (self.time - s.delay) / 0.001;
             }
+            if s.filter_on {
+                for c in 0..2 {
+                    y[c] = self.filt[c].pick(s.filter, y[c], g, k);
+                    if s.steep {
+                        y[c] = self.filt2[c].pick(s.filter, y[c], g, 1.4);
+                    }
+                }
+            }
+            let sway: [f32; 2] = std::array::from_fn(|c| was[c] + (side[c] - was[c]) * part);
             self.pos += step;
             self.time += dt;
-            if !self.emit(o, y.map(|x| x * amp), dt) {
+            if !self.emit(o, [y[0] * amp * sway[0], y[1] * amp * sway[1]], dt) {
                 return;
             }
         }
@@ -769,26 +857,38 @@ struct Biquad {
     z: [[f32; 2]; 2],
 }
 impl Biquad {
-    /// kind: 0 low shelf, 1 peak, 2 high shelf (RBJ cookbook).
-    fn set(&mut self, kind: u8, hz: f32, gain: f32, rate: f32) {
+    /// From the RBJ cookbook.
+    fn set(&mut self, kind: Band, hz: f32, gain: f32, q: f32, rate: f32) {
         let a = 10f32.powf(gain / 40.0);
         let w = TAU * hz.min(rate * 0.45) / rate;
         let (sn, cs) = w.sin_cos();
-        let q = if kind == 1 { 0.9 } else { 0.707 };
         let al = sn / (2.0 * q);
         let (b0, b1, b2, a0, a1, a2);
-        if kind == 1 {
-            (b0, b1, b2) = (1.0 + al * a, -2.0 * cs, 1.0 - al * a);
-            (a0, a1, a2) = (1.0 + al / a, -2.0 * cs, 1.0 - al / a);
-        } else {
-            let s = if kind == 0 { 1.0 } else { -1.0 };
-            let r = 2.0 * a.sqrt() * al;
-            b0 = a * ((a + 1.0) - s * (a - 1.0) * cs + r);
-            b1 = s * 2.0 * a * ((a - 1.0) - s * (a + 1.0) * cs);
-            b2 = a * ((a + 1.0) - s * (a - 1.0) * cs - r);
-            a0 = (a + 1.0) + s * (a - 1.0) * cs + r;
-            a1 = -s * 2.0 * ((a - 1.0) + s * (a + 1.0) * cs);
-            a2 = (a + 1.0) + s * (a - 1.0) * cs - r;
+        match kind {
+            Band::Off => return self.c = [1.0, 0.0, 0.0, 0.0, 0.0],
+            Band::Bell => {
+                (b0, b1, b2) = (1.0 + al * a, -2.0 * cs, 1.0 - al * a);
+                (a0, a1, a2) = (1.0 + al / a, -2.0 * cs, 1.0 - al / a);
+            }
+            Band::LowShelf | Band::HighShelf => {
+                let s = if kind == Band::LowShelf { 1.0 } else { -1.0 };
+                let r = 2.0 * a.sqrt() * al;
+                b0 = a * ((a + 1.0) - s * (a - 1.0) * cs + r);
+                b1 = s * 2.0 * a * ((a - 1.0) - s * (a + 1.0) * cs);
+                b2 = a * ((a + 1.0) - s * (a - 1.0) * cs - r);
+                a0 = (a + 1.0) + s * (a - 1.0) * cs + r;
+                a1 = -s * 2.0 * ((a - 1.0) + s * (a + 1.0) * cs);
+                a2 = (a + 1.0) + s * (a - 1.0) * cs - r;
+            }
+            Band::LowCut | Band::HighCut | Band::Notch => {
+                (b0, b1) = match kind {
+                    Band::LowCut => ((1.0 + cs) / 2.0, -(1.0 + cs)),
+                    Band::HighCut => ((1.0 - cs) / 2.0, 1.0 - cs),
+                    _ => (1.0, -2.0 * cs),
+                };
+                b2 = b0;
+                (a0, a1, a2) = (1.0 + al, -2.0 * cs, 1.0 - al);
+            }
         }
         self.c = [b0 / a0, b1 / a0, b2 / a0, a1 / a0, a2 / a0];
     }
@@ -800,6 +900,24 @@ impl Biquad {
         z[1] = b2 * x - a2 * y;
         y
     }
+}
+
+/// How much a band of the full EQ raises a frequency, in dB, for drawing its curve.
+pub fn band_db(b: &EqBand, hz: f32) -> f32 {
+    if !b.works() {
+        return 0.0;
+    }
+    const RATE: f32 = 96000.0;
+    let mut f = Biquad::default();
+    f.set(b.kind, b.freq, b.gain, b.q, RATE);
+    let [b0, b1, b2, a1, a2] = f.c.map(|v| v as f64);
+    let w = std::f64::consts::TAU * (hz / RATE) as f64;
+    // The square of the length of a + b/z + c/z².
+    let size = |a: f64, b: f64, c: f64| {
+        let (re, im) = (a + b * w.cos() + c * (2.0 * w).cos(), b * w.sin() + c * (2.0 * w).sin());
+        re * re + im * im
+    };
+    (10.0 * (size(b0, b1, b2) / size(1.0, a1, a2)).max(1e-9).log10()) as f32
 }
 
 struct Comb {
@@ -846,11 +964,64 @@ impl Tape {
     }
 }
 
+/// How many frames ahead the limiter looks. The rest of the mix waits for it.
+pub const AHEAD: usize = 256;
+
+/// The inner workings of the limiter.
+struct Ahead {
+    wait: Vec<[f32; 2]>,
+    /// The gains that are the lowest from their place on, with their places.
+    low: std::collections::VecDeque<(u64, f32)>,
+    now: u64,
+    held: f32,
+    /// The last gains, to even them out.
+    gains: Vec<f32>,
+    sum: f64,
+}
+impl Ahead {
+    fn new() -> Self {
+        Self {
+            wait: vec![[0.0; 2]; AHEAD],
+            low: std::collections::VecDeque::with_capacity(AHEAD + 2),
+            now: 0,
+            held: 1.0,
+            gains: vec![1.0; AHEAD + 1],
+            sum: (AHEAD + 1) as f64,
+        }
+    }
+    fn clear(&mut self) {
+        self.wait.fill([0.0; 2]);
+        self.gains.fill(1.0);
+        self.low.clear();
+        (self.held, self.sum) = (1.0, (AHEAD + 1) as f64);
+    }
+    /// Takes the gain the newest frame needs. Returns the gain for the frame from `AHEAD` ago.
+    fn gain(&mut self, want: f32, up: f32) -> f32 {
+        while self.low.back().is_some_and(|l| l.1 >= want) {
+            self.low.pop_back();
+        }
+        self.low.push_back((self.now, want));
+        if self.low.front().is_some_and(|l| l.0 + AHEAD as u64 <= self.now.saturating_sub(1)) {
+            self.low.pop_front();
+        }
+        let least = self.low.front().map_or(1.0, |l| l.1);
+        self.held = if least < self.held { least } else { self.held + (least - self.held) * up };
+        let at = (self.now % (AHEAD as u64 + 1)) as usize;
+        self.sum += (self.held - std::mem::replace(&mut self.gains[at], self.held)) as f64;
+        self.now += 1;
+        (self.sum / (AHEAD + 1) as f64) as f32
+    }
+}
+
+/// What an effect remembers from one moment to the next. Made away from the audio thread.
 pub struct FxState {
+    /// The slot it belongs to.
+    pub id: u32,
+    pub kind: FxKind,
     filt: [[Svf; 2]; 2],
     held: [f32; 2],
     hold: f32,
-    eq: [Biquad; 3],
+    eq: [Biquad; 7],
     env: f32,
     chorus: Tape,
     chorus_at: f32,
@@ -868,8 +1039,16 @@ pub struct FxState {
     low_cut: [f32; 2],
     duck: f32,
     duck_peak: f32,
+    split: [[Svf; 7]; 2],
+    levels: [f32; 3],
+    ahead: Option<Ahead>,
     /// Something may still be sounding inside.
     used: bool,
+}
+
+/// How many frames late the sound comes out of an effect.
+pub fn lateness(k: FxKind) -> usize {
+    if k == FxKind::Limiter { AHEAD } else { 0 }
 }
 
 /// What effects need to know about the moment.
@@ -884,7 +1063,7 @@ pub struct Scene<'a> {
 }
 
 impl FxState {
-    pub fn new(rate: f32) -> Self {
+    pub fn new(id: u32, kind: FxKind, rate: f32) -> Self {
         let mk = |lens: &[usize], spread: usize| -> Vec<Comb> {
             lens.iter()
                 .map(|l| Comb { buf: vec![0.0; ((l + spread) as f32 * rate / 44100.0) as usize + 1], i: 0, lp: 0.0 })
@@ -892,28 +1071,36 @@ impl FxState {
         };
         const C: [usize; 8] = [1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617];
         const A: [usize; 4] = [556, 441, 341, 225];
+        // Only the effects that need long buffers get them.
+        let tape = |k: FxKind, secs: f32| Tape::new(if k == kind { (rate * secs) as usize } else { 0 });
+        let room = |c: &[usize], spread: usize| if kind == FxKind::Reverb { mk(c, spread) } else { vec![] };
         Self {
+            id,
+            kind,
             filt: Default::default(),
             held: [0.0; 2],
             hold: 0.0,
             eq: Default::default(),
             env: 0.0,
-            chorus: Tape::new((rate * 0.06) as usize),
+            chorus: tape(FxKind::Chorus, 0.06),
             chorus_at: 0.0,
             phaser: [[0.0; 6]; 2],
             phaser_last: [0.0; 2],
             phaser_at: 0.0,
             trem_at: 0.0,
             trem_gain: 0.0,
-            delay: Tape::new((rate * 4.0) as usize),
+            delay: tape(FxKind::Delay, 4.0),
             dlen: 0.0,
             tone: [0.0; 2],
-            combs: [mk(&C, 0), mk(&C, 23)],
-            aps: [mk(&A, 0), mk(&A, 23)],
-            pre: Tape::new((rate * 0.21) as usize),
+            combs: [room(&C, 0), room(&C, 23)],
+            aps: [room(&A, 0), room(&A, 23)],
+            pre: tape(FxKind::Reverb, 0.21),
             low_cut: [0.0; 2],
             duck: 0.0,
             duck_peak: 0.0,
+            split: Default::default(),
+            levels: [0.0; 3],
+            ahead: (kind == FxKind::Limiter).then(Ahead::new),
             used: false,
         }
     }
@@ -937,29 +1124,35 @@ impl FxState {
         self.phaser = [[0.0; 6]; 2];
         (self.phaser_last, self.tone, self.low_cut) = ([0.0; 2], [0.0; 2], [0.0; 2]);
         (self.env, self.duck, self.duck_peak) = (0.0, 0.0, 0.0);
-    }
-
-    pub fn run(&mut self, buf: &mut [[f32; 2]], fx: &Fx, s: &Scene) {
-        for k in &fx.order {
-            self.used |= match k {
-                FxKind::Filter if fx.filter_on => self.filter(buf, fx, s.rate),
-                FxKind::Crush if fx.crush_on => self.crush(buf, fx),
-                FxKind::Drive if fx.drive_on => drive(buf, fx),
-                FxKind::Eq if fx.eq_on => self.eq(buf, fx, s.rate),
-                FxKind::Comp if fx.comp_on => self.comp(buf, fx, s.rate),
-                FxKind::Chorus if fx.chorus_on => self.chorus(buf, fx, s.rate),
-                FxKind::Phaser if fx.phaser_on => self.phaser(buf, fx, s.rate),
-                FxKind::Tremolo if fx.trem_on => self.tremolo(buf, fx, s),
-                FxKind::Delay if fx.delay_on => self.echo(buf, fx, s),
-                FxKind::Reverb if fx.reverb_on => self.reverb(buf, fx, s.rate),
-                FxKind::Width if fx.width_on => width(buf, fx.width),
-                FxKind::Duck if fx.duck_on => self.duck(buf, fx, s),
-                _ => false,
-            };
+        (self.split, self.levels) = (Default::default(), [0.0; 3]);
+        if let Some(a) = &mut self.ahead {
+            a.clear();
         }
     }
 
-    fn filter(&mut self, buf: &mut [[f32; 2]], fx: &Fx, rate: f32) -> bool {
+    pub fn run(&mut self, buf: &mut [[f32; 2]], effect: &Effect, s: &Scene) {
+        self.used |= match effect {
+            Effect::Filter(x) => self.filter(buf, x, s.rate),
+            Effect::Crush(x) => self.crush(buf, x),
+            Effect::Drive(x) => drive(buf, x),
+            Effect::Eq(x) => self.eq(buf, x, s.rate),
+            Effect::Bands(x) => self.bands(buf, x, s.rate),
+            Effect::Comp(x) => self.comp(buf, x, s.rate),
+            Effect::Shaper(x) => self.shaper(buf, x, s.rate),
+            Effect::Chorus(x) => self.chorus(buf, x, s.rate),
+            Effect::Phaser(x) => self.phaser(buf, x, s.rate),
+            Effect::Tremolo(x) => self.tremolo(buf, x, s),
+            Effect::Delay(x) => self.echo(buf, x, s),
+            Effect::Reverb(x) => self.reverb(buf, x, s.rate),
+            Effect::Width(x) => width(buf, x.width),
+            Effect::Duck(x) => self.duck(buf, x, s),
+            Effect::Multi(x) => self.multi(buf, x, s.rate),
+            Effect::Clipper(x) => clipper(buf, x),
+            Effect::Limiter(x) => self.limiter(buf, x, s.rate),
+        };
+    }
+
+    fn filter(&mut self, buf: &mut [[f32; 2]], fx: &FilterFx, rate: f32) -> bool {
         let (g, k) = (svf_g(fx.filter_freq, rate), 2.0 - 1.9 * fx.filter_res);
         for f in buf {
             for (c, v) in f.iter_mut().enumerate() {
@@ -972,7 +1165,7 @@ impl FxState {
         true
     }
 
-    fn crush(&mut self, buf: &mut [[f32; 2]], fx: &Fx) -> bool {
+    fn crush(&mut self, buf: &mut [[f32; 2]], fx: &CrushFx) -> bool {
         let steps = 2f32.powf(fx.crush_bits - 1.0);
         for f in buf {
             self.hold += 1.0;
@@ -980,18 +1173,20 @@ impl FxState {
                 self.hold = (self.hold - fx.crush_rate).min(1.0);
                 self.held = f.map(|v| (v * steps).round() / steps);
             }
-            *f = self.held;
+            for c in 0..2 {
+                f[c] = f[c] * (1.0 - fx.crush_mix) + self.held[c] * fx.crush_mix;
+            }
         }
         true
     }
 
-    fn eq(&mut self, buf: &mut [[f32; 2]], fx: &Fx, rate: f32) -> bool {
-        self.eq[0].set(0, 150.0, fx.low, rate);
-        self.eq[1].set(1, fx.mid_freq, fx.mid, rate);
-        self.eq[2].set(2, 5000.0, fx.high, rate);
+    fn eq(&mut self, buf: &mut [[f32; 2]], fx: &EqFx, rate: f32) -> bool {
+        self.eq[0].set(Band::LowShelf, 150.0, fx.low, 0.707, rate);
+        self.eq[1].set(Band::Bell, fx.mid_freq, fx.mid, 0.9, rate);
+        self.eq[2].set(Band::HighShelf, 5000.0, fx.high, 0.707, rate);
         for f in buf {
             for (c, v) in f.iter_mut().enumerate() {
-                for e in &mut self.eq {
+                for e in &mut self.eq[..3] {
                     *v = e.run(*v, c);
                 }
             }
@@ -999,7 +1194,106 @@ impl FxState {
         true
     }
 
-    fn comp(&mut self, buf: &mut [[f32; 2]], fx: &Fx, rate: f32) -> bool {
+    fn bands(&mut self, buf: &mut [[f32; 2]], fx: &BandsFx, rate: f32) -> bool {
+        for (i, e) in self.eq.iter_mut().enumerate() {
+            let b = fx.band(i);
+            if !b.works() {
+                e.z = [[0.0; 2]; 2];
+                continue;
+            }
+            e.set(b.kind, b.freq, b.gain, b.q, rate);
+            for f in buf.iter_mut() {
+                for (c, v) in f.iter_mut().enumerate() {
+                    *v = e.run(*v, c);
+                }
+            }
+        }
+        true
+    }
+
+    fn shaper(&mut self, buf: &mut [[f32; 2]], fx: &ShaperFx, rate: f32) -> bool {
+        let slow = |secs: f32| (-1.0 / (secs * rate)).exp();
+        let (fall, quick, late, long) = (slow(0.03), slow(0.0004), slow(0.015), slow(0.4));
+        // Very quiet parts are left alone, or their noise would come up.
+        const FLOOR: f32 = 0.001;
+        let gain = db(fx.shaper_gain);
+        for f in buf {
+            let p = f[0].abs().max(f[1].abs());
+            self.env = p.max(self.env * fall);
+            let [now, before, after] = &mut self.levels;
+            *now = self.env + (*now - self.env) * quick;
+            *before = self.env + (*before - self.env) * late;
+            *after = self.env.max(*after * long);
+            let start = ((*now + FLOOR) / (*before + FLOOR)).max(1.0);
+            let tail = ((*after + FLOOR) / (self.env + FLOOR)).max(1.0);
+            let g = start.powf(fx.shaper_attack * 1.2) * tail.powf(fx.shaper_sustain * 0.8);
+            let g = g.clamp(0.1, 6.0) * gain;
+            f[0] *= g;
+            f[1] *= g;
+        }
+        true
+    }
+
+    fn multi(&mut self, buf: &mut [[f32; 2]], fx: &MultiFx, rate: f32) -> bool {
+        const K: f32 = std::f32::consts::SQRT_2;
+        let (g1, g2) = (svf_g(fx.multi_low_freq, rate), svf_g(fx.multi_high_freq, rate));
+        let (atk, rel) = ((-1.0 / (fx.multi_attack * rate)).exp(), (-1.0 / (fx.multi_release * rate)).exp());
+        let thr = [fx.multi_low_threshold, fx.multi_mid_threshold, fx.multi_high_threshold].map(db);
+        let slope = [fx.multi_low_ratio, fx.multi_mid_ratio, fx.multi_high_ratio].map(|r| 1.0 / r - 1.0);
+        let gain = [fx.multi_low_gain, fx.multi_mid_gain, fx.multi_high_gain].map(db);
+        let most = db(24.0 * fx.multi_lift);
+        for f in buf {
+            let mut band = [[0.0f32; 2]; 3];
+            for c in 0..2 {
+                // Steep filters that add up to a flat sound again.
+                let s = &mut self.split[c];
+                let (low, _, high) = s[0].run(f[c], g1, K);
+                let (low, rest) = (s[1].run(low, g1, K).0, s[2].run(high, g1, K).2);
+                let (mid, _, high) = s[3].run(rest, g2, K);
+                band[1][c] = s[4].run(mid, g2, K).0;
+                band[2][c] = s[5].run(high, g2, K).2;
+                // The bass turns as much as the other two did at the second split.
+                band[0][c] = low - 2.0 * K * s[6].run(low, g2, K).1;
+            }
+            let mut y = [0.0; 2];
+            for (i, b) in band.iter().enumerate() {
+                let p = b[0].abs().max(b[1].abs());
+                let e = &mut self.levels[i];
+                *e = p + (*e - p) * if p > *e { atk } else { rel };
+                let g = if *e > thr[i] {
+                    (*e / thr[i]).powf(slope[i])
+                } else if fx.multi_lift > 0.0 {
+                    let up = (thr[i] / e.max(1e-6)).powf(fx.multi_lift * 0.7).min(most);
+                    // Silence stays silent.
+                    1.0 + (up - 1.0) * (*e / 0.001).min(1.0)
+                } else {
+                    1.0
+                };
+                let g = 1.0 - fx.multi_mix + g * gain[i] * fx.multi_mix;
+                y[0] += b[0] * g;
+                y[1] += b[1] * g;
+            }
+            *f = y;
+        }
+        true
+    }
+
+    fn limiter(&mut self, buf: &mut [[f32; 2]], fx: &LimiterFx, rate: f32) -> bool {
+        let Some(a) = &mut self.ahead else { return false };
+        let (gain, top) = (db(fx.limiter_gain), db(fx.limiter_ceiling));
+        let up = 1.0 - (-1.0 / (fx.limiter_release * 0.4 * rate)).exp();
+        for f in buf {
+            let x = f.map(|v| v * gain);
+            let p = x[0].abs().max(x[1].abs());
+            let at = (a.now % AHEAD as u64) as usize;
+            let g = a.gain(if p > top { top / p } else { 1.0 }, up);
+            let old = std::mem::replace(&mut a.wait[at], x);
+            *f = old.map(|v| (v * g).clamp(-top, top));
+        }
+        true
+    }
+
+    fn comp(&mut self, buf: &mut [[f32; 2]], fx: &CompFx, rate: f32) -> bool {
         // The shortest setting acts at once, or the very start of a plucked note would slip through.
         let atk = if fx.comp_attack <= 0.0005 { 0.0 } else { (-1.0 / (fx.comp_attack * rate)).exp() };
         let rel = (-1.0 / (fx.comp_release * rate)).exp();
@@ -1011,13 +1305,14 @@ impl FxState {
             let c = if p > self.env { atk } else { rel };
             self.env = p + (self.env - p) * c;
             let g = if self.env > thr { (self.env / thr).powf(slope) } else { 1.0 } * makeup;
+            let g = 1.0 - fx.comp_mix + g * fx.comp_mix;
             f[0] *= g;
             f[1] *= g;
         }
         true
     }
 
-    fn chorus(&mut self, buf: &mut [[f32; 2]], fx: &Fx, rate: f32) -> bool {
+    fn chorus(&mut self, buf: &mut [[f32; 2]], fx: &ChorusFx, rate: f32) -> bool {
         let step = fx.chorus_rate / rate;
         for f in buf {
             self.chorus.push(*f);
@@ -1038,7 +1333,7 @@ impl FxState {
         true
     }
 
-    fn phaser(&mut self, buf: &mut [[f32; 2]], fx: &Fx, rate: f32) -> bool {
+    fn phaser(&mut self, buf: &mut [[f32; 2]], fx: &PhaserFx, rate: f32) -> bool {
         for part in buf.chunks_mut(SLICE) {
             self.phaser_at = (self.phaser_at + fx.phaser_rate * part.len() as f32 / rate).fract();
             let a = [0.0, 0.25].map(|side| {
@@ -1062,7 +1357,7 @@ impl FxState {
         true
     }
 
-    fn tremolo(&mut self, buf: &mut [[f32; 2]], fx: &Fx, s: &Scene) -> bool {
+    fn tremolo(&mut self, buf: &mut [[f32; 2]], fx: &TremoloFx, s: &Scene) -> bool {
         let long = (fx.trem_steps * STEP as f32) as f64;
         if let Some(p) = s.pos {
             self.trem_at = p / long;
@@ -1086,7 +1381,7 @@ impl FxState {
         true
     }
 
-    fn echo(&mut self, buf: &mut [[f32; 2]], fx: &Fx, s: &Scene) -> bool {
+    fn echo(&mut self, buf: &mut [[f32; 2]], fx: &DelayFx, s: &Scene) -> bool {
         let want = (fx.delay_steps * 15.0 / s.bpm * s.rate).clamp(1.0, (self.delay.buf.len() - 2) as f32);
         if self.dlen == 0.0 {
             self.dlen = want;
@@ -1107,7 +1402,7 @@ impl FxState {
         true
     }
 
-    fn reverb(&mut self, buf: &mut [[f32; 2]], fx: &Fx, rate: f32) -> bool {
+    fn reverb(&mut self, buf: &mut [[f32; 2]], fx: &ReverbFx, rate: f32) -> bool {
         let fb = 0.7 + 0.28 * fx.size;
         let damp = fx.damp * 0.6;
         let cut = 1.0 - (-TAU * fx.reverb_low_cut / rate).exp();
@@ -1136,7 +1431,7 @@ impl FxState {
         true
     }
 
-    fn duck(&mut self, buf: &mut [[f32; 2]], fx: &Fx, s: &Scene) -> bool {
+    fn duck(&mut self, buf: &mut [[f32; 2]], fx: &DuckFx, s: &Scene) -> bool {
         let up = 1.0 - (-1.0 / (0.0015 * s.rate)).exp();
         let down = (-1.0 / (fx.duck_release * 0.4 * s.rate)).exp();
         let forget = (-1.0 / (2.0 * s.rate)).exp();
@@ -1154,12 +1449,31 @@ impl FxState {
     }
 }
 
-fn drive(buf: &mut [[f32; 2]], fx: &Fx) -> bool {
+fn drive(buf: &mut [[f32; 2]], fx: &DriveFx) -> bool {
     let g = db(fx.drive);
     let norm = 1.0 / g.powf(0.6);
     for s in buf.iter_mut().flatten() {
         let y = if fx.drive_hard { (*s * g).clamp(-1.0, 1.0) } else { (*s * g).tanh() } * norm;
         *s += (y - *s) * fx.drive_mix;
+    }
+    false
+}
+
+/// Straight up to the knee, then a curve that levels off at the ceiling.
+fn clipper(buf: &mut [[f32; 2]], fx: &ClipperFx) -> bool {
+    let (gain, top) = (db(fx.clipper_gain), db(fx.clipper_ceiling));
+    let bend = top * fx.clipper_soft;
+    let knee = top - bend;
+    for s in buf.iter_mut().flatten() {
+        let x = (*s * gain).abs();
+        let y = if x <= knee {
+            x
+        } else if x >= knee + 2.0 * bend {
+            top
+        } else {
+            x - (x - knee) * (x - knee) / (4.0 * bend)
+        };
+        *s = y.copysign(*s);
     }
     false
 }
