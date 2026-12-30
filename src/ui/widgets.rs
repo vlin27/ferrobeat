@@ -1,4 +1,5 @@
 use crate::auto::{Owner, Target};
+pub use crate::notes::{key_name, note_name};
 use crate::sounds::Settings;
 use eframe::egui::{self, *};
 use std::sync::Arc;
@@ -81,9 +82,31 @@ pub fn dial<S: Settings>(
     label: &str,
     fmt: fn(f32) -> String,
 ) -> Response {
+    sized_dial(ui, owner, s, name, label, fmt, 30.0)
+}
+/// The same, larger, for Easy mode.
+pub fn big_dial<S: Settings>(
+    ui: &mut Ui,
+    owner: Owner,
+    s: &mut S,
+    name: &'static str,
+    label: &str,
+    fmt: fn(f32) -> String,
+) -> Response {
+    sized_dial(ui, owner, s, name, label, fmt, 36.0)
+}
+fn sized_dial<S: Settings>(
+    ui: &mut Ui,
+    owner: Owner,
+    s: &mut S,
+    name: &'static str,
+    label: &str,
+    fmt: fn(f32) -> String,
+    size: f32,
+) -> Response {
     let start = S::default().knob(name).map_or(0.0, |k| *k.0);
     let Some((v, r)) = s.knob(name) else { return ui.label(name) };
-    let k = Knob::new(v, r.lo..=r.hi, start, label).auto(owner, name).fmt(fmt);
+    let k = Knob::new(v, r.lo..=r.hi, start, label).auto(owner, name).fmt(fmt).size(size);
     ui.add(if r.log { k.log() } else { k })
 }
 /// A titled group of knobs that stays together when the row wraps.
@@ -285,14 +308,6 @@ pub fn meter(p: &Painter, r: Rect, level: f32) {
         GREEN
     };
     p.rect_filled(Rect::from_min_max(pos2(r.left(), r.bottom() - r.height() * t), r.max), 1.0, c);
-}
-
-pub fn note_name(k: u8) -> &'static str {
-    const N: [&str; 12] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
-    N[k as usize % 12]
-}
-pub fn key_name(k: u8) -> String {
-    format!("{}{}", note_name(k), k / 12)
 }
 
 /// Shared pan and zoom for the two timeline editors.
