@@ -1,5 +1,5 @@
 //! What an AI assistant can do to a song. Pure edits on a `Project`, with no UI or audio, so every
-//! one can be checked and undone. Nothing here saves or opens project files.
+//! one can be checked and undone. Files, settings and measuring are in ui/ai.rs.
 
 use crate::auto::{self, Curve, Owner, Point, Target};
 use crate::model::*;
@@ -9,21 +9,28 @@ use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Map, Value, json};
 
 pub const INSTRUCTIONS: &str = "Edits the song that is open in Ferrobeat, a pattern-based music studio, and can make whole beats in any style. \
-Call get_song first, and get_sounds to see the presets, drum kits, chords, scales and every setting. \
+There are two kinds of request. An exact one, such as 'make the snare 2 dB quieter' or 'cut the pad above 3 kHz', reaches a single setting: call get_song, \
+find it, change only that, and say what it was and is now. A loose one, such as 'make me a dnb song', needs questions first, so that the track fits the person: call get_style, which lists what to ask, \
+and send the questions their request left open in one short message, each with a few example answers. Do not ask what they already said, and do not build before they answer. \
+Then turn the answers into start_song and shape the result with the other tools: melody, sounds, drums and sections until it fits what they described. \
+If they answer only some, use the style's usual choices for the rest. If they say to just make it, do so without more questions: the less they say, the more typical the track. \
+For a style that is not listed, start from the nearest. Afterwards say in a line or two what you chose, and ask what to change. \
+When the song on screen is the person's own work, change it rather than start over, unless they want a new song. \
+Call get_sounds to see the presets, drum kits, chords, scales and every setting. \
 Channels, patterns, inserts and clips are numbered from 0. Time inside a pattern is in steps: 16 steps is one bar of 4/4, a beat is 4 steps, \
 and fractions such as 0.5 or 1.333 are fine. Middle C is key 60, written C5, so a bass sits around C2 to C4. \
 A song is patterns of notes placed as clips on the playlist. Volumes run from 0 to 1.25, where 1 is unity gain and the taper is squared, so 0.7 is about -6 dB. \
-A good order for a beat: clear_song if starting over, set_song for tempo and swing, add_kit and add_channel for sounds, write_notes, write_clips to arrange sections, \
-set_mixer for effects and sidechain ducking, write_automation for filter sweeps and builds, then listen to measure levels, balance and spectrum, and correct what it shows. \
+Changing a volume from a to b moves it 40*log10(b/a) dB. \
+A good order by hand: clear_song if starting over, set_song for tempo and swing, add_kit and add_channel for sounds, write_notes, write_clips to arrange sections, \
+set_mixer for effects and sidechain ducking, balance for the levels, write_automation for filter sweeps and builds, then listen and correct what it shows. \
 You cannot hear, so rely on listen: it reports peak, loudness, the energy of each frequency band and the level of each channel. \
-A sound starting balance in inserts_after_effects: kick and bass loudest and within 3 of each other, snare or clap 3 to 6 below the kick, \
-the lead or main chords 5 to 9 below, pads 10 to 14 below, hats and percussion 12 to 18 below. Changing a volume from a to b moves it 40*log10(b/a) dB. \
-Aim for a finished loudness of -12 to -8 by raising the master's compressor makeup, with limiter_reduction_db under 3. \
+Kick and bass are loudest and within 3 dB of each other, snare or clap 2 to 6 below the kick, the lead or main chords 4 to 9 below, pads 8 to 14 below, hats and percussion 10 to 18 below. \
+Aim for a finished loudness of -14 to -8, with limiter_reduction_db under 3. \
 Use batch to make many edits in one call and one undo step. Vary velocities, leave space, and change something every 4 or 8 bars. \
-Every edit is one undo step, and the person can undo it with Ctrl+Z. Saving over the open file is left to the person.";
+Every edit to the song is one undo step, and the person can undo it with Ctrl+Z. Save, open files and change the app's settings only when the person asks. Recording is left to the person.";
 
 fn tool(name: &str, about: &str, props: Value, required: &[&str]) -> Value {
-    let read = name.starts_with("get_") || name == "listen";
+    let read = name.starts_with("get_") || name == "listen" || name == "find_samples";
     json!({
         "name": name,
         "description": about,
@@ -86,6 +93,34 @@ pub fn list() -> Value {
             json!({"settings": {"type": "string", "enum": KINDS}}),
             &[]
         ),
+        tool(
+            "get_style",
+            "How a style of music is usually made: tempo, swing, chords, drum rows, bass and melody rhythms, fitting sounds, arrangement, levels and tips. Without 'style', lists the styles. Knowledge to start from and bend, not rules.",
+            json!({"style": {"type": "string", "description": "A name or loose words, such as 'dark liquid dnb'"}}),
+            &[]
+        ),
+        tool(
+            "start_song",
+            "Replaces the open song with a complete first version in a style: drums, bass, chords, melody, effects, arrangement and balanced levels. \
+             Ask the person first, unless they already said what they want or told you to just make it: get_style lists the questions. \
+             What is not given stays typical for the style, and the notes come out different every time. \
+             Turn the words of the request into arguments: 'dark' is low brightness and a minor scale, 'hard' is high energy, 'no drums' goes in without. \
+             Then change what does not fit with the other tools. Undo brings the old song back.",
+            json!({"style": {"type": "string", "description": "A name from get_style or loose words, such as 'liquid dnb'"},
+                "brief": {"type": "string", "description": "What the person asked for and answered, in a sentence or two. If they told you to just make it, say so"},
+                "key": {"type": "string", "description": "Such as A, F# minor or Bb major"}, "scale": text,
+                "chords": {"type": "array", "items": text, "description": "Your own round of 1 to 8 chords, such as [\"Am9\", \"Fmaj7\", \"Dm7\", \"Em7\"]"},
+                "bpm": {"type": "number", "minimum": 20, "maximum": 400}, "swing": {"type": "number", "minimum": 0, "maximum": 1},
+                "energy": {"type": "number", "minimum": 0, "maximum": 1, "description": "Calm to intense: tempo within the style, pumping, grit and loudness. Default 0.5"},
+                "brightness": {"type": "number", "minimum": 0, "maximum": 1, "description": "Dark and dull to bright and airy. Default 0.5"},
+                "minutes": {"type": "number", "minimum": 0.25, "maximum": 15, "description": "Length. Default: usual for the style"},
+                "form": {"type": "string", "description": "An arrangement from get_style"},
+                "kit": {"type": "string", "description": "Another drum kit from get_sounds"},
+                "sounds": {"type": "object", "description": "Presets for bass, chords, pad, strings, pluck or lead, such as {\"lead\": \"Flute\"}"},
+                "without": {"type": "array", "items": text, "description": "Parts to leave out: those six, drums, effects, or one drum such as Hat"},
+                "seed": {"type": "integer", "minimum": 0, "description": "The seed of an earlier start gives the same choices again"}}),
+            &["style", "brief"]
+        ),
         tool("get_pattern", "All notes of one pattern, by channel.", json!({"pattern": int}), &["pattern"]),
         tool(
             "listen",
@@ -129,6 +164,18 @@ pub fn list() -> Value {
             "Delete a channel and its notes. Later channels move down by one.",
             json!({"channel": int}),
             &["channel"]
+        ),
+        tool(
+            "copy_channel",
+            "Add a second channel with the same sound and settings, on the same mixer insert. With 'notes', its notes too.",
+            json!({"channel": int, "name": text, "notes": flag}),
+            &["channel"]
+        ),
+        tool(
+            "import_midi",
+            "Add the tracks of a MIDI file to the song, as new channels, a pattern and clips.",
+            json!({"path": {"type": "string", "description": "Full path of the .mid file"}}),
+            &["path"]
         ),
         tool(
             "slice_sample",
@@ -182,6 +229,13 @@ pub fn list() -> Value {
             &["clips"]
         ),
         tool(
+            "change_clip",
+            "Move, resize, repoint or remove one pattern clip, by its number in get_song. Only what is given changes.",
+            json!({"clip": int, "pattern": int, "lane": lane, "bar": {"type": "number", "minimum": 0}, "bars": num,
+                "skip": {"type": "number", "description": "Start this many steps into the pattern"}, "remove": flag}),
+            &["clip"]
+        ),
+        tool(
             "set_track",
             "Name or mute a track (lane) of the playlist. A muted track plays none of its clips and automation.",
             json!({"lane": lane, "name": text, "mute": flag}),
@@ -195,6 +249,16 @@ pub fn list() -> Value {
                 "sends": {"type": "array", "description": "Copies for other inserts, such as a shared reverb. Replaces its sends", "items": {"type": "object",
                     "properties": {"to": int, "amount": {"type": "number", "minimum": 0, "maximum": 1.25}}, "required": ["to", "amount"], "additionalProperties": false}}}),
             &["insert"]
+        ),
+        tool(
+            "balance",
+            "Listens to the busiest part of the song several times and sets the volumes, so that each track sits where its kind belongs and the whole reaches a target loudness. \
+             Goes by the names of the inserts, such as Kick or Bass. Takes some seconds. Only volumes and the gain after compressors change.",
+            json!({"style": {"type": "string", "description": "Use this style's levels"},
+                "loudness": {"type": "number", "minimum": -24, "maximum": -6, "description": "Of the whole, in LUFS. Default: the style's, or -11"},
+                "levels": {"type": "object", "description": "Your own targets: insert number or name to its loudness in LUFS while it plays, such as {\"Lead\": -20}. The kick is usually near -16"},
+                "bar": {"type": "number", "minimum": 0, "description": "Measure from here instead"}, "bars": num}),
+            &[]
         ),
         tool(
             "add_audio_clip",
@@ -238,20 +302,58 @@ pub fn list() -> Value {
         tool(
             "set_plugin",
             "Turn a plugin's settings. Values run from 0 to 1.",
-            json!({"id": text, "settings": {"type": "object", "description": "Setting name to value"}, "on": flag, "remove": {"type": "boolean", "description": "Take an effect plugin off its insert"}}),
+            json!({"id": text, "settings": {"type": "object", "description": "Setting name to value"}, "on": flag, "position": {"type": "integer", "minimum": 0, "description": "For an effect: its place among the plugins of its insert, from 0"}, "remove": {"type": "boolean", "description": "Take an effect plugin off its insert"}}),
             &["id"]
         ),
         tool(
             "transport",
             "Start or stop playback, of the whole song or of one looping pattern.",
-            json!({"action": {"type": "string", "enum": ["play", "stop"]}, "pattern": {"type": "integer", "minimum": 0, "description": "Loop this pattern instead of playing the song"}, "bar": {"type": "number", "minimum": 0, "description": "Where to start in the song"}}),
+            json!({"action": {"type": "string", "enum": ["play", "stop", "silence"], "description": "silence cuts off notes and echoes that hang"}, "pattern": {"type": "integer", "minimum": 0, "description": "Loop this pattern instead of playing the song"}, "bar": {"type": "number", "minimum": 0, "description": "Where to start in the song"}}),
             &["action"]
         ),
         tool(
             "batch",
-            "Run several editing tools in order as one undo step. If one fails, none of them count. Not for listen, transport, undo, plugins or export.",
+            "Run several editing tools in order as one undo step. If one fails, none of them count. Not for listen, balance, transport, undo, plugins, files or export. A start_song in here is not balanced.",
             json!({"calls": {"type": "array", "items": {"type": "object", "properties": {"tool": text, "args": object}, "required": ["tool", "args"], "additionalProperties": false}}}),
             &["calls"]
+        ),
+        tool(
+            "get_app",
+            "The song's file and whether it has unsaved changes, sound devices, buffer, metronome, sample folders and saved sounds.",
+            json!({}),
+            &[]
+        ),
+        tool(
+            "set_app",
+            "Change the app's own settings. These are not undo steps. Only when the person asks for it.",
+            json!({"metronome": flag, "output": {"type": "string", "description": "A device from get_app, or 'system default'"}, "input": text,
+                "buffer": {"type": "integer", "description": "128 to 2048 samples, or 0 for automatic. Smaller responds faster, larger crackles less"},
+                "add_sample_folder": text, "remove_sample_folder": {"type": "string", "description": "Only takes it off the list"}}),
+            &[]
+        ),
+        tool(
+            "find_samples",
+            "Search the person's sample folders for sound files. Every word has to be in the path. At most 200 are listed.",
+            json!({"find": {"type": "string", "description": "Such as 'snare vinyl'"}}),
+            &[]
+        ),
+        tool(
+            "save_sound",
+            "Keep a channel's sound as a preset for any song.",
+            json!({"channel": int, "name": text, "replace": flag}),
+            &["channel", "name"]
+        ),
+        tool(
+            "save_song",
+            "Save the song to its own file, or to a new one when 'path' is given. Never over another file. Before the first save over the person's version, a copy of it is kept next to it. Only when the person asks to save.",
+            json!({"path": {"type": "string", "description": "A full path ending in .fbeat"}}),
+            &[]
+        ),
+        tool(
+            "open_song",
+            "Open another .fbeat song. Refused while the open one has unsaved changes. Clears the undo steps.",
+            json!({"path": text}),
+            &["path"]
         ),
         tool("undo", "Undo the last change, whoever made it.", json!({}), &[]),
         tool("redo", "Redo what was undone.", json!({}), &[]),
@@ -284,7 +386,7 @@ const CHANGES: [(&str, f64); 15] = [
     ("chord", 0.0),
 ];
 
-fn arg<T: DeserializeOwned>(a: &Value, k: &str) -> Result<Option<T>, String> {
+pub fn arg<T: DeserializeOwned>(a: &Value, k: &str) -> Result<Option<T>, String> {
     match a.get(k) {
         None | Some(Value::Null) => Ok(None),
         Some(v) => serde_json::from_value(v.clone()).map(Some).map_err(|e| format!("'{k}' is not valid: {e}")),
@@ -297,13 +399,13 @@ pub fn index(a: &Value, k: &str, len: usize) -> Result<usize, String> {
     let i: usize = need(a, k)?;
     if i < len { Ok(i) } else { Err(format!("There is no {k} {i}. They run from 0 to {}.", len.saturating_sub(1))) }
 }
-fn number(a: &Value, k: &str, lo: f64, hi: f64) -> Result<Option<f64>, String> {
+pub fn number(a: &Value, k: &str, lo: f64, hi: f64) -> Result<Option<f64>, String> {
     match arg::<f64>(a, k)? {
         Some(v) if !(lo..=hi).contains(&v) => Err(format!("'{k}' must be from {lo} to {hi}")),
         v => Ok(v),
     }
 }
-fn no_strangers(a: &Value, known: &[&str]) -> Result<(), String> {
+pub fn no_strangers(a: &Value, known: &[&str]) -> Result<(), String> {
     for k in a.as_object().into_iter().flat_map(Map::keys) {
         if !known.contains(&k.as_str()) {
             return Err(format!("'{k}' is not known here. Use: {}", known.join(", ")));
@@ -418,10 +520,11 @@ pub fn describe(p: &Project) -> Value {
     let clips: Vec<_> = p
         .clips
         .iter()
-        .map(|c| {
+        .enumerate()
+        .map(|(i, c)| {
             let skip = c.offset as f64 / STEP as f64;
             let v =
-                json!({"pattern": c.pattern, "lane": c.lane, "bar": bar(c.start), "bars": bar(c.len), "skip": skip});
+                json!({"clip": i, "pattern": c.pattern, "lane": c.lane, "bar": bar(c.start), "bars": bar(c.len), "skip": skip});
             differs(v, json!({"skip": 0.0}))
         })
         .collect();
@@ -516,7 +619,7 @@ pub fn edit(song: &mut Project, name: &str, a: &Value, own: &[Preset]) -> Option
     Some(r.map(tidy))
 }
 
-fn run(p: &mut Project, name: &str, a: &Value, own: &[Preset]) -> Result<Option<Value>, String> {
+pub fn run(p: &mut Project, name: &str, a: &Value, own: &[Preset]) -> Result<Option<Value>, String> {
     let ok = |s: String| Ok(Some(json!({"done": s})));
     match name {
         "get_song" => Ok(Some(describe(p))),
@@ -532,6 +635,8 @@ fn run(p: &mut Project, name: &str, a: &Value, own: &[Preset]) -> Result<Option<
             ok(format!("{} BPM, swing {}", p.bpm, p.swing))
         }
         "get_sounds" => Ok(Some(sounds(a, own)?)),
+        "get_style" => Ok(Some(crate::styles::guide(a)?)),
+        "start_song" => Ok(Some(crate::styles::start(p, a, own)?)),
         "clear_song" => {
             *p = Project::empty();
             while !p.channels.is_empty() {
@@ -790,6 +895,62 @@ fn run(p: &mut Project, name: &str, a: &Value, own: &[Preset]) -> Result<Option<
             p.clips.extend(new);
             ok(format!("Placed {count} clips; the playlist has {}", p.clips.len()))
         }
+        "change_clip" => {
+            no_strangers(a, &["clip", "pattern", "lane", "bar", "bars", "skip", "remove"])?;
+            let i = index(a, "clip", p.clips.len())?;
+            if arg(a, "remove")?.unwrap_or(false) {
+                p.clips.remove(i);
+                return ok("Removed the clip. Later clips move down by one".into());
+            }
+            let ticks = |v: f64| (v * BAR as f64).round() as u32;
+            let mut c = p.clips[i].clone();
+            if a.get("pattern").is_some() {
+                c.pattern = index(a, "pattern", p.patterns.len())?;
+            }
+            if a.get("lane").is_some() {
+                c.lane = index(a, "lane", LANES)?;
+            }
+            c.start = number(a, "bar", 0.0, 1999.0)?.map_or(c.start, ticks);
+            c.len = number(a, "bars", 0.0625, 2000.0)?.map_or(c.len, ticks);
+            if let Some(s) = number(a, "skip", 0.0, 256.0)? {
+                c.offset = (s * STEP as f64).round() as u32;
+            }
+            c.offset %= p.patterns[c.pattern].len();
+            p.clips[i] = c;
+            ok(format!("Changed clip {i}"))
+        }
+        "copy_channel" => {
+            no_strangers(a, &["channel", "name", "notes"])?;
+            let i = index(a, "channel", p.channels.len())?;
+            if p.channels.len() >= MAX_CHANNELS {
+                return Err(format!("The limit is {MAX_CHANNELS} channels."));
+            }
+            let mut c = p.channels[i].clone();
+            if let Instrument::Plugin(x) = &mut c.instrument {
+                x.id = new_id();
+            }
+            c.name = arg(a, "name")?.unwrap_or(c.name);
+            let inserts = p.inserts.clone();
+            let n = p.add_channel(&c.name, c.instrument.clone());
+            p.channels[n] = c;
+            p.inserts = inserts; // it shares the insert of the first
+            if arg(a, "notes")?.unwrap_or(false) {
+                p.patterns.iter_mut().for_each(|x| x.notes[n] = x.notes[i].clone());
+            }
+            Ok(Some(
+                json!({"done": format!("Copied {}", p.channels[n].name), "channel": n, "insert": p.channels[n].insert}),
+            ))
+        }
+        "import_midi" => {
+            no_strangers(a, &["path"])?;
+            let path: std::path::PathBuf = need(a, "path")?;
+            let b = std::fs::read(&path).map_err(|e| format!("Could not open {}: {e}", path.display()))?;
+            let first = p.channels.len();
+            let n = crate::midi::import(p, &b)?;
+            Ok(Some(
+                json!({"done": format!("Added {n} channels from the MIDI file"), "channels": (first..p.channels.len()).collect::<Vec<_>>()}),
+            ))
+        }
         "set_track" => {
             no_strangers(a, &["lane", "name", "mute"])?;
             let i = index(a, "lane", LANES)?;
@@ -945,7 +1106,7 @@ fn chord(name: &str) -> Result<&'static [i32], String> {
     })
 }
 /// A key with or without its octave.
-fn parse_root(v: Option<&Value>) -> Result<u8, String> {
+pub fn parse_root(v: Option<&Value>) -> Result<u8, String> {
     match v {
         None => Err("'root' is required, such as A or F#".into()),
         Some(Value::String(s)) if !s.ends_with(|c: char| c.is_ascii_digit()) => {
@@ -1109,11 +1270,44 @@ mod tests {
 
     #[test]
     fn listed_editing_tools_all_exist() {
-        let outside = ["transport", "undo", "redo", "export", "listen", "get_plugins", "add_plugin", "set_plugin"];
+        let outside = [
+            "transport",
+            "undo",
+            "redo",
+            "export",
+            "listen",
+            "get_plugins",
+            "add_plugin",
+            "set_plugin",
+            "balance",
+            "get_app",
+            "set_app",
+            "find_samples",
+            "save_sound",
+            "save_song",
+            "open_song",
+        ];
         for t in list().as_array().unwrap() {
             let n = t["name"].as_str().unwrap();
             assert!(outside.contains(&n) || edit(&mut Project::demo(), n, &json!({}), &[]).is_some(), "{n}");
         }
+    }
+    #[test]
+    fn single_clips_and_channels_can_be_changed() {
+        let mut p = Project::demo();
+        let old = p.clone();
+        call(&mut p, "change_clip", json!({"clip": 2, "bar": 40, "bars": 2, "lane": 5})).unwrap();
+        let c = p.clips.iter().find(|c| c.lane == 5).unwrap();
+        assert_eq!((c.start, c.len, c.pattern), (40 * BAR, 2 * BAR, 0));
+        assert_eq!(p.clips.len(), old.clips.len());
+        call(&mut p, "change_clip", json!({"clip": 0, "remove": true})).unwrap();
+        assert_eq!(p.clips.len(), old.clips.len() - 1);
+        assert!(call(&mut p, "change_clip", json!({"clip": 99, "bar": 1})).is_err());
+        let r = call(&mut p, "copy_channel", json!({"channel": 0, "name": "Kick 2", "notes": true})).unwrap();
+        let n = r["channel"].as_u64().unwrap() as usize;
+        assert_eq!((p.channels[n].insert, &*p.channels[n].name), (p.channels[0].insert, "Kick 2"));
+        assert_eq!(p.patterns[0].notes[n], p.patterns[0].notes[0]);
+        assert_eq!(p.inserts, old.inserts);
     }
     #[test]
     fn makes_a_whole_beat_in_one_call() {

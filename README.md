@@ -68,9 +68,19 @@ Ferrobeat has an MCP server. Turn it on under Options, AI control. That window a
 
     claude mcp add ferrobeat -- /path/to/ferrobeat --mcp
 
-It only listens on this computer, starts switched off every time, and each edit is one undo step. The assistant can
-do everything above except record, and its `listen` tool measures the result: loudness, balance between tracks,
-spectrum and notes. It can export to new files. It cannot open project files or save over them.
+Then ask for anything, exact or loose:
+
+- "Make the snare 2 dB quieter" or "cut the pad above 3 kHz" changes that one setting and nothing else.
+- "Make me a drum and bass song" starts with a few questions about mood, energy, main sound and length, so the track
+  fits you. The less you say, the more typical it gets. Say "just make it" to skip the questions.
+
+It knows how 24 styles are usually made: tempo, chords, drums, sounds, arrangement and levels. A new song comes out
+different every time. The assistant can then change every part of it, and its `listen` and `balance` tools measure the
+result and set the levels.
+
+The server only listens on this computer and starts switched off every time. Each edit to the song is one undo step.
+The assistant can also save and open songs when you ask. It never opens one while you have unsaved changes, never
+saves over another file, and before it first saves over your file it keeps your version next to it. It cannot record.
 
 ## Use VST3 plugins
 
@@ -106,6 +116,7 @@ VST2 and CLAP plugins, ASIO, MP3 export, changing the pitch of an audio clip, ti
 | `src/stretch.rs` | Fitting recordings to the tempo, and slicing them |
 | `src/listen.rs` | Measuring a mix |
 | `src/tools.rs` | The edits an AI assistant can make |
+| `src/styles.rs`, `src/styles.json` | How styles of music are made, and the first version of a song |
 | `src/mcp.rs` | The MCP server and its link to the open app |
 | `src/ui/` | The window |
 

@@ -247,6 +247,14 @@ impl App {
                     self.project.inserts.iter_mut().for_each(|i| i.plugins.retain(|s| s.plugin.id != id));
                     return Ok(json!({"done": "Removed the plugin"}));
                 }
+                if let Some(to) = tools::arg::<usize>(a, "position")? {
+                    for x in &mut self.project.inserts {
+                        if let Some(at) = x.plugins.iter().position(|s| s.plugin.id == id) {
+                            let slot = x.plugins.remove(at);
+                            x.plugins.insert(to.min(x.plugins.len()), slot);
+                        }
+                    }
+                }
                 if let Some(on) = a.get("on").and_then(|v| v.as_bool()) {
                     let slots = self.project.inserts.iter_mut().flat_map(|i| &mut i.plugins);
                     slots.filter(|s| s.plugin.id == id).for_each(|s| s.on = on);
