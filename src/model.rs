@@ -12,7 +12,7 @@ pub const INSERTS: usize = 33; // 0 is the master
 pub const LANES: usize = 24;
 pub const STEP_KEY: u8 = 60;
 pub const MAX_CHANNELS: usize = 128;
-pub const FORMAT_VERSION: u32 = 7;
+pub const FORMAT_VERSION: u32 = 8;
 pub const MAX_TICK: u32 = BAR * 2000;
 
 /// A plugin's own settings, as the plugin wrote them. Shared, so copies of a project stay cheap.
@@ -74,6 +74,9 @@ pub enum Instrument {
 }
 
 impl Instrument {
+    pub fn is_sampler(&self) -> bool {
+        matches!(self, Instrument::Sampler(_))
+    }
     /// The keys on which a measured instrument sounds like the real one. None for the rest, and for drums.
     pub fn range(&self) -> Option<(u8, u8)> {
         let (r, tune) = match self {
@@ -637,13 +640,7 @@ impl Project {
                 Instrument::Struck(s) => s.tame(),
                 Instrument::Held(s) => s.tame(),
                 Instrument::Organ(s) => s.tame(),
-                Instrument::Sampler(s) => {
-                    s.root = s.root.min(127);
-                    s.tame();
-                    s.slices.retain(|t| t.is_finite() && *t >= 0.0);
-                    s.slices.sort_by(f32::total_cmp);
-                    s.slices.truncate(128);
-                }
+                Instrument::Sampler(s) => s.tidy(),
                 Instrument::Plugin(_) => {}
             }
         }

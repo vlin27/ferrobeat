@@ -43,6 +43,11 @@ pub struct State {
     /// Which setting the sliders of `Page::Over` change.
     over: usize,
 }
+impl State {
+    pub fn big(&self) -> bool {
+        self.notes
+    }
+}
 
 /// A button as wide as asked, with the main one in ivory.
 fn wide_button(ui: &mut Ui, text: &str, wide: f32, main: bool) -> Response {
@@ -514,6 +519,12 @@ impl App {
                     .on_hover_text("A grid to click drum hits into");
                 ui.selectable_value(&mut self.editor, Editor::Piano, "Notes")
                     .on_hover_text("Notes with their pitch and length");
+                if self.project.channels[self.channel].instrument.is_sampler() {
+                    ui.selectable_value(&mut self.editor, Editor::Sampler, "Sample")
+                        .on_hover_text("The recording it plays, to trim, loop and slice");
+                } else if self.editor == Editor::Sampler {
+                    self.editor = Editor::Piano;
+                }
                 ui.add_space(8.0);
                 self.snap_menu(ui);
                 if self.editor == Editor::Piano {
@@ -530,6 +541,7 @@ impl App {
         let shown = self.pattern;
         match self.editor {
             Editor::Piano => self.piano(ui),
+            Editor::Sampler => self.sampler_page(ui),
             _ => {
                 Frame::new().inner_margin(8.0).show(ui, |ui| {
                     let pat = &mut self.project.patterns[self.pattern];
@@ -706,6 +718,11 @@ impl App {
                 });
             }
             self.sound_steps(ui);
+            if self.project.channels[self.channel].instrument.is_sampler()
+                && wide_button(ui, "Edit the sample", wide, false).on_hover_text("Trim, loop and slice it").clicked()
+            {
+                (self.table.notes, self.editor) = (true, Editor::Sampler);
+            }
             ui.add_space(6.0);
             let owner = Owner::Channel(self.channel);
             let c = &mut self.project.channels[self.channel];

@@ -6,7 +6,11 @@ SR = 48000
 BANDS = np.geomspace(70, 15000, 12)       # centres of the noise bands
 Q = 1 / 0.9                               # their sharpness: two in a row with k = 0.9 in the engine
 TAUS = np.geomspace(0.004, 14.0, 34)
-PARTIALS = 48
+
+
+def room(f0):
+    """How many overtones to keep. Low strings have many more that can be heard, and cymbals are all overtones."""
+    return 96 if not f0 else 112 if f0 < 100 else 80 if f0 < 200 else 48
 
 
 def load(path, secs=8.0, edge=3.2):
@@ -145,10 +149,37 @@ def band_levels(x, m, hop=144, tonal=True):
     return np.sqrt(Y), np.arange(len(P)) * hop / SR
 
 
-def synth(ps, n, root=None):
-    t = np.arange(n) / SR; y = np.zeros(n)
+def slide(glide, t):
+    """How far a sliding tone has come, in seconds of the steady one. Skins start sharp: the blow stretches them."""
+    g, tau = glide
+    return t if not g else np.cumsum(2 ** (g * np.exp(-t / tau))) / SR
+
+
+def find_glide(x):
+    """How sharp a drum starts, in octaves, and how fast it settles, followed on its strongest tone."""
+    a = spectrum(x, int(0.05 * SR), 12000); hz = np.arange(len(a)) * SR / 48000; ok = (hz > 35) & (hz < 350)
+    if (a[ok] ** 2).sum() < 0.3 * (a ** 2).sum():
+        return 0, 0.1                     # not a skin
+    f = hz[ok][a[ok].argmax()]
+    c, t = envelope(x[:int(0.6 * SR)], f, 1920, 240)
+    if len(c) < 20:
+        return 0, 0.1
+    r = 1 + np.angle(c[1:] * np.conj(c[:-1])) * SR / 240 / 2 / np.pi / f; w = np.minimum(np.abs(c[1:]), np.abs(c[:-1])) ** 2; t = t[1:]
+    good = (r > 0.6) & (r < 1.7) & (w > w.max() * 1e-3); y = np.log2(np.where(good, r, 1)); w = w ** 0.5 * good; best = (1e9, 0, 0.1)
+    for tau in np.geomspace(0.02, 0.4, 16):
+        A = np.stack([np.ones(len(t)), np.exp(-t / tau)], 1); k = w.copy()
+        for _ in range(6):                 # the odd wild reading counts for less
+            v = np.linalg.lstsq(A * np.sqrt(k)[:, None], y * np.sqrt(k), rcond=None)[0]; k = w / (1 + (np.abs(A @ v - y) / 0.03) ** 2)
+        e = (w * np.minimum(np.abs(A @ v - y), 0.1)).sum()
+        if e < best[0]:
+            best = (e, v[1], tau)
+    return (float(best[1]), float(best[2])) if 0.02 < best[1] < 1.2 else (0, 0.1)
+
+
+def synth(ps, n, root=None, glide=(0, 0.1)):
+    t = np.arange(n) / SR; y = np.zeros(n); u = slide(glide, t)
     for f, a, t1, t2, s, *o in ps:
-        y += a * ((1 - s) * np.exp(-t / t1) + s * np.exp(-t / t2)) * np.cos(2 * np.pi * f * t + o[-1])
+        y += a * ((1 - s) * np.exp(-t / t1) + s * np.exp(-t / t2)) * np.cos(2 * np.pi * f * u + o[-1])
     return y
 
 
@@ -161,9 +192,23 @@ def loudness(x):
 
 def measure(path, soft=None, f0=None, secs=8.0):
     x = load(path, secs, 3.2 if f0 else 2.3)
-    peak = np.abs(x).max(); x = x / peak
+    m = fit(path, soft, f0, secs)
+    if not f0:
+        glide = find_glide(x)
+        if glide[0]:
+            other = fit(path, soft, f0, secs, glide)
+            if distance(other["x"], render(other, len(x))) < distance(m["x"], render(m, len(x))) + 0.1:
+                m = other
+    return m
+
+
+def fit(path, soft, f0, secs, glide=(0, 0.1)):
+    x = load(path, secs, 3.2 if f0 else 2.3)
+    peak = np.abs(x).max(); x = x / peak; real = x
+    if glide[0]:                          # played back at a changing speed so that its tones stand still
+        t = np.arange(len(x)) / SR; x = np.interp(t, slide(glide, t), x)
     base = f0 or 60.0
-    found = []
+    found = []; most = room(f0)
     # Long windows tell close overtones apart; short ones catch those that fade at once.
     sizes = [(min(int(SR * (0.7 if base < 130 else 0.35)), len(x) // 2), 0.02, 11), (int(SR * 0.09), 0.002, 9), (int(SR * 0.035), 0.0, 8)]
     for n, a, fl in sizes:
@@ -172,7 +217,7 @@ def measure(path, soft=None, f0=None, secs=8.0):
         if not f0:
             fl += 3
         gap = (0.35 * f0 if f0 else 2.2 * SR / n)
-        for f, h in peaks(x, n, int(a * SR), fl, base * 0.45 if f0 else 28, PARTIALS * 2):
+        for f, h in peaks(x, n, int(a * SR), fl, base * 0.45 if f0 else 28, most * 2):
             if all(abs(f - g) > max(gap if n < SR * 0.3 else 1.6 * SR / n * 1.5, f * 0.008) for g, _ in found):
                 found.append((f, h))
     if f0:
@@ -181,7 +226,7 @@ def measure(path, soft=None, f0=None, secs=8.0):
             f0 = near[0]
     fs = np.array(sorted(f for f, _ in found))
     ps = []
-    for f, h in sorted(found, key=lambda t: -t[1])[:PARTIALS * 2]:
+    for f, h in sorted(found, key=lambda t: -t[1])[:most * 2]:
         d = np.abs(fs - f); d = d[d > 1e-6]
         space = d.min() if len(d) else 400
         width = int(np.clip(3.2 * SR / space, SR * 0.006, SR * 0.12))
@@ -208,9 +253,10 @@ def measure(path, soft=None, f0=None, secs=8.0):
             kept.append(p)
     ps = kept
     score = lambda p: p[1] * np.sqrt(((1 - p[4]) * p[2] + p[4] * p[3]) + 0.004) * (1 + p[0] / 3000)
-    ps = sorted(ps, key=score, reverse=True)[:PARTIALS if f0 else 32]
+    ps = sorted(ps, key=score, reverse=True)[:most]
     ps = [p for p in ps if p[1] > 1e-5 and p[0] > 25]
-    m = synth(ps, len(x))
+    x = real
+    m = synth(ps, len(x), None, glide)
     N, tn = band_levels(x[:int(3.5 * SR)], m[:int(3.5 * SR)], tonal=f0 is not None)
     noise = []
     for b in range(12):
@@ -227,7 +273,7 @@ def measure(path, soft=None, f0=None, secs=8.0):
     # How fast it rises.
     e = np.sqrt(np.convolve(x ** 2, np.ones(48) / 48, "same")); top = e[:int(0.12 * SR)]
     rise = max(0.0005, (np.argmax(top > 0.85 * top.max()) - np.argmax(top > 0.1 * top.max())) / SR)
-    out = {"f0": f0 or 60.0, "ps": [p[:5] + [p[8]] for p in ps], "noise": noise, "rise": rise, "level": loudness(x), "x": x, "peak": peak}
+    out = {"f0": f0 or 60.0, "ps": [p[:5] + [p[8]] for p in ps], "noise": noise, "rise": rise, "level": loudness(x), "x": x, "peak": peak, "glide": glide}
     if not f0:
         # Short hits blur in the windows above, so play the result and put right what comes out too quiet or loud.
         short = x[:SR // 4]; none = np.zeros(len(short))
@@ -241,6 +287,7 @@ def measure(path, soft=None, f0=None, secs=8.0):
             out["noise"] = [(q + a * z, t1, t2, a * z / (q + a * z + 1e-12), up) for q, (a, t1, t2, z, up) in zip(fast, out["noise"])]
             best = min(best, (distance(x, render(out, len(x))), out["noise"]), key=lambda b: b[0])
         out["noise"] = best[1]
+    out = refine(out, x)
     if soft:
         y = load(soft, min(secs, 2.5)); gain = 1 / peak
         y = y * gain
@@ -253,6 +300,51 @@ def measure(path, soft=None, f0=None, secs=8.0):
         N1, _ = band_levels(x[:SR // 3], np.zeros(min(len(x), SR // 3)))
         out["soft_noise"] = [float(np.clip(N2[:12, b].max() / (N1[:12, b].max() + 1e-9), 0.001, 1)) for b in range(12)]
     return out
+
+
+def refine(m, x, turns=60):
+    """Puts the levels right all at once. Each overtone and noise band is a fast and a slow part, and all of them have to
+    add up to what is really there in every band at every moment (non-negative matrix factorization with known shapes)."""
+    n = 1024; W = np.hanning(n); x = x[:int(2.6 * SR)]
+    if len(x) < 2 * n:
+        return m
+    cuts = np.unique(np.round(np.concatenate([[0, 1, 2, 3, 4], np.geomspace(5, (len(x) - n) // 256 + 1, 14)])).astype(int))
+    f = np.fft.rfftfreq(n, 1 / SR); e = np.concatenate([[0], np.geomspace(75, 16000, 30)])
+    bands = [(f >= a) & (f < b) for a, b in zip(e[:-1], e[1:])]; bands = [b for b in bands if b.any()]
+    starts = np.arange(cuts[-1]) * 256
+    p = np.abs(np.fft.rfft(x[np.minimum(starts, len(x) - n)[:, None] + np.arange(n)[None]] * W)) ** 2
+    gather = lambda v: np.array([v[a:b].mean(0) for a, b in zip(cuts[:-1], cuts[1:])])
+    V = gather(np.array([p[:, b].sum(1) for b in bands]).T)                 # time, band
+    ts = (starts[:, None] + np.arange(0, n, 32)[None]) / SR; w2 = W[::32] ** 2 / (W[::32] ** 2).sum()
+    rise = 1 - np.exp(-ts / max(0.0004, m["rise"] / 3))
+    over = lambda tau, up=0: gather(((np.exp(-ts / tau) * rise * (1 - np.exp(-ts / up) if up else 1)) ** 2 * w2).sum(1))
+    E, G, a = [], [], []
+    g, tau = m.get("glide", (0, 0.1)); bend = 2 ** (g * np.exp(-gather(ts.mean(1)) / tau)) if g else np.ones(1)
+    pad = 8; lobe = np.abs(np.fft.fft(W, n * pad)) ** 2 / 4                # how a steady tone shows up around itself
+    for q in m["ps"]:
+        k = np.round((f[None] - q[0] * bend[:, None]) * n * pad / SR).astype(int) % (n * pad)
+        g = np.array([lobe[k][:, b].sum(1) for b in bands]).T
+        for tau, s in ((q[2], 1 - q[4]), (q[3], q[4])):
+            E.append(over(tau)); G.append(g); a.append((q[1] * s) ** 2)
+    N = band_gain(np.maximum(f, 20)) * (W ** 2).sum()
+    for c, q in enumerate(m["noise"]):
+        g = np.array([[N[b, c].sum() for b in bands]])
+        for tau, s in ((q[1], 1 - q[3]), (q[2], q[3])):
+            E.append(over(tau, q[4])); G.append(g); a.append((q[0] * s) ** 2)
+    a = np.array(a); H = np.array([(e[:, None] * g).ravel() for e, g in zip(E, G)]); V = V.ravel()
+    first = a.copy(); floor = V.max() * 1e-7
+    # Quiet moments count too, so weigh by relative rather than absolute error.
+    for _ in range(turns):
+        Y = a @ H + floor
+        up = H @ ((V + floor) / Y ** 1.5); down = H @ Y ** -0.5
+        a = np.clip(a * np.sqrt(up / np.maximum(down, 1e-30)), first * 0.02, first * 30)
+    a = np.sqrt(a); out = dict(m); k = len(m["ps"])
+    pair = lambda i: (a[2 * i] + a[2 * i + 1], a[2 * i + 1] / max(a[2 * i] + a[2 * i + 1], 1e-12))
+    out["ps"] = [[q[0], pair(i)[0], q[2], q[3], pair(i)[1]] + q[5:] for i, q in enumerate(m["ps"])]
+    out["noise"] = [(pair(k + i)[0], q[1], q[2], pair(k + i)[1], q[4]) for i, q in enumerate(m["noise"])]
+    before, after = (distance(x, render(v, len(x))) for v in (m, out))
+    out["refined"] = (before, after)
+    return out if after < before else m
 
 
 def distance(a, b):
@@ -275,7 +367,7 @@ def distance(a, b):
 def render(m, n, seed=1):
     """What the engine will play, for comparison."""
     r = np.random.default_rng(seed)
-    y = synth(m["ps"], n); t = np.arange(n) / SR
+    y = synth(m["ps"], n, None, m.get("glide", (0, 0.1))); t = np.arange(n) / SR
     from scipy.signal import lfilter
     for b, (A, t1, t2, s, up) in enumerate(m["noise"]):
         w0 = 2 * np.pi * BANDS[b] / SR; al = np.sin(w0) / (2 * Q)

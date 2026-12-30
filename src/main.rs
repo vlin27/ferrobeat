@@ -16,6 +16,7 @@ mod notes;
 mod plugins;
 mod presets;
 mod record;
+mod sampling;
 mod sections;
 mod sounds;
 mod stretch;
@@ -33,7 +34,11 @@ fn ready(project: &Path) -> Result<(engine::Song, Vec<plugins::Live>), String> {
     let mut samples = vec![];
     for c in &p.channels {
         samples.push(match &c.instrument {
-            model::Instrument::Sampler(s) if !s.path.is_empty() => Some(files::load_audio(Path::new(&s.path))?.into()),
+            model::Instrument::Sampler(s) if !s.path.is_empty() => {
+                let x = files::load_audio(Path::new(&s.path))?;
+                let made = stretch::Plan::sampler(s, &x, p.bpm).map(|plan| plan.run(&x));
+                Some(made.unwrap_or(x).into())
+            }
             _ => None,
         });
     }

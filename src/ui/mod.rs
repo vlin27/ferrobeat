@@ -10,6 +10,7 @@ mod piano;
 mod playlist;
 mod plugins;
 mod rack;
+mod sampler;
 mod shape;
 mod sound;
 mod widgets;
@@ -39,6 +40,7 @@ enum Editor {
     Piano,
     Curve,
     Audio,
+    Sampler,
 }
 
 /// Something that would discard unsaved work.
@@ -65,6 +67,8 @@ enum Job {
     Export(PathBuf, bool, bool),
     Exported(Result<PathBuf, String>),
     Stretched(u64, String, Arc<Sample>),
+    /// A sample of the song's own sound: its file and seconds.
+    Grabbed(crate::sampling::Grab, Result<(PathBuf, f64), String>, Option<Sender<mcp::Reply>>),
     Scanned(Vec<crate::plugins::Found>, Vec<String>),
     /// A round of a balance, with what was heard in each stretch.
     Heard(Box<ai::Balance>, Vec<ai::Heard>),
@@ -115,7 +119,7 @@ pub struct App {
     show_ai: bool,
     /// AI control. Always starts switched off.
     ai: Option<mcp::Server>,
-    /// The mix is being measured, and other AI calls wait for it.
+    /// The mix is being measured or sampled, and other AI calls wait for it.
     balancing: bool,
     /// The AI has started another song over the one in the open file.
     new_song: bool,
@@ -130,6 +134,7 @@ pub struct App {
     piano: piano::State,
     playlist: playlist::State,
     browser: browser::State,
+    sampler: sampler::State,
     curve: curve::State,
     table: easy::State,
     plug: plugins::State,
@@ -209,6 +214,7 @@ impl App {
             piano: Default::default(),
             playlist: Default::default(),
             browser: browser::State::new(),
+            sampler: Default::default(),
             curve: Default::default(),
             table: Default::default(),
             plug: Default::default(),
@@ -294,43 +300,64 @@ impl App {
         }
         self.samples[path].as_ref().ok().cloned()
     }
+    /// A sound made ahead from a file. `place` is where it is used: until it is ready, the last one made for there plays.
+    fn made(
+        &mut self,
+        plan: Plan,
+        path: &str,
+        place: String,
+        s: Arc<Sample>,
+        whole: bool,
+        used: &mut Vec<u64>,
+    ) -> Option<Arc<Sample>> {
+        let key = plan.key(path);
+        used.push(key);
+        if let Some(s) = self.stretched.get(&key) {
+            return Some(s.clone());
+        }
+        if whole {
+            let s = Arc::new(plan.run(&s));
+            self.stretched.insert(key, s.clone());
+            return Some(s);
+        }
+        let last = self.latest.get(&place).cloned();
+        // One at a time. The next begins when this one is sent to the engine.
+        if !std::mem::replace(&mut self.stretching, true) {
+            let (tx, ctx) = (self.tx.clone(), self.ctx.clone());
+            std::thread::spawn(move || {
+                let _ = tx.send(Job::Stretched(key, place, Arc::new(plan.run(&s))));
+                ctx.request_repaint();
+            });
+        }
+        last
+    }
     /// Gets the song ready to play. `whole` waits for anything that still has to be worked out.
     fn compile(&mut self, whole: bool) -> Song {
-        let path = |c: &Channel| match &c.instrument {
-            Instrument::Sampler(s) => s.path.clone(),
-            _ => String::new(),
+        let sampler = |c: &Channel| match &c.instrument {
+            Instrument::Sampler(s) => Some(s.clone()),
+            _ => None,
         };
-        let channels: Vec<String> = self.project.channels.iter().map(path).collect();
+        let samplers: Vec<_> = self.project.channels.iter().map(sampler).collect();
         let clips = self.project.audio.clone();
-        let list = channels.iter().map(|p| self.sound(p)).collect();
         let tempo = auto::Tempo::new(&self.project);
         let mut used = vec![];
+        let list = (samplers.into_iter().enumerate())
+            .map(|(i, s)| {
+                let s = s?;
+                let x = self.sound(&s.path)?;
+                match Plan::sampler(&s, &x, self.project.bpm) {
+                    Some(plan) => self.made(plan, &s.path, format!("{i} {}", s.path), x, whole, &mut used),
+                    None => Some(x),
+                }
+            })
+            .collect();
         let audio = (clips.iter())
             .map(|c| {
                 let s = self.sound(&c.path)?;
                 if !c.is_made() {
                     return Some(s);
                 }
-                let plan = Plan::new(c, &tempo);
-                let key = plan.key(&c.path);
-                used.push(key);
-                if let Some(s) = self.stretched.get(&key) {
-                    return Some(s.clone());
-                }
-                if whole {
-                    let s = Arc::new(plan.run(&s));
-                    self.stretched.insert(key, s.clone());
-                    return Some(s);
-                }
-                // One at a time. The next begins when this one is sent to the engine.
-                if !std::mem::replace(&mut self.stretching, true) {
-                    let (tx, ctx, path) = (self.tx.clone(), self.ctx.clone(), c.path.clone());
-                    std::thread::spawn(move || {
-                        let _ = tx.send(Job::Stretched(key, path, Arc::new(plan.run(&s))));
-                        ctx.request_repaint();
-                    });
-                }
-                self.latest.get(&c.path).cloned()
+                self.made(Plan::new(c, &tempo), &c.path, c.path.clone(), s, whole, &mut used)
             })
             .collect();
         self.stretched.retain(|k, _| used.contains(k));
@@ -385,7 +412,7 @@ impl App {
         }
         self.set_playing_quiet();
         self.set_song_mode(true);
-        match record::Take::start(&self.settings.input) {
+        match record::Take::start(&self.settings.input, "") {
             Ok(t) => self.take = Some((t, None)),
             Err(e) => self.fail(e),
         }
@@ -514,6 +541,16 @@ impl App {
             if c.tool == "export" || c.tool == "listen" {
                 if let Err(e) = if c.tool == "export" { self.ai_export(&c) } else { self.ai_listen(&c) } {
                     let _ = c.reply.send(Err(e));
+                }
+                continue;
+            }
+            if c.tool == "resample" {
+                match tools::grab(&self.project, &c.args) {
+                    Ok(g) => {
+                        self.balancing = true;
+                        self.grab(g, Some(c.reply.clone()));
+                    }
+                    Err(e) => drop(c.reply.send(Err(e))),
                 }
                 continue;
             }
@@ -880,6 +917,7 @@ impl App {
                 }
                 Job::Folder(p) => self.add_folder(p),
                 Job::Heard(b, all) => self.heard(b, all),
+                Job::Grabbed(g, made, reply) => self.grabbed(g, made, reply),
                 Job::Relink(ch, p) => match files::load_audio(&p) {
                     Ok(s) => {
                         let path = p.to_string_lossy().into_owned();
@@ -888,6 +926,10 @@ impl App {
                             self.project.channels.get_mut(ch)
                         {
                             s.path = path;
+                            // These were for the old recording.
+                            (s.start, s.end, s.loop_from, s.file_bpm) = (0.0, 1.0, 0.0, 0.0);
+                            s.slices.clear();
+                            s.pads.clear();
                         }
                     }
                     Err(e) => self.fail(e),
@@ -1427,6 +1469,7 @@ impl eframe::App for App {
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         self.ai = None;
         self.take = None;
+        self.sampler.take = None;
         // The engine goes first, then plugins are destroyed here on the main thread.
         self.audio = Err(String::new());
         self.plug.close_all();
@@ -1508,6 +1551,7 @@ impl eframe::App for App {
         // Meters and the playhead need steady redraws only while there is sound.
         let busy = self.playing
             || self.take.is_some()
+            || self.sampler.take.is_some()
             || self.plugin_windows_open()
             || self.levels[0][0] > 0.0005
             || self.shared.voices.load(Relaxed) > 0;

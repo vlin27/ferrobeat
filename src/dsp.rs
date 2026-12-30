@@ -724,15 +724,19 @@ impl Voice {
         let frames = smp.frames.len() as f64;
         let (mut lo, mut hi) = ((s.start as f64 * frames).floor(), (s.end as f64 * frames).ceil());
         let mut key = key as f64;
+        let mut pad = Pad::default();
         if !s.slices.is_empty() {
             let Some(i) = self.key.checked_sub(s.root).map(usize::from).filter(|i| *i < s.slices.len()) else {
                 self.active = false;
                 return;
             };
             lo = (s.slices[i] as f64 * smp.rate as f64).round();
-            hi = s.slices.get(i + 1).map_or(frames, |t| (*t as f64 * smp.rate as f64).round()).min(frames);
-            key += s.root as f64 - self.key as f64;
+            let last = if hi > lo { hi } else { frames };
+            hi = s.slices.get(i + 1).map_or(last, |t| (*t as f64 * smp.rate as f64).round()).min(frames);
+            pad = s.pad(i);
+            key += s.root as f64 - self.key as f64 + pad.tune as f64;
         }
+        let back = s.reverse != pad.reverse;
         let len = hi - lo;
         if len < 1.0 {
             self.active = false;
@@ -740,7 +744,15 @@ impl Voice {
         }
         let rel = (-dt / (s.release * self.feel.release * 0.35)).exp();
         let round = s.looped && !s.one_shot;
-        let blend = (smp.rate as f64 * 0.01).min(len / 2.0);
+        // How much of the part repeats. The loop always goes back to the same place in the file.
+        let again = match s.loop_from as f64 * frames {
+            p if back => p.min(hi).max(lo + 1.0) - lo,
+            p => hi - p.max(lo).min(hi - 1.0),
+        };
+        let again = if back && s.loop_from as f64 * frames <= lo { len } else { again.max(1.0) };
+        // The blend needs sound from before the loop. Without any, it only keeps the seam from clicking.
+        let before = len - again + if back { frames - hi } else { lo };
+        let blend = (smp.rate as f64 * s.loop_fade as f64).min(before.max(smp.rate as f64 * 0.01)).min(again / 2.0);
         let edge = 0.002 * smp.rate as f64;
         // Everything that moves is worked out where this part begins and where it ends.
         let (t, n) = ((self.time - s.delay).max(0.0), out.len() as f32);
@@ -768,7 +780,8 @@ impl Voice {
         let volume = s.motion(Moves::Volume);
         let level = [t, t + n * dt].map(|t| volume.at(t + s.delay, None));
         let shake = 1.0 - 0.5 * s.vol_lfo + 0.5 * wobble[0];
-        let pan = (shape(Moves::Pan) + wobble[1]).clamp(-1.0, 1.0);
+        let pan = (shape(Moves::Pan) + wobble[1] + pad.pan).clamp(-1.0, 1.0);
+        let loud = self.vel * s.level * pad.level;
         let side = [shake * (1.0 - pan.max(0.0)), shake * (1.0 + pan.min(0.0))];
         if self.fresh {
             self.env = 1.0;
@@ -793,7 +806,7 @@ impl Voice {
                     self.active = false;
                     return;
                 }
-                self.pos -= len;
+                self.pos = len - again + (self.pos - len) % again;
             }
             if self.released && !s.one_shot {
                 self.env *= rel;
@@ -803,18 +816,18 @@ impl Voice {
                 }
             }
             let part = i as f32 / n;
-            let mut amp = self.env * self.vel * (level[0] + (level[1] - level[0]) * part);
-            let get = |p: f64| smp.at(if s.reverse { hi - 1.0 - p } else { lo + p });
+            let mut amp = self.env * loud * (level[0] + (level[1] - level[0]) * part);
+            let get = |p: f64| smp.at(if back { hi - 1.0 - p } else { lo + p });
             let mut y = get(self.pos);
             let left = len - self.pos;
             if round && left < blend {
                 // Blend into the start, so the seam does not click.
-                let (t, z) = ((1.0 - left / blend) as f32, get(self.pos - len));
+                let (t, z) = ((1.0 - left / blend) as f32, get(self.pos - again));
                 y = [y[0] + (z[0] - y[0]) * t, y[1] + (z[1] - y[1]) * t];
-            } else if !round && (hi < frames || s.reverse) {
+            } else if !round && (hi < frames || back) {
                 amp *= (left / edge).min(1.0) as f32;
             }
-            if lo > 0.0 && self.time - s.delay < 0.001 {
+            if (lo > 0.0 || back) && self.time - s.delay < 0.001 {
                 amp *= (self.time - s.delay) / 0.001;
             }
             if s.filter_on {

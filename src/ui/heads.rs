@@ -219,7 +219,15 @@ impl App {
         let steps = !used.is_empty() && used.iter().all(|n| is_steps(n));
         let drum = used.is_empty()
             && matches!(self.project.channels.get(self.channel), Some(c) if matches!(c.instrument, Instrument::Drum(_)));
-        self.editor = if steps || drum { Editor::Steps } else { Editor::Piano };
+        let sampler =
+            used.is_empty() && self.project.channels.get(self.channel).is_some_and(|c| c.instrument.is_sampler());
+        self.editor = if sampler {
+            Editor::Sampler
+        } else if steps || drum {
+            Editor::Steps
+        } else {
+            Editor::Piano
+        };
     }
 
     pub fn new_track(&mut self, name: &str, instrument: Instrument) {
@@ -273,6 +281,12 @@ impl App {
                         self.new_track(name, i);
                     }
                 }
+            });
+            ui.menu_button("Sampler", |ui| {
+                if ui.button("Empty sampler").on_hover_text("To record or load a sound into").clicked() {
+                    self.new_track("Sampler", Instrument::Sampler(Sampler::default()));
+                }
+                self.grab_song_menu(ui);
             });
             let has = |c| (0..LANES).any(|l| self.project.lane_channels(l).contains(&c));
             let idle: Vec<usize> = (0..self.project.channels.len()).filter(|c| !has(*c)).collect();

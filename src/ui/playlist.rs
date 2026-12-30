@@ -191,6 +191,7 @@ impl App {
                 c.fit(bpm, &tempo);
             }
         }
+        let mut sampler = None;
         ui.menu_button("More", |ui| {
             ui.label(RichText::new(&c.name).color(DIM));
             let tip = "How much to leave out where the clip begins";
@@ -202,7 +203,17 @@ impl App {
             let tip = "Or drag the handles at the top corners of the clip";
             secs(ui, &mut c.fade_in, 600.0, "Fade in ", tip);
             secs(ui, &mut c.fade_out, 600.0, "Fade out ", tip);
+            let tip = "Play this part of the recording from the keys, or slice it";
+            sampler = ui.button("Make a sampler of it").on_hover_text(tip).clicked().then(|| c.clone());
         });
+        if let Some(c) = sampler
+            && self.project.channels.len() < MAX_CHANNELS
+            && let Some(x) = self.sound(&c.path)
+        {
+            let s = crate::sampling::of_clip(&c, &x, &tempo);
+            self.new_track(&c.name, Instrument::Sampler(s));
+            self.say(format!("Added the sampler {}.", c.name));
+        }
     }
 
     fn erase(&mut self, items: Vec<Item>) {

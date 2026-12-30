@@ -18,6 +18,17 @@ pub struct Plan {
     reverse: bool,
 }
 impl Plan {
+    /// For the whole file of a sampler that follows the tempo or has its pitch moved. None if it plays as it is.
+    pub fn sampler(s: &Sampler, sound: &Sample, bpm: f32) -> Option<Plan> {
+        let faster = 2f64.powf(s.shift as f64 / 12.0);
+        let slower = longer(s, bpm);
+        if faster == 1.0 && slower == 1.0 || sound.frames.is_empty() {
+            return None;
+        }
+        let secs = sound.frames.len() as f64 / sound.rate as f64 * slower * faster;
+        let at = (0..(secs / GRID) as usize + 2).map(|i| i as f64 * GRID / (slower * faster)).collect();
+        Some(Plan { at, secs, faster, reverse: false })
+    }
     pub fn new(c: &AudioClip, tempo: &Tempo) -> Plan {
         let begin = tempo.secs(c.start as f64);
         let faster = 2f64.powf(c.pitch as f64 / 12.0);
@@ -138,18 +149,69 @@ fn faster(s: &Sample, by: f64) -> Sample {
     Sample { rate: s.rate, frames: frames.collect() }
 }
 
+/// How many times longer a sampler's recording gets to follow the song.
+pub fn longer(s: &Sampler, bpm: f32) -> f64 {
+    s.follows().map_or(1.0, |own| own as f64 / bpm as f64)
+}
+
 /// Finds where drums and other sudden sounds begin.
 fn hits(x: &[f32], rate: f32) -> Vec<usize> {
+    sharp(x, rate, 1.0)
+}
+/// Everywhere a recording can be cut, from 0, only at the hardest hits, to 1, at the faintest too.
+/// Finds deep sounds as well: a kick has no sharp edge, and hides under a hat.
+pub fn starts(x: &[f32], rate: f32, sensitivity: f32) -> Vec<usize> {
+    let strict = 2.5f32.powf(1.0 - 2.0 * sensitivity.clamp(0.0, 1.0));
+    let mut out = sharp(x, rate, strict);
+    let (size, gap) = ((rate * 0.01) as usize, (rate * 0.05) as usize);
+    if size == 0 {
+        return out;
+    }
+    let k = 1.0 - (-std::f32::consts::TAU * 150.0 / rate).exp();
+    let (mut a, mut b) = (0.0, 0.0);
+    let deep: Vec<f32> = (x.iter())
+        .map(|v| {
+            a += (v - a) * k;
+            b += (a - b) * k;
+            b
+        })
+        .collect();
+    let power: Vec<f32> = deep.chunks_exact(size).map(|c| c.iter().map(|v| v * v).sum()).collect();
+    let floor = power.iter().sum::<f32>() / power.len().max(1) as f32 * 0.4 * strict + 1e-7;
+    // A deep sound takes a while to swell, so look at what comes next as a whole.
+    const NEXT: usize = 5;
+    let mean = |v: &[f32]| v.iter().sum::<f32>() / v.len().max(1) as f32;
+    let mut free = 1;
+    for i in 1..power.len() {
+        let before = mean(&power[i.saturating_sub(6)..i]);
+        let mut next = i..(i + NEXT).min(power.len());
+        if i < free || mean(&power[next.clone()]) < floor + before * (1.0 + 1.2 * strict) {
+            continue;
+        }
+        // It begins with the first sign of growth. Cutting a moment early is fine, late is not.
+        let i = next.find(|k| power[*k] > before * 1.3 + floor * 0.1).unwrap_or(i);
+        free = i + 8;
+        let part = (i - 1) * size..(i + 1) * size;
+        let top = deep[part.clone()].iter().fold(0.0f32, |m, v| m.max(v.abs()));
+        let at = part.into_iter().find(|n| deep[*n].abs() > top * 0.1).unwrap_or(i * size);
+        if out.iter().all(|h| h.abs_diff(at) > gap) {
+            out.push(at);
+        }
+    }
+    out.sort();
+    out
+}
+fn sharp(x: &[f32], rate: f32, strict: f32) -> Vec<usize> {
     let size = (rate * 0.005) as usize;
     // Differences between neighbours bring out the sharp start of a hit over a steady bass.
     let step = |i: usize| (x[i] - x[i - 1]).abs();
     let power: Vec<f32> =
         (0..x.len() / size).map(|k| (k * size + 1..(k + 1) * size).map(|i| step(i) * step(i)).sum()).collect();
-    let floor = power.iter().sum::<f32>() / power.len().max(1) as f32 * 0.1 + 1e-7;
+    let floor = power.iter().sum::<f32>() / power.len().max(1) as f32 * 0.1 * strict + 1e-7;
     let mut out: Vec<usize> = vec![];
     for k in 8..power.len() {
         let before = power[k - 8..k].iter().sum::<f32>() / 8.0;
-        if power[k] < floor + before * 5.0 || out.last().is_some_and(|l| k * size < l + size * 12) {
+        if power[k] < floor + before * 5.0 * strict || out.last().is_some_and(|l| k * size < l + size * 12) {
             continue;
         }
         let part = (k - 1) * size + 1..(k + 1) * size;
@@ -213,26 +275,50 @@ pub fn guess(name: &str, secs: f64, bpm: f32) -> f32 {
     })
 }
 
+/// Where to cut a recording.
+pub enum Cuts {
+    /// At every hit, with how faint they may be.
+    Hits(f32),
+    Parts(usize),
+    /// Every so many seconds.
+    Every(f32),
+    At(Vec<f32>),
+}
+
 impl Project {
-    /// Cuts a channel's sample at its hits, or into equal parts. Returns how many slices it has.
-    pub fn slice(&mut self, channel: usize, sound: &Sample, parts: Option<usize>) -> usize {
+    /// Cuts the part of a channel's sample between its start and end. Returns how many slices it has.
+    pub fn slice(&mut self, channel: usize, sound: &Sample, cuts: Cuts) -> usize {
         let Some(Instrument::Sampler(s)) = self.channels.get_mut(channel).map(|c| &mut c.instrument) else { return 0 };
         let secs = sound.frames.len() as f32 / sound.rate;
         let (from, to) = (s.start * secs, s.end * secs);
-        s.slices = match parts {
-            Some(n) => (0..n).map(|i| from + (to - from) * i as f32 / n as f32).collect(),
-            None => {
+        let mut v = match cuts {
+            Cuts::Parts(n) => (0..n).map(|i| from + (to - from) * i as f32 / n as f32).collect(),
+            Cuts::Every(gap) => {
+                let gap = gap.max(SHORTEST);
+                // A sliver at the end is only what a loop is too long by.
+                let n = ((to - from) / gap - 0.05).ceil().max(1.0) as usize;
+                (0..n.min(MAX_SLICES)).map(|i| from + gap * i as f32).collect()
+            }
+            Cuts::At(mut v) => {
+                v.retain(|t| (0.0..secs).contains(t));
+                v.sort_by(f32::total_cmp);
+                v.dedup_by(|b, a| *b - *a < SHORTEST);
+                v
+            }
+            Cuts::Hits(sensitivity) => {
                 let mono: Vec<f32> = sound.frames.iter().map(|f| f[0] + f[1]).collect();
                 let mut v = vec![from];
-                for t in hits(&mono, sound.rate).into_iter().map(|h| h as f32 / sound.rate) {
+                for t in starts(&mono, sound.rate, sensitivity).into_iter().map(|h| h as f32 / sound.rate) {
                     if t > v[v.len() - 1] + 0.04 && t < to {
                         v.push(t);
                     }
                 }
-                v.truncate((128 - STEP_KEY) as usize);
                 v
             }
         };
+        v.truncate(MAX_SLICES);
+        s.slices = v;
+        s.pads.clear();
         (s.root, s.one_shot, s.looped) = (STEP_KEY, true, false);
         s.slices.len()
     }
@@ -241,9 +327,11 @@ impl Project {
     pub fn play_slices(&mut self, channel: usize, pattern: usize, sound: &Sample, bpm: Option<f32>) {
         let Some(Instrument::Sampler(s)) = self.channels.get(channel).map(|c| &c.instrument) else { return };
         let Some(first) = s.slices.first() else { return };
-        let secs = (sound.frames.len() as f32 / sound.rate - first).max(0.01);
+        let whole = sound.frames.len() as f32 / sound.rate;
+        let end = Some(s.end * whole).filter(|e| *e > s.slices[s.slices.len() - 1]).unwrap_or(whole);
+        let secs = (end - first).max(0.01);
         let file = std::path::Path::new(&s.path).file_stem().unwrap_or_default().to_string_lossy();
-        let bpm = bpm.unwrap_or_else(|| guess(&file, secs as f64, self.bpm));
+        let bpm = bpm.or(s.follows()).unwrap_or_else(|| guess(&file, secs as f64, self.bpm));
         let tick = |t: f32| ((t - first) * bpm / 60.0 * PPQ as f32).round() as u32;
         let marks: Vec<u32> = s.slices.iter().map(|t| tick(*t)).chain([tick(first + secs)]).collect();
         let pat = &mut self.patterns[pattern];
@@ -337,12 +425,45 @@ mod tests {
         let x = Sample { frames, rate: 48000.0 };
         let mut p = Project::empty();
         p.channels[0].instrument = Instrument::Sampler(Sampler { path: "loop.wav".into(), ..Sampler::default() });
-        assert_eq!(p.slice(0, &x, None), 8);
+        assert_eq!(p.slice(0, &x, Cuts::Hits(0.5)), 8);
         p.play_slices(0, 0, &x, Some(120.0));
         let n = &p.patterns[0].notes[0];
         assert!(
             n.iter().enumerate().all(|(i, n)| n.start.abs_diff(i as u32 * PPQ / 2) <= 1 && n.key as usize == 60 + i)
         );
-        assert_eq!(p.slice(0, &x, Some(16)), 16);
+        assert_eq!(p.slice(0, &x, Cuts::Parts(16)), 16);
+        assert_eq!(p.slice(0, &x, Cuts::Every(0.5)), 4);
+        assert_eq!(p.slice(0, &x, Cuts::At(vec![1.0, 0.25, 1.001, 9.0])), 2);
+    }
+
+    #[test]
+    fn finds_kicks_under_hats() {
+        // A hat every quarter second, and a soft, deep kick with every third.
+        let mut x = vec![0.0f32; 96_000];
+        let mut seed = 5u32;
+        for h in 0..8 {
+            for i in 0..9000 {
+                seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+                let (t, noise) = (i as f32 / 48000.0, seed as f32 / u32::MAX as f32 - 0.5);
+                let kick = if h % 3 == 1 { (t * 340.0).sin() * (t / 0.004).min(1.0) * (-t * 14.0).exp() } else { 0.0 };
+                x[h * 12_000 + i] = noise * (-t * 90.0).exp() * 0.02 + kick * 0.8;
+            }
+        }
+        let found = starts(&x, 48000.0, 0.3);
+        assert!([1, 4, 7].iter().all(|h| found.iter().any(|f| f.abs_diff(h * 12_000) < 240)), "{found:?}");
+        // A steady deep note begins once.
+        let bass: Vec<f32> =
+            (0..96_000).map(|i| if i < 9600 { 0.0 } else { (i as f32 * 0.0065).sin() * 0.5 }).collect();
+        assert_eq!(starts(&bass, 48000.0, 0.5).len(), 1);
+    }
+
+    #[test]
+    fn a_sampler_follows_the_tempo_and_moves_its_pitch() {
+        let x = tone(4);
+        let s = Sampler { file_bpm: 120.0, shift: 12.0, ..Sampler::default() };
+        let out = Plan::sampler(&s, &x, 90.0).unwrap().run(&x);
+        assert!((out.frames.len() as f64 / 48000.0 - 4.0 * 120.0 / 90.0).abs() < 0.001);
+        assert!((hz(&out) - 880.0).abs() < 4.0, "{}", hz(&out));
+        assert!(Plan::sampler(&Sampler { shift: 0.0, ..s }, &x, 120.0).is_none());
     }
 }

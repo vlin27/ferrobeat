@@ -132,6 +132,7 @@ impl App {
                     bar(ui, |ui| self.curve_header(ui));
                     self.curve(ui);
                 }
+                Editor::Sampler => self.sampler_page(ui),
                 Editor::Audio => {
                     Frame::new().inner_margin(8.0).show(ui, |ui| {
                         if self.playlist.chosen.is_none() {
@@ -151,6 +152,7 @@ impl App {
             (Editor::Piano, "Notes", "A piano on its side, to draw notes with their pitch and length (F7)"),
             (Editor::Curve, "Curve", "How a setting changes during the song (F8)"),
             (Editor::Audio, "Audio", "Pitch, speed and fades of a recording"),
+            (Editor::Sampler, "Sampler", "The recording a sampler plays, to trim, loop and slice"),
         ] {
             ui.selectable_value(&mut self.editor, e, name).on_hover_text(tip);
         }
@@ -158,7 +160,7 @@ impl App {
         if matches!(self.editor, Editor::Steps | Editor::Piano) {
             self.pattern_menu(ui);
         }
-        if self.editor == Editor::Piano {
+        if matches!(self.editor, Editor::Piano | Editor::Sampler) {
             self.channel_menu(ui);
         }
         if self.editor == Editor::Steps {
