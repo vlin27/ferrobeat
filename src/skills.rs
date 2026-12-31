@@ -100,6 +100,10 @@ fn kinds(style: &Style) -> &'static [Recipe] {
 fn names(r: &[Recipe]) -> String {
     r.iter().map(|r| r.name.as_str()).collect::<Vec<_>>().join(", ")
 }
+/// Whether the text says this word or another name for it.
+pub fn says(word: &str, text: &str) -> bool {
+    BOOK.words.iter().find(|w| w.name == word).is_some_and(|w| best([w].into_iter(), text).is_some())
+}
 fn word(text: &str) -> Result<&'static Recipe, String> {
     best(BOOK.words.iter(), text)
         .map(|x| x.0)
@@ -109,10 +113,20 @@ fn word(text: &str) -> Result<&'static Recipe, String> {
 /// The recipes that a call of start_song asks for: its song type first, then the words.
 pub fn asked(style: &Style, a: &Value) -> Result<Vec<&'static Recipe>, String> {
     let all = kinds(style);
+    // A subgenre or mood given as the song type has already become the style.
+    let own_name =
+        |k: &String| style.called(k) || style.mood.as_ref().is_some_and(|m| m.eq_ignore_ascii_case(k.trim()));
     let kind = match tools::arg::<String>(a, "kind")? {
-        Some(k) => Some(best(all.iter(), &k).ok_or_else(|| {
-            format!("'{k}' is not a song type of {}. Use: {}, or leave it out", style.name, names(all))
-        })?),
+        Some(k) => match best(all.iter(), &k) {
+            None if !own_name(&k) => {
+                return Err(format!(
+                    "'{k}' is not a song type of {}. Use: {}, or leave it out",
+                    style.name,
+                    names(all)
+                ));
+            }
+            found => found,
+        },
         None => best(all.iter(), &tools::need::<String>(a, "style")?),
     };
     let words = tools::arg::<Vec<String>>(a, "words")?.unwrap_or_default();
@@ -457,7 +471,10 @@ pub static SKILLS: LazyLock<Vec<Skill>> = LazyLock::new(|| {
         .map(|text| Skill { name: field(&text, "name"), description: field(&text, "description"), text })
         .collect();
     all.push(words_skill());
-    all.extend(BOOK.genres.iter().filter_map(|g| Some(genre_skill(g, styles::named(&g.style)?))));
+    all.extend(BOOK.genres.iter().filter_map(|g| {
+        let s = styles::named(&g.style)?;
+        s.mood.is_none().then(|| genre_skill(g, s))
+    }));
     all
 });
 
@@ -469,8 +486,10 @@ fn slug(name: &str) -> String {
     let plain: String = name.to_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
     plain.split('-').filter(|w| !w.is_empty()).collect::<Vec<_>>().join("-")
 }
-fn genre_name(style: &str) -> String {
-    format!("genre-{}", slug(style))
+/// The skill of a style. A mood is told in the skill of its genre.
+fn genre_name(s: &Style) -> String {
+    let name = s.mood.as_ref().and(s.of.as_ref()).unwrap_or(&s.name);
+    format!("genre-{}", slug(name))
 }
 
 fn plain(v: &Value) -> String {
@@ -540,11 +559,35 @@ fn words_skill() -> Skill {
 fn genre_skill(g: &Genre, s: &Style) -> Skill {
     let list = |v: &[String]| v.iter().map(|x| format!("- {x}\n")).collect::<String>();
     let mut b = format!("# {}\n\n{}.\n\n## What makes it this genre\n{}\n", g.style, s.about(), list(&g.defines));
+    if let Some(of) = &s.of {
+        b += &format!("This is a subgenre of {of}, with its own drums, chords and sounds.\n\n");
+    }
+    for sub in styles::subgenres(s) {
+        b += &format!("Its subgenre {} has its own skill, `{}`: {}.\n\n", sub.name, genre_name(sub), sub.about());
+    }
     b += &format!("## Starting point\n{}\n", s.facts());
     b += "## Song types\nGive one as `kind` in `start_song`, or as `recipe` in `apply_recipe` for a song that is open. \
           All the settings below are then made for you. They are starting points, not rules: move them when the person's words ask for it.\n\n";
     for k in &g.kinds {
         b += &format!("### {}\n{}\n", k.name, recipe(k));
+    }
+    for m in styles::moods(s) {
+        let Some(d) = BOOK.genres.iter().find(|x| x.style == m.name) else { continue };
+        let mood = m.mood.as_deref().unwrap_or("");
+        b += &format!(
+            "## The mood {mood}\n{}. This is a mood of {}, not a genre of its own. It changes the drums, bass, chords and sounds, \
+             so give `start_song` the `style` \"{}\", or this genre with \"{mood}\" in `words`. For a song that is open, use the word {mood}.\n\n{}\n{}\n",
+            m.about(),
+            g.style,
+            m.name,
+            list(&d.defines),
+            m.facts()
+        );
+        for k in &d.kinds {
+            b += &format!("### {}\n{}\n", k.name, recipe(k));
+        }
+        b += &format!("Avoid in this mood:\n{}\nCheck in this mood:\n{}", list(&d.avoid), list(&d.check));
+        b += &format!("- Usual loudness: about {} LUFS.\n\nDetails to suggest:\n{}\n", m.loudness(), list(&d.details));
     }
     b += &format!("## Avoid\n{}\n## Check at the end\n{}", list(&g.avoid), list(&g.check));
     b += &format!("- Usual loudness: about {} LUFS.\n\n", s.loudness());
@@ -567,7 +610,7 @@ fn genre_skill(g: &Genre, s: &Style) -> Skill {
         g.style,
         s.about()
     );
-    skill(genre_name(&g.style), what, b)
+    skill(genre_name(s), what, b)
 }
 
 /// The tool get_skill.
@@ -583,16 +626,21 @@ pub fn get(a: &Value) -> Result<Value, String> {
         return Ok(json!({"name": s.name, "skill": s.body()}));
     }
     if let Some(s) = styles::find(&asked) {
-        let name = genre_name(&s.name);
+        let name = genre_name(s);
         let found = SKILLS.iter().find(|x| x.name == name).ok_or("That genre has no skill yet. Use get_style.")?;
         let mut v = json!({"name": name, "skill": found.body()});
         let mut note = vec![];
         if let Some((k, _)) = best(kinds(s).iter(), &asked) {
             note.push(format!("'{asked}' is the song type {}. Use it as 'kind'.", k.name));
         }
+        if let Some(m) = &s.mood {
+            note.push(format!("Use the part 'The mood {m}' and give start_song the style '{}'.", s.name));
+        }
         // What is left of the request once the genre is known, such as 90s or dark.
         let text = styles::words(&asked);
-        let has = |r: &&Recipe| r.also.iter().chain([&r.name]).any(|n| text.contains(&styles::words(n)));
+        let has = |r: &&Recipe| {
+            s.mood.as_ref() != Some(&r.name) && r.also.iter().chain([&r.name]).any(|n| text.contains(&styles::words(n)))
+        };
         let more: Vec<_> = BOOK.words.iter().filter(has).map(|r| format!("\"{}\"", r.name)).collect();
         if !more.is_empty() {
             note.push(format!(
@@ -608,7 +656,8 @@ pub fn get(a: &Value) -> Result<Value, String> {
     if best(BOOK.words.iter(), &asked).is_some() {
         let mut v = get(&json!({"name": "sound-words"}))?;
         if word(&asked).is_ok_and(|w| !w.name.eq_ignore_ascii_case(asked.trim())) {
-            let all: Vec<_> = BOOK.genres.iter().map(|g| g.style.as_str()).collect();
+            let genre = |g: &&Genre| styles::named(&g.style).is_some_and(|s| s.mood.is_none());
+            let all: Vec<_> = BOOK.genres.iter().filter(genre).map(|g| g.style.as_str()).collect();
             v["song_type"] = json!(format!(
                 "No genre was recognised in '{asked}', only a word for the feeling, so here is what the words do. For a new song, call this again with the nearest genre: {}.",
                 all.join(", ")
@@ -638,7 +687,11 @@ mod tests {
 
     #[test]
     fn every_genre_has_a_skill() {
-        assert_eq!(SKILLS.len(), WRITTEN.len() + 1 + styles::all().len(), "a style without a skill, or the reverse");
+        assert_eq!(
+            SKILLS.len(),
+            WRITTEN.len() + 1 + styles::all().iter().filter(|s| s.mood.is_none()).count(),
+            "a style without a skill, or the reverse"
+        );
         for g in &BOOK.genres {
             assert!(g.details.len() >= 5, "{} has too few examples to show", g.style);
         }
@@ -780,7 +833,8 @@ mod tests {
         for (asked, name) in [
             ("make-a-song", "make-a-song"),
             ("Make a song", "make-a-song"),
-            ("some dark liquid dnb please", "genre-dark-liquid"),
+            ("some dark liquid dnb please", "genre-liquid-drum-and-bass"),
+            ("genre-dark-liquid", "genre-liquid-drum-and-bass"),
             ("neurofunk", "genre-drum-and-bass"),
             ("R&B", "genre-r-b"),
             ("punchy", "sound-words"),
@@ -789,6 +843,9 @@ mod tests {
         ] {
             assert_eq!(get(&json!({"name": asked})).unwrap()["name"], name, "{asked}");
         }
+        let dark = get(&json!({"name": "dark liquid"})).unwrap();
+        assert!(dark["song_type"].as_str().unwrap().contains("The mood Dark"));
+        assert!(dark["skill"].as_str().unwrap().contains("## The mood Dark"));
         assert!(get(&json!({"name": "neurofunk"})).unwrap()["song_type"].as_str().unwrap().contains("Neurofunk"));
         let lost = get(&json!({"name": "a sad song for my son"})).unwrap();
         assert!(lost["song_type"].as_str().unwrap().contains("No genre"));

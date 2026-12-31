@@ -57,6 +57,13 @@ fn center() -> i32 {
 #[derive(Serialize, Deserialize)]
 pub struct Style {
     pub name: String,
+    /// The genre this is a subgenre of.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub of: Option<String>,
+    /// Set when this is no genre but `of` played in a mood, with other drums, chords and sounds.
+    /// It is the name of a word in genres.json.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mood: Option<String>,
     also: Vec<String>,
     about: String,
     /// Slowest, usual and fastest.
@@ -133,7 +140,48 @@ pub fn find(text: &str) -> Option<&'static Style> {
         own.max(skills::score(&s.name, &text))
     };
     let best = BOOK.styles.iter().rev().max_by_key(|s| score(s))?;
-    (score(best) > 0).then_some(best)
+    let found = (score(best) > 0).then_some(best)?;
+    // "Dark and slow liquid" means the mood too, unless a song type of the genre itself is named.
+    let own_kind = skills::score(&found.name, &text) > 0;
+    let mood = moods(found).find(|s| s.mood.as_deref().is_some_and(|m| !own_kind && skills::says(m, &text)));
+    Some(mood.unwrap_or(found))
+}
+/// The genre as it is played in a mood.
+pub fn moods(s: &Style) -> impl Iterator<Item = &'static Style> {
+    BOOK.styles.iter().filter(move |x| x.mood.is_some() && x.of.as_ref() == Some(&s.name))
+}
+pub fn subgenres(s: &Style) -> impl Iterator<Item = &'static Style> {
+    BOOK.styles.iter().filter(move |x| x.mood.is_none() && x.of.as_ref() == Some(&s.name))
+}
+/// The genres and subgenres, without their moods.
+fn genres() -> impl Iterator<Item = &'static Style> {
+    BOOK.styles.iter().filter(|s| s.mood.is_none())
+}
+impl Style {
+    /// Whether the text is this style's name.
+    pub fn called(&self, text: &str) -> bool {
+        let text = words(text);
+        self.also.iter().chain([&self.name]).any(|n| words(n) == text)
+    }
+    /// The subgenre or mood that `kind` and `words` point to, or this style itself.
+    fn narrowed(&'static self, a: &Value) -> Result<&'static Style, String> {
+        let kind = tools::arg::<String>(a, "kind")?;
+        let mut s = self;
+        if let Some(k) = kind.as_deref().filter(|k| skills::score(&s.name, k) == 0) {
+            let inside: Vec<_> = subgenres(s).chain(moods(s)).chain(subgenres(s).flat_map(moods)).collect();
+            let fits = |x: &&&Style| {
+                x.called(k)
+                    || skills::score(&x.name, k) > 0
+                    || x.mood.as_ref().is_some_and(|m| m.eq_ignore_ascii_case(k))
+            };
+            s = inside.iter().find(fits).copied().unwrap_or(s);
+        }
+        let words = tools::arg::<Vec<String>>(a, "words")?.unwrap_or_default();
+        let own_kind = kind.is_some_and(|k| skills::score(&s.name, &k) > 0)
+            || skills::score(&s.name, &tools::need::<String>(a, "style")?) > 0;
+        let said = |x: &&Style| x.mood.as_deref().is_some_and(|m| words.iter().any(|w| skills::says(m, w)));
+        Ok(moods(s).find(|x| !own_kind && said(x)).unwrap_or(s))
+    }
 }
 pub fn named(name: &str) -> Option<&'static Style> {
     BOOK.styles.iter().find(|s| s.name == name)
@@ -178,7 +226,7 @@ impl Style {
 fn need_style(a: &Value) -> Result<&'static Style, String> {
     let name: String = tools::need(a, "style")?;
     find(&name).ok_or_else(|| {
-        let known: Vec<_> = BOOK.styles.iter().map(|s| s.name.as_str()).collect();
+        let known: Vec<_> = genres().map(|s| s.name.as_str()).collect();
         format!(
             "'{name}' is not a style here. Pick the nearest of these and change what differs, or build it by hand: {}",
             known.join(", ")
@@ -189,7 +237,17 @@ fn need_style(a: &Value) -> Result<&'static Style, String> {
 pub fn guide(a: &Value, own: &[Preset]) -> Result<Value, String> {
     tools::no_strangers(a, &["style"])?;
     if a.get("style").is_none() {
-        let all = BOOK.styles.iter().map(|s| json!({"name": s.name, "also": s.also, "about": s.about, "bpm": s.bpm}));
+        let all = genres().map(|s| {
+            let mut v = json!({"name": s.name, "also": s.also, "about": s.about, "bpm": s.bpm});
+            if let Some(of) = &s.of {
+                v["subgenre_of"] = json!(of);
+            }
+            let moods: Vec<_> = moods(s).map(|m| json!({"mood": m.mood, "style": m.name, "about": m.about})).collect();
+            if !moods.is_empty() {
+                v["moods"] = json!(moods);
+            }
+            v
+        });
         return Ok(json!({"styles": all.collect::<Vec<_>>()}));
     }
     let s = need_style(a)?;
@@ -693,7 +751,7 @@ pub const START_ARGS: [&str; 17] = [
 /// Builds a whole song in a style over the one in `p`. Everything not asked for is chosen by dice.
 pub fn start(p: &mut Project, a: &Value, own: &[Preset]) -> Result<Value, String> {
     tools::no_strangers(a, &START_ARGS)?;
-    let style = need_style(a)?;
+    let style = need_style(a)?.narrowed(a)?;
     let recipes = skills::asked(style, a)?;
     // A bass sound that the caller names is taken as it is.
     let own_bass = a["sounds"]["bass"].is_string();
@@ -1471,7 +1529,12 @@ mod tests {
     fn loose_words_find_the_right_style() {
         for (text, name) in [
             ("a dnb song", "Drum and bass"),
-            ("dark liquid dnb", "Dark liquid"),
+            ("dark liquid dnb", "Liquid drum and bass, dark"),
+            ("Dark liquid", "Liquid drum and bass, dark"),
+            ("liquid drum and bass, dark", "Liquid drum and bass, dark"),
+            ("something liquid, but gloomy", "Liquid drum and bass, dark"),
+            ("dark jazzy liquid", "Liquid drum and bass"),
+            ("dark dnb", "Drum and bass"),
             ("warm liquid dnb", "Liquid drum and bass"),
             ("something like UK drill please", "Drill"),
             ("Lo-Fi beat to study to", "Lo-fi"),
@@ -1483,6 +1546,30 @@ mod tests {
             assert_eq!(find(text).map(|s| s.name.as_str()), Some(name), "{text}");
         }
         assert!(find("polka").is_none());
+    }
+
+    #[test]
+    fn a_mood_is_no_genre_but_still_leads_to_its_sound() {
+        let made = |v: Value| make(v).1["style"].as_str().unwrap().to_string();
+        let dark = "Liquid drum and bass, dark";
+        assert_eq!(made(json!({"style": "Dark liquid"})), dark);
+        assert_eq!(made(json!({"style": "liquid dnb", "words": ["Dark"]})), dark);
+        assert_eq!(made(json!({"style": "liquid dnb", "kind": "Deep and minimal"})), dark);
+        assert_eq!(made(json!({"style": "Drum and bass", "kind": "dark liquid"})), dark);
+        assert_eq!(made(json!({"style": "Drum and bass", "kind": "Liquid drum and bass"})), "Liquid drum and bass");
+        assert_eq!(
+            made(json!({"style": "liquid dnb", "kind": "Jazzy liquid", "words": ["Dark"]})),
+            "Liquid drum and bass"
+        );
+        assert_eq!(made(json!({"style": "liquid dnb", "words": ["Warm"]})), "Liquid drum and bass");
+        let list = guide(&json!({}), &[]).unwrap()["styles"].as_array().unwrap().clone();
+        assert!(list.iter().all(|s| s["name"] != dark));
+        let liquid = list.iter().find(|s| s["name"] == "Liquid drum and bass").unwrap();
+        assert_eq!((&liquid["subgenre_of"], &liquid["moods"][0]["mood"]), (&json!("Drum and bass"), &json!("Dark")));
+        for s in &BOOK.styles {
+            assert!(s.of.as_deref().is_none_or(|o| named(o).is_some_and(|o| o.mood.is_none())), "{}", s.name);
+            assert!(s.mood.is_none() || s.of.is_some(), "{} is a mood of nothing", s.name);
+        }
     }
 
     #[test]

@@ -228,7 +228,7 @@
    "light": ["Hat", "Ride"],
    "forms": ["drop", "drop_early"],
    "loudness": -10,
-   "tips": "Darker and heavier: Reese or Growl bass, no major chords, fewer pads. Lighter: use the liquid style. Keep the snare on beats 2 and 4 and the bass below 100 Hz in mono.",
+   "tips": "Darker and heavier: Reese or Growl bass, no major chords, fewer pads. Lighter: use the subgenre Liquid drum and bass. Keep the snare on beats 2 and 4 and the bass below 100 Hz in mono.",
    "parts": {
     "bass": {"sounds": ["Reese bass", "Growl bass", "Wobble bass"], "rows": ["1=====1=--1=1===1===--8=1===n===", "1==1==1=--1==1==1==3==1=--5==n==", "1=======--1=====1=====5=--1==n=="], "low": 29, "mono": true, "glide": 0.05, "sub": true, "fx": {"eq_on": true, "high": -6}},
     "chords": {"sounds": ["Dark piano", "Suitcase piano", "Soft piano"], "rows": ["X-----x---------", "x---------X-----"], "center": 62},
@@ -246,6 +246,7 @@
   },
   {
    "name": "Liquid drum and bass",
+   "of": "Drum and bass",
    "also": ["liquid", "liquid dnb", "liquid drum and bass", "soulful dnb", "atmospheric dnb", "intelligent dnb"],
    "about": "Smooth, musical drum and bass: rolling breaks, warm sub, piano and pads",
    "bpm": [172, 174, 175],
@@ -262,7 +263,7 @@
    "light": ["Hat", "Shaker"],
    "forms": ["drop", "drop_early"],
    "loudness": -10,
-   "tips": "For a dark, cold track use the Dark liquid style. Warm liquid: electric piano, strings and flute, brighter filters. Vary the ghost snares; they make the break roll.",
+   "tips": "For a dark, cold track add the word Dark: it brings other drums, bass and chords. Warm liquid: electric piano, strings and flute, brighter filters. Vary the ghost snares; they make the break roll.",
    "parts": {
     "bass": {"sounds": ["Sub bass"], "rows": ["1========-1====-1======-1==-n===", "1=======--1===5-1=====-8-1===n==", "1=========1=====1=======1===5==="], "low": 28, "mono": true, "glide": 0.05},
     "chords": {"sounds": ["Grand piano", "Soft piano", "Electric piano", "Suitcase piano", "Dark piano"], "rows": ["X=====-x==--x====-x==-x====-----", "X=========--x===----x=====------", "x===============--x=====x======="], "center": 64, "strum": 0.12},
@@ -281,8 +282,10 @@
    "duck": ["bass", "pad"]
   },
   {
-   "name": "Dark liquid",
-   "also": ["dark liquid dnb", "dark liquid drum and bass", "deep dnb", "deep drum and bass", "minimal dnb"],
+   "name": "Liquid drum and bass, dark",
+   "of": "Liquid drum and bass",
+   "mood": "Dark",
+   "also": ["dark liquid", "dark liquid dnb", "dark liquid drum and bass", "deep dnb", "deep drum and bass", "minimal dnb"],
    "about": "Cold, sparse drum and bass: a long, very low bass note, few drums, piano far away",
    "bpm": [172, 174, 175],
    "swing": [0.04, 0.08],
