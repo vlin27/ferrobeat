@@ -569,9 +569,13 @@ impl App {
         if !path.is_absolute() || !path.extension().is_some_and(|e| e == files::EXT) {
             return Err("Give the full path of a .fbeat file. import_midi reads MIDI files.".into());
         }
-        let p = files::load(&path)?;
+        let (p, strange) = files::load_checked(&path)?;
         self.replace(p, Some(path.clone()));
         self.say(format!("AI: opened {}.", path.display()));
-        Ok(json!({"done": format!("Opened {}", path.display())}))
+        let mut r = json!({"done": format!("Opened {}", path.display())});
+        if !strange.is_empty() {
+            r["warnings"] = json!(strange);
+        }
+        Ok(r)
     }
 }

@@ -31,8 +31,22 @@ Change that one setting and nothing else. Say what it was and what it is now.
 | Some notes of a track louder or quieter | `change_notes` for velocity. On a track with a strong compressor that hardly helps: use `write_automation` on its volume for those bars |
 | Other notes, rhythm, chords | `get_pattern`, then `write_notes` or `change_notes` |
 | Longer, shorter, another order, a break | `change_section` and `write_clips` |
-| A filter that opens, a fade | `write_automation` |
+| A filter that opens, a fade | `write_automation`, see "Settings that move" below |
 | Tempo or swing | `set_song` |
+
+## Settings that move
+`write_automation` takes values in the setting's own units: volume 0 to 1.25, pan -1 to 1, pitch -24 to 24, tempo 20 to 400.
+- Before the first point the setting keeps its own value. After the last point it stays at the last value for the rest of the song. To lower a volume for 4 bars only, add a point that brings it back.
+- A song file (.fbeat) holds heights from 0 to 1 of the range instead. There a volume of 0.84 is 0.84 / 1.25 = 0.672.
+
+On a Super Synth, every setting that `get_sounds` with settings "super_synth" lists with 'from' and 'to' accepts a curve:
+- The plain names, such as level, tune, attack, brightness, drive, vibrato.
+- osc1. to osc6., over1. and over2., filter1. and filter2., gate., line., lfo1. to lfo6., env1. to env6., macro1 to macro8, pad.x and pad.y. The same with stack2. to stack4. in front, and stack2.volume_ and its like.
+- An effect inside it: fx, its slot, a dot and the setting, such as fx1.reverb_mix.
+
+Words, switches and lists do not: osc1.wave, filter1.on, gate.steps, chord, links. To move how much a wobble does, link a macro as its `by` and automate the macro.
+Most are heard inside a held note. length, release, strum, voices and the key and loudness limits of a stacked synth are not: they change later notes or the note's end. A setting whose part is off or unused moves without a sound, such as over1.swirl_rate while over1.swirl is 0.
+For a held note that changes: filter1.cutoff or over1.tilt for brightness, over1.sides for width. over1.place blends between frames and does little while the filter or the tilt hides the upper overtones.
 
 ## A loose wish
 "Darker", "more punch", "too muddy", "it sounds cheap": use `apply_recipe` with that word. It turns the right knobs on the right tracks and reports each one, before and after. Give `tracks` to limit it, such as ["bass"]. The skill `sound-words` lists all words. If a word can mean two things, ask which.

@@ -861,10 +861,14 @@ impl App {
             self.replace(Project::empty(), None);
             return self.import_midi(path);
         }
-        match files::load(path) {
-            Ok(p) => {
+        match files::load_checked(path) {
+            Ok((p, strange)) => {
                 self.replace(p, Some(path.into()));
-                self.say(format!("Opened {}.", path.display()));
+                strange.iter().for_each(|s| eprintln!("Warning: {s}"));
+                self.say(match strange.first() {
+                    Some(s) => format!("Opened {}. Not all of it was understood. {s}", path.display()),
+                    None => format!("Opened {}.", path.display()),
+                });
             }
             Err(e) => self.fail(e),
         }
@@ -939,8 +943,10 @@ impl App {
         });
     }
     fn export_dialog(&self, ctx: &Context, ext: &'static str, song: bool, tracks: bool) {
+        let pattern = (!song).then(|| self.project.patterns[self.pattern].name.as_str());
+        let name = export_name(self.path.as_deref(), pattern, ext);
         self.dialog(ctx, move |d| {
-            let p = d.add_filter(ext.to_uppercase(), &[ext]).set_file_name(format!("song.{ext}")).save_file()?;
+            let p = d.add_filter(ext.to_uppercase(), &[ext]).set_file_name(name).save_file()?;
             Some(Job::Export(with_ext(p, ext), song, tracks))
         });
     }
@@ -1178,8 +1184,9 @@ impl App {
                     self.export_dialog(&ctx, "wav", true, true);
                 }
                 if ui.button("Export notes to MIDI...").clicked() {
-                    self.dialog(&ctx, |d| {
-                        let p = d.add_filter("MIDI file", &["mid"]).set_file_name("song.mid").save_file()?;
+                    let name = export_name(self.path.as_deref(), None, "mid");
+                    self.dialog(&ctx, move |d| {
+                        let p = d.add_filter("MIDI file", &["mid"]).set_file_name(name).save_file()?;
                         Some(Job::MidiOut(with_ext(p, "mid")))
                     });
                 }
@@ -1595,6 +1602,17 @@ fn with_ext(p: PathBuf, ext: &str) -> PathBuf {
     s.into()
 }
 
+/// The file name an export starts from: the project's own, or "song" before its first save.
+/// One pattern adds its name, so that it doesn't land on the whole song's file.
+fn export_name(project: Option<&Path>, pattern: Option<&str>, ext: &str) -> String {
+    let stem = project.and_then(|p| p.file_stem()).map_or("song".into(), |s| s.to_string_lossy());
+    let Some(pattern) = pattern else { return format!("{stem}.{ext}") };
+    // Windows allows none of these in a file name.
+    let name: String = pattern.chars().filter(|c| !c.is_control() && !r#"<>:"/\|?*"#.contains(*c)).take(80).collect();
+    let name = if name.trim().is_empty() { "pattern" } else { name.trim() };
+    format!("{stem} - {name}.{ext}")
+}
+
 impl eframe::App for App {
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         self.ai = None;
@@ -1689,5 +1707,22 @@ impl eframe::App for App {
             || self.levels[0][0] > 0.0005
             || self.shared.voices.load(Relaxed) > 0;
         ctx.request_repaint_after_secs(if busy { 1.0 / 60.0 } else { 0.1 });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn exports_are_named_after_the_project() {
+        let song = Some(Path::new("/songs/Dark liquid - 25b.fbeat"));
+        assert_eq!(export_name(song, None, "wav"), "Dark liquid - 25b.wav");
+        assert_eq!(export_name(Some(Path::new("mix v1.2.fbeat")), None, "mid"), "mix v1.2.mid");
+        assert_eq!(export_name(None, None, "flac"), "song.flac");
+        assert_eq!(export_name(song, Some("Bass pulses in"), "wav"), "Dark liquid - 25b - Bass pulses in.wav");
+        assert_eq!(export_name(song, Some(" Drums: A/B? "), "wav"), "Dark liquid - 25b - Drums AB.wav");
+        assert_eq!(export_name(song, Some("??"), "wav"), "Dark liquid - 25b - pattern.wav");
+        assert_eq!(export_name(None, Some("Pattern 1"), "wav"), "song - Pattern 1.wav");
     }
 }
