@@ -456,7 +456,9 @@ pub fn list() -> Value {
             "Make one setting move over time while the song plays. Replaces the curves that setting has; an empty list removes them. \
              Give 'channel' or 'insert', and a setting with a number that get_sounds lists there, or volume, pan, or for channels pitch. \
              An effect has to be on the insert first. If there are several of its kind, 'slot' says which one, by its number from get_song. \
-             'send_3' is the amount an insert sends to insert 3. For the song's tempo in BPM, give only the setting 'tempo'.",
+             'send_3' is the amount an insert sends to insert 3. For the song's tempo in BPM, give only the setting 'tempo'. \
+             Before the first point the setting keeps its own value. After the last point it stays at that point's value to the end of the song, \
+             so add a last point that brings it back.",
             json!({"channel": int, "insert": int, "slot": int, "setting": text, "lane": lane, "points": {"type": "array", "items": {"type": "object", "properties": {
                 "bar": {"type": "number", "minimum": 0, "description": "Counted in bars from 0"},
                 "value": {"type": "number", "description": "In the setting's own units"},
@@ -2476,6 +2478,34 @@ mod tests {
         assert_eq!(p.patterns[0].steps, 32);
         call(&mut p, "write_clips", json!({"clips": [{"pattern": 0, "lane": 1, "bar": 2, "bars": 4}]})).unwrap();
         assert_eq!(p.clips, [Clip::new(0, 1, 2 * BAR, 4 * BAR)]);
+    }
+
+    /// The skill change-a-song says so.
+    #[test]
+    fn every_super_synth_number_takes_a_curve() {
+        let mut p = Project::demo();
+        let mut s = SuperSynth::default();
+        turn_synth(&mut s, &json!({"stack": 2, "effects": [{"kind": "Reverb"}]})).unwrap();
+        let fx = s.core.fx[0].id;
+        p.channels[0].instrument = Instrument::SuperSynth(Box::new(s));
+        let mut names: Vec<String> = ["osc6.level", "over2.tilt", "filter2.cutoff", "lfo6.rate", "env6.attack", "macro8", "stack2.osc1.level"].map(String::from).into();
+        names.push(format!("fx{fx}.reverb_mix"));
+        for (k, v) in SuperSynth::describe().as_object().unwrap() {
+            if v.get("from").is_some() {
+                names.push(k.clone());
+            }
+            for (n, x) in v["settings"].as_object().into_iter().flatten().filter(|x| x.1.get("from").is_some()) {
+                names.push(if k == "stack2.volume_" { format!("stack2.{n}_") } else { format!("{k}.{n}") });
+                assert!(x.get("to").is_some());
+            }
+        }
+        assert!(names.len() > 100);
+        let none = |n: &&String| auto::setting(&mut p, &Owner::Channel(0).target(n)).is_none();
+        let refused: Vec<_> = names.iter().filter(none).collect();
+        assert!(refused.is_empty(), "{refused:?}");
+        for n in ["osc1.wave", "filter1.on", "gate.steps", "chord", "links"] {
+            assert!(auto::setting(&mut p, &Owner::Channel(0).target(n)).is_none(), "{n}");
+        }
     }
 
     #[test]
