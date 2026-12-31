@@ -939,8 +939,9 @@ impl App {
         });
     }
     fn export_dialog(&self, ctx: &Context, ext: &'static str, song: bool, tracks: bool) {
+        let name = export_name(self.path.as_deref(), ext);
         self.dialog(ctx, move |d| {
-            let p = d.add_filter(ext.to_uppercase(), &[ext]).set_file_name(format!("song.{ext}")).save_file()?;
+            let p = d.add_filter(ext.to_uppercase(), &[ext]).set_file_name(name).save_file()?;
             Some(Job::Export(with_ext(p, ext), song, tracks))
         });
     }
@@ -1178,8 +1179,9 @@ impl App {
                     self.export_dialog(&ctx, "wav", true, true);
                 }
                 if ui.button("Export notes to MIDI...").clicked() {
-                    self.dialog(&ctx, |d| {
-                        let p = d.add_filter("MIDI file", &["mid"]).set_file_name("song.mid").save_file()?;
+                    let name = export_name(self.path.as_deref(), "mid");
+                    self.dialog(&ctx, move |d| {
+                        let p = d.add_filter("MIDI file", &["mid"]).set_file_name(name).save_file()?;
                         Some(Job::MidiOut(with_ext(p, "mid")))
                     });
                 }
@@ -1595,6 +1597,12 @@ fn with_ext(p: PathBuf, ext: &str) -> PathBuf {
     s.into()
 }
 
+/// The file name an export starts from: the project's own, or "song" before its first save.
+fn export_name(project: Option<&Path>, ext: &str) -> String {
+    let stem = project.and_then(|p| p.file_stem()).map_or("song".into(), |s| s.to_string_lossy());
+    format!("{stem}.{ext}")
+}
+
 impl eframe::App for App {
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         self.ai = None;
@@ -1689,5 +1697,17 @@ impl eframe::App for App {
             || self.levels[0][0] > 0.0005
             || self.shared.voices.load(Relaxed) > 0;
         ctx.request_repaint_after_secs(if busy { 1.0 / 60.0 } else { 0.1 });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn exports_are_named_after_the_project() {
+        assert_eq!(export_name(Some(Path::new("/songs/Dark liquid - 25b.fbeat")), "wav"), "Dark liquid - 25b.wav");
+        assert_eq!(export_name(Some(Path::new("mix v1.2.fbeat")), "mid"), "mix v1.2.mid");
+        assert_eq!(export_name(None, "flac"), "song.flac");
     }
 }
