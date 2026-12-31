@@ -939,7 +939,8 @@ impl App {
         });
     }
     fn export_dialog(&self, ctx: &Context, ext: &'static str, song: bool, tracks: bool) {
-        let name = export_name(self.path.as_deref(), ext);
+        let pattern = (!song).then(|| self.project.patterns[self.pattern].name.as_str());
+        let name = export_name(self.path.as_deref(), pattern, ext);
         self.dialog(ctx, move |d| {
             let p = d.add_filter(ext.to_uppercase(), &[ext]).set_file_name(name).save_file()?;
             Some(Job::Export(with_ext(p, ext), song, tracks))
@@ -1179,7 +1180,7 @@ impl App {
                     self.export_dialog(&ctx, "wav", true, true);
                 }
                 if ui.button("Export notes to MIDI...").clicked() {
-                    let name = export_name(self.path.as_deref(), "mid");
+                    let name = export_name(self.path.as_deref(), None, "mid");
                     self.dialog(&ctx, move |d| {
                         let p = d.add_filter("MIDI file", &["mid"]).set_file_name(name).save_file()?;
                         Some(Job::MidiOut(with_ext(p, "mid")))
@@ -1598,9 +1599,14 @@ fn with_ext(p: PathBuf, ext: &str) -> PathBuf {
 }
 
 /// The file name an export starts from: the project's own, or "song" before its first save.
-fn export_name(project: Option<&Path>, ext: &str) -> String {
+/// One pattern adds its name, so that it doesn't land on the whole song's file.
+fn export_name(project: Option<&Path>, pattern: Option<&str>, ext: &str) -> String {
     let stem = project.and_then(|p| p.file_stem()).map_or("song".into(), |s| s.to_string_lossy());
-    format!("{stem}.{ext}")
+    let Some(pattern) = pattern else { return format!("{stem}.{ext}") };
+    // Windows allows none of these in a file name.
+    let name: String = pattern.chars().filter(|c| !c.is_control() && !r#"<>:"/\|?*"#.contains(*c)).take(80).collect();
+    let name = if name.trim().is_empty() { "pattern" } else { name.trim() };
+    format!("{stem} - {name}.{ext}")
 }
 
 impl eframe::App for App {
@@ -1706,8 +1712,13 @@ mod tests {
 
     #[test]
     fn exports_are_named_after_the_project() {
-        assert_eq!(export_name(Some(Path::new("/songs/Dark liquid - 25b.fbeat")), "wav"), "Dark liquid - 25b.wav");
-        assert_eq!(export_name(Some(Path::new("mix v1.2.fbeat")), "mid"), "mix v1.2.mid");
-        assert_eq!(export_name(None, "flac"), "song.flac");
+        let song = Some(Path::new("/songs/Dark liquid - 25b.fbeat"));
+        assert_eq!(export_name(song, None, "wav"), "Dark liquid - 25b.wav");
+        assert_eq!(export_name(Some(Path::new("mix v1.2.fbeat")), None, "mid"), "mix v1.2.mid");
+        assert_eq!(export_name(None, None, "flac"), "song.flac");
+        assert_eq!(export_name(song, Some("Bass pulses in"), "wav"), "Dark liquid - 25b - Bass pulses in.wav");
+        assert_eq!(export_name(song, Some(" Drums: A/B? "), "wav"), "Dark liquid - 25b - Drums AB.wav");
+        assert_eq!(export_name(song, Some("??"), "wav"), "Dark liquid - 25b - pattern.wav");
+        assert_eq!(export_name(None, Some("Pattern 1"), "wav"), "song - Pattern 1.wav");
     }
 }
