@@ -197,6 +197,10 @@ impl Style {
     pub fn loudness(&self) -> f64 {
         self.loudness
     }
+    #[cfg(test)]
+    pub fn fits(&self, bpm: f64) -> bool {
+        (self.bpm[0]..=self.bpm[2]).contains(&bpm)
+    }
     /// Tempo, chords, drums and instruments in words, for the genre's skill.
     pub fn facts(&self) -> String {
         let [slow, usual, fast] = self.bpm;
@@ -755,6 +759,7 @@ pub fn start(p: &mut Project, a: &Value, own: &[Preset]) -> Result<Value, String
     let recipes = skills::asked(style, a)?;
     // A bass sound that the caller names is taken as it is.
     let own_bass = a["sounds"]["bass"].is_string();
+    let own_bpm = a.get("bpm").is_some_and(|v| !v.is_null());
     let a = &skills::fill(a, &recipes);
     if tools::arg::<String>(a, "brief")?.is_none_or(|b| b.trim().is_empty()) {
         return Err(
@@ -786,6 +791,13 @@ pub fn start(p: &mut Project, a: &Value, own: &[Preset]) -> Result<Value, String
     let [slow, usual, fast] = style.bpm;
     let lean = if t < 0.5 { slow + (usual - slow) * t * 2.0 } else { usual + (fast - usual) * (t * 2.0 - 1.0) };
     let bpm = tools::number(a, "bpm", 20.0, 400.0)?.unwrap_or(lean.round());
+    // A mood is a little faster or slower, but stays a tempo of the genre or of its song type.
+    let pull: f64 = recipes.iter().map(|r| r.tempo).sum();
+    let bpm = if own_bpm || pull == 0.0 {
+        bpm
+    } else {
+        (bpm * (1.0 + pull / 100.0)).round().clamp(slow.min(bpm), fast.max(bpm))
+    };
     let throw = dice.between(style.swing[0], style.swing[1]);
     let swing = tools::number(a, "swing", 0.0, 1.0)?.unwrap_or((throw * 100.0).round() / 100.0);
 

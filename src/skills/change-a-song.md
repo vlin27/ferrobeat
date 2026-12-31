@@ -49,7 +49,7 @@ Most are heard inside a held note. length, release, strum, voices and the key an
 For a held note that changes: filter1.cutoff or over1.tilt for brightness, over1.sides for width. over1.place blends between frames and does little while the filter or the tilt hides the upper overtones.
 
 ## A loose wish
-"Darker", "more punch", "too muddy", "it sounds cheap": use `apply_recipe` with that word. It turns the right knobs on the right tracks and reports each one, before and after. Give `tracks` to limit it, such as ["bass"]. The skill `sound-words` lists all words. If a word can mean two things, ask which.
+"Darker", "more punch", "too muddy", "it sounds cheap": use `apply_recipe` with that word. It turns the right knobs on the right tracks and reports each one, before and after. Give `tracks` to limit it, such as ["bass"]. The skills `mood-words`, `sound-words`, `groove-words`, `era-and-space-words` and `structure-words` list all words. If a word can mean two things, ask which.
 
 `apply_recipe` also takes a song type, such as "Neurofunk", to pull an open song towards it.
 
