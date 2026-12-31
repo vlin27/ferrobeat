@@ -46,6 +46,7 @@ mod stretch;
 mod styles;
 mod strings_keys;
 mod strings_keys_presets;
+mod strangers;
 mod super_sampler;
 mod super_samplers;
 mod super_synth;
@@ -59,7 +60,8 @@ use std::path::{Path, PathBuf};
 
 /// Loads a song with everything it uses. The plugins must outlive the song.
 fn ready(project: &Path) -> Result<(engine::Song, Vec<plugins::Live>), String> {
-    let p = files::load(project)?;
+    let (p, strange) = files::load_checked(project)?;
+    strange.iter().for_each(|s| eprintln!("Warning: {s}"));
     let mut samples = vec![];
     let recs = dsp::super_sampler::load_all(&p)?;
     for c in &p.channels {
