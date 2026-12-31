@@ -26,6 +26,14 @@ pub fn save(project: &Project, path: &Path) -> Result<(), String> {
     std::fs::write(&tmp, text).and_then(|_| std::fs::rename(&tmp, path)).map_err(|e| format!("Could not save: {e}"))
 }
 
+/// Opens a song, and tells what it says that has no effect.
+pub fn load_checked(path: &Path) -> Result<(Project, Vec<String>), String> {
+    let p = load(path)?;
+    let text = std::fs::read_to_string(path).map_err(|e| format!("Could not open: {e}"))?;
+    let strange = serde_json::from_str(&text).map_or(vec![], |v| crate::strangers::find(&v, &p));
+    Ok((p, strange))
+}
+
 pub fn load(path: &Path) -> Result<Project, String> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("Could not open: {e}"))?;
     let mut p: Project = serde_json::from_str(&text).map_err(|e| format!("Not a valid project file: {e}"))?;

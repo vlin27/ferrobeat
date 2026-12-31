@@ -828,7 +828,39 @@ pub struct Slot {
     /// Tells the slots of an insert apart, so that automation follows an effect when it moves.
     pub id: u32,
     pub on: bool,
+    #[serde(deserialize_with = "read_effect")]
     pub effect: Effect,
+}
+/// Parts the settings of a large effect into those the app writes, such as `sound` and `motion`, and those by the
+/// names of get_sounds, such as `spread.on`.
+pub fn split_effect(k: FxKind, all: serde_json::Map<String, Value>) -> (serde_json::Map<String, Value>, serde_json::Map<String, Value>) {
+    let mut new = Effect::new(k);
+    let own = serde_json::to_value(&new).unwrap_or_default();
+    let own = own.as_object().and_then(|m| m.values().next());
+    // Echo and room has a number called width, and also a drawing.
+    all.into_iter().partition(|(n, v)| own.is_some_and(|m| m.get(n).is_some()) && !(v.is_number() && new.knob(n).is_some()))
+}
+/// Reads an effect. The app writes the settings of a large one part by part. People and assistants also write
+/// them by the names of get_sounds, such as `spread.on`, as the large instruments do.
+fn read_effect<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Effect, D::Error> {
+    use serde::de::Error;
+    let mut v = Value::deserialize(d)?;
+    let mut flat = serde_json::Map::new();
+    if let Some((k, inside)) = v.as_object_mut().filter(|m| m.len() == 1).and_then(|m| m.iter_mut().next())
+        && let Some(kind) = FxKind::ALL.iter().find(|x| x.large() && format!("{x:?}") == *k)
+        && let Some(inside) = inside.as_object_mut()
+    {
+        (*inside, flat) = split_effect(*kind, std::mem::take(inside));
+    }
+    let mut e: Effect = serde_json::from_value(v).map_err(D::Error::custom)?;
+    // `character` sets several at once, so it comes before the single ones. A ready-made sound would undo the rest.
+    let first = flat.remove_entry("character");
+    flat.remove("preset");
+    for (n, x) in first.into_iter().chain(flat) {
+        // A wrong one is left out, and `strangers` tells of it.
+        let _ = e.turn(&serde_json::Map::from_iter([(n, x)]));
+    }
+    Ok(e)
 }
 /// The most effects on one insert.
 pub const MAX_SLOTS: usize = 32;

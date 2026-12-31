@@ -861,10 +861,14 @@ impl App {
             self.replace(Project::empty(), None);
             return self.import_midi(path);
         }
-        match files::load(path) {
-            Ok(p) => {
+        match files::load_checked(path) {
+            Ok((p, strange)) => {
                 self.replace(p, Some(path.into()));
-                self.say(format!("Opened {}.", path.display()));
+                strange.iter().for_each(|s| eprintln!("Warning: {s}"));
+                self.say(match strange.first() {
+                    Some(s) => format!("Opened {}. Not all of it was understood. {s}", path.display()),
+                    None => format!("Opened {}.", path.display()),
+                });
             }
             Err(e) => self.fail(e),
         }
