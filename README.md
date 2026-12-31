@@ -142,7 +142,7 @@ Then ask for anything, exact or loose:
   fits you. The less you say, the more typical it gets. Say "just make it" to skip the questions.
 
 An assistant that has never seen Ferrobeat can start right away, because the app teaches it. The knowledge is in
-skills: short guides for making a song, changing one and mixing, and one for each of 38 genres, from neurofunk to bossa
+skills: short guides for making a song, changing one and mixing, and one for each of 37 genres, from neurofunk to bossa
 nova. Each genre guide says what defines the style, its song types, what to ask you, what to avoid and how to check the
 result. A song type such as "neurofunk", or a word such as "darker" or "too muddy", turns the right knobs in one go.
 Skills reach every kind of client: through the tool `get_skill`, as MCP resources, and through the MCP skills extension.
