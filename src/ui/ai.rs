@@ -28,7 +28,8 @@ pub struct Balance {
 /// A curve that is to be drawn once an insert was heard.
 pub struct Tone {
     insert: usize,
-    slot: u32,
+    /// Its EqFilter, or none when one is to be added.
+    slot: Option<u32>,
     bank: usize,
     reply: Sender<mcp::Reply>,
 }
@@ -147,17 +148,14 @@ impl App {
             all.find(|s| want.is_none_or(|id| s.id == id)).map(|s| s.id)
         };
         let slot = match found(&self.project) {
-            Some(id) => id,
+            Some(id) => Some(id),
             None if want.is_some() => return Err("There is no EqFilter in that slot.".into()),
             None if self.project.inserts[insert].fx.len() >= MAX_SLOTS => return Err(format!("An insert holds {MAX_SLOTS} effects at most.")),
-            None => {
-                self.project.inserts[insert].effect(FxKind::EqFilter).on = true;
-                found(&self.project).ok_or("The effect could not be added.")?
-            }
+            None => None, // added once there is a curve for it
         };
         // Without the drawn curve that is there now, or the second time would undo the first.
         let song = self.compile_as(None, |p| {
-            for s in p.inserts[insert].fx.iter_mut().filter(|s| s.id == slot) {
+            for s in p.inserts[insert].fx.iter_mut().filter(|s| Some(s.id) == slot) {
                 if let Effect::EqFilter(x) = &mut s.effect {
                     x.base = Default::default();
                     x.banks.clear();
@@ -201,7 +199,7 @@ impl App {
         let song = self.compile_as(None, |p| p.inserts[insert].fx.retain(|s| !matches!(s.effect, Effect::Voice(_))));
         let tempo = crate::auto::Tempo::new(&self.project);
         self.say("AI: writing down a melody...");
-        let (rate, reply, ctx) = (self.export_rate(), c.reply.clone(), self.ctx.clone());
+        let (rate, reply, ctx, tx) = (self.export_rate(), c.reply.clone(), self.ctx.clone(), self.tx.clone());
         std::thread::spawn(move || {
             let r = engine::render_part(song, true, rate, Some((from * BAR as f64, to * BAR as f64)), true);
             let sound = if insert == 0 { &r.master } else { &r.taps.inserts[insert] };
@@ -218,13 +216,23 @@ impl App {
                 Ok(json!({"notes": notes, "first_bar": from,
                     "about": "off_by is how far each note is out of tune, in hundredths of a half note. Leave it out for write_notes."}))
             });
+            let _ = tx.send(Job::Measured("AI: listened for a melody. Nothing was changed."));
             ctx.request_repaint();
         });
         Ok(())
     }
     pub fn toned(&mut self, t: Tone, curve: Result<[f32; crate::eqfilter::POINTS], String>) {
         self.balancing = false;
-        let mut slot = self.project.inserts[t.insert].fx.iter_mut().find(|s| s.id == t.slot);
+        let insert = &mut self.project.inserts[t.insert];
+        let id = match t.slot {
+            None if curve.is_ok() && insert.fx.len() < MAX_SLOTS => {
+                let new = insert.effect(FxKind::EqFilter);
+                new.on = true;
+                Some(new.id)
+            }
+            id => id,
+        };
+        let mut slot = insert.fx.iter_mut().find(|s| Some(s.id) == id);
         let r = match (curve, slot.as_mut().map(|s| &mut s.effect)) {
             (Err(e), _) => Err(e),
             (Ok(curve), Some(Effect::EqFilter(x))) => {
@@ -234,7 +242,7 @@ impl App {
                     .map(|(i, v)| (format!("{:.0}", crate::eqfilter::point_hz(i as f32)), json!((v * 10.0).round() / 10.0)))
                     .collect();
                 Ok(json!({"done": format!("Drew a curve for the tone of {}", self.project.inserts[t.insert].name),
-                    "insert": t.insert, "slot": t.slot, "bank": t.bank + 1, "curve_db_by_hz": list,
+                    "insert": t.insert, "slot": id, "bank": t.bank + 1, "curve_db_by_hz": list,
                     "next": "Listen to it. Set draw.mix below 1 for less of it."}))
             }
             _ => Err("The effect was removed meanwhile.".into()),
@@ -573,8 +581,11 @@ impl App {
         self.replace(p, Some(path.clone()));
         self.say(format!("AI: opened {}.", path.display()));
         let mut r = json!({"done": format!("Opened {}", path.display())});
-        if !strange.is_empty() {
-            r["warnings"] = json!(strange);
+        let missing = self.missing();
+        let silent = missing.iter().map(|m| format!("{m} cannot be read, so it is silent."));
+        let warnings: Vec<String> = strange.into_iter().chain(silent).collect();
+        if !warnings.is_empty() {
+            r["warnings"] = json!(warnings);
         }
         Ok(r)
     }

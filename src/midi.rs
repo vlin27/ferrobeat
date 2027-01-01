@@ -59,6 +59,23 @@ pub fn import(p: &mut Project, bytes: &[u8]) -> Result<usize, String> {
         let mut now = 0u64;
         let mut title = String::new();
         let mut held: BTreeMap<(u8, u8), Vec<(u64, u8)>> = BTreeMap::new();
+        let mut add = |title: &str, (ch, key): (u8, u8), from: u64, vel: u8, to: u64| {
+            let kind = (ch == DRUMS).then(|| drum_of(key));
+            let slot = kind.map_or(0, |k| k as u8 + 1);
+            let part = parts.entry((ti, ch, slot)).or_insert_with(|| {
+                let name = match (kind, title.is_empty()) {
+                    (Some(k), _) => format!("{k:?}"),
+                    (None, true) => format!("Track {}", ti + 1),
+                    (None, false) => title.into(),
+                };
+                (name, kind, vec![])
+            });
+            let (start, vel) = (scale(from), vel as f32 / 127.0);
+            part.2.push(match kind {
+                Some(_) => Note::new(start, STEP, STEP_KEY, vel),
+                None => Note::new(start, scale(to).saturating_sub(start).max(1), key, vel),
+            });
+        };
         for e in track {
             now += e.delta.as_int() as u64;
             match e.kind {
@@ -78,26 +95,15 @@ pub fn import(p: &mut Project, bytes: &[u8]) -> Result<usize, String> {
                         on.push((now, vel));
                     } else if !on.is_empty() {
                         let (from, vel) = on.remove(0);
-                        let kind = (ch == DRUMS).then(|| drum_of(key));
-                        let slot = kind.map_or(0, |k| k as u8 + 1);
-                        let part = parts.entry((ti, ch, slot)).or_insert_with(|| {
-                            let name = match (kind, title.is_empty()) {
-                                (Some(k), _) => format!("{k:?}"),
-                                (None, true) => format!("Track {}", ti + 1),
-                                (None, false) => title.clone(),
-                            };
-                            (name, kind, vec![])
-                        });
-                        let start = scale(from);
-                        let vel = vel as f32 / 127.0;
-                        part.2.push(match kind {
-                            Some(_) => Note::new(start, STEP, STEP_KEY, vel),
-                            None => Note::new(start, scale(now).saturating_sub(start).max(1), key, vel),
-                        });
+                        add(&title, (ch, key), from, vel, now);
                     }
                 }
                 _ => {}
             }
+        }
+        // Notes that are never let go last to the end of their track.
+        for (at, on) in held {
+            on.into_iter().for_each(|(from, vel)| add(&title, at, from, vel, now));
         }
     }
     if parts.is_empty() {
@@ -253,6 +259,23 @@ mod tests {
             v
         };
         assert_eq!(events(&p), events(&q));
+    }
+
+    #[test]
+    fn notes_without_an_end_are_kept() {
+        let key = u7::new(60);
+        let midi = |delta, message| TrackEvent { delta: u28::new(delta), kind: TrackEventKind::Midi { channel: u4::new(0), message } };
+        let mut smf = Smf::new(Header::new(Format::SingleTrack, Timing::Metrical(u15::new(PPQ as u16))));
+        smf.tracks.push(vec![
+            midi(0, MidiMessage::NoteOn { key, vel: u7::new(100) }),
+            TrackEvent { delta: u28::new(PPQ * 2), kind: TrackEventKind::Meta(MetaMessage::EndOfTrack) },
+        ]);
+        let mut file = vec![];
+        smf.write_std(&mut file).unwrap();
+        let mut p = Project::empty();
+        import(&mut p, &file).unwrap();
+        let n = p.patterns[1].notes.iter().flatten().next().expect("the note is there");
+        assert_eq!((n.start, n.len, n.key), (0, PPQ * 2, 60));
     }
 
     #[test]
