@@ -578,7 +578,11 @@ pub fn need<T: DeserializeOwned>(a: &Value, k: &str) -> Result<T, String> {
 }
 pub fn index(a: &Value, k: &str, len: usize) -> Result<usize, String> {
     let i: usize = need(a, k)?;
-    if i < len { Ok(i) } else { Err(format!("There is no {k} {i}. They run from 0 to {}.", len.saturating_sub(1))) }
+    match len {
+        0 => Err(format!("There is no {k} {i}: the song has none yet.")),
+        _ if i < len => Ok(i),
+        _ => Err(format!("There is no {k} {i}. They run from 0 to {}.", len - 1)),
+    }
 }
 pub fn number(a: &Value, k: &str, lo: f64, hi: f64) -> Result<Option<f64>, String> {
     match arg::<f64>(a, k)? {
@@ -595,6 +599,38 @@ pub fn no_strangers(a: &Value, known: &[&str]) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// Takes out what was given as null. Some assistants name every argument and leave those they don't use empty.
+pub fn without_nulls(a: &Value) -> Value {
+    let mut a = a.clone();
+    if let Some(m) = a.as_object_mut() {
+        m.retain(|_, v| !v.is_null());
+    }
+    a
+}
+/// Refuses names that a tool does not have. Without this a misspelled one would be ignored and the call still say that it worked.
+pub fn check_names(tool: &str, a: &Value) -> Result<(), String> {
+    let known = known_names(tool).ok_or_else(|| format!("There is no tool '{tool}'."))?;
+    let given = match a {
+        Value::Null => return Ok(()),
+        Value::Object(m) => m,
+        _ => return Err("The arguments must be an object, such as {\"channel\": 0}.".into()),
+    };
+    match given.keys().find(|k| !known.contains(k)) {
+        Some(k) if known.is_empty() => Err(format!("'{k}' is not known here. {tool} takes nothing.")),
+        Some(k) => Err(format!("'{k}' is not known here. Use: {}", known.join(", "))),
+        None => Ok(()),
+    }
+}
+/// What a tool can be given.
+fn known_names(tool: &str) -> Option<&'static Vec<String>> {
+    static KNOWN: std::sync::LazyLock<std::collections::HashMap<String, Vec<String>>> = std::sync::LazyLock::new(|| {
+        let all = list();
+        let names = |t: &Value| t["inputSchema"]["properties"].as_object().map_or(vec![], |p| p.keys().cloned().collect());
+        all.as_array().into_iter().flatten().map(|t| (t["name"].as_str().unwrap_or("").to_string(), names(t))).collect()
+    });
+    KNOWN.get(tool)
 }
 
 /// Changes only the named fields, and refuses names that do not exist.
@@ -713,7 +749,7 @@ fn turn_large<T: Settings>(
             let to = fx(t, k).ok_or_else(|| strange(k))?;
             chain(to, &list)?;
             if let Some(s) = to.iter().find(|s| !crate::bass::fits(s.effect.kind())) {
-                return Err(format!("{:?} works in the mixer only. Use set_insert.", s.effect.kind()));
+                return Err(format!("{:?} works in the mixer only. Use set_mixer.", s.effect.kind()));
             }
         } else if let Some((x, r)) = t.knob(k) {
             let new = v.as_f64().ok_or_else(|| format!("'{k}' must be a number"))?;
@@ -1087,8 +1123,9 @@ fn tidy(mut v: Value) -> Value {
 /// Runs a tool that only needs the song. `None` means the tool is not one of these.
 /// On an error the song is left exactly as it was.
 pub fn edit(song: &mut Project, name: &str, a: &Value, own: &[Preset]) -> Option<Result<Value, String>> {
-    let mut p = song.clone();
-    let mut r = run(&mut p, name, a, own).transpose()?;
+    known_names(name)?;
+    let (a, mut p) = (&without_nulls(a), song.clone());
+    let mut r = check_names(name, a).and_then(|_| run(&mut p, name, a, own)).transpose()?;
     if let Ok(v) = &mut r {
         p.sanitize();
         // What a setting was and is, so that the person can be told.
@@ -1197,7 +1234,8 @@ pub fn run(p: &mut Project, name: &str, a: &Value, own: &[Preset]) -> Result<Opt
                 if t == "batch" {
                     return Err(fail("A batch cannot hold another".into()));
                 }
-                let args = c.get("args").cloned().unwrap_or_else(|| json!({}));
+                let args = c.get("args").map_or(json!({}), without_nulls);
+                check_names(&t, &args).map_err(fail)?;
                 let r = run(p, &t, &args, own).map_err(fail)?;
                 p.sanitize();
                 out.push(r.ok_or_else(|| fail("It cannot run in a batch".into()))?);
@@ -1209,6 +1247,9 @@ pub fn run(p: &mut Project, name: &str, a: &Value, own: &[Preset]) -> Result<Opt
             let known = || presets::kits().iter().map(|k| k.name).collect::<Vec<_>>().join(", ");
             let kit = presets::kits().into_iter().find(|k| k.name.eq_ignore_ascii_case(&name));
             let kit = kit.ok_or_else(|| format!("There is no kit '{name}'. Use: {}", known()))?;
+            if p.channels.len() + kit.parts.len() > MAX_CHANNELS {
+                return Err(format!("The kit has {} channels, and the limit is {MAX_CHANNELS} in a song.", kit.parts.len()));
+            }
             let made: Vec<_> = (p.add_kit(kit))
                 .map(|i| json!({"channel": i, "name": p.channels[i].name, "insert": p.channels[i].insert}))
                 .collect();
@@ -1264,7 +1305,7 @@ pub fn run(p: &mut Project, name: &str, a: &Value, own: &[Preset]) -> Result<Opt
             let mut patch = a.as_object().cloned().unwrap_or_default();
             ["kind", "path", "clip"].iter().for_each(|k| drop(patch.remove(*k)));
             set_channel(p, i, patch, own)?;
-            Ok(Some(json!({"channel": i, "insert": p.channels[i].insert})))
+            Ok(Some(json!({"done": format!("Added {}", p.channels[i].name), "channel": i, "insert": p.channels[i].insert})))
         }
         "set_channel" => {
             let i = index(a, "channel", p.channels.len())?;
@@ -1519,7 +1560,7 @@ pub fn run(p: &mut Project, name: &str, a: &Value, own: &[Preset]) -> Result<Opt
             if let Some(s) = number(a, "steps", 1.0, 256.0)? {
                 p.patterns[i].steps = s as u32;
             }
-            Ok(Some(json!({"pattern": i})))
+            Ok(Some(json!({"done": format!("Added the pattern {}", p.patterns[i].name), "pattern": i})))
         }
         "set_pattern" => {
             let i = index(a, "pattern", p.patterns.len())?;
@@ -1845,7 +1886,7 @@ pub fn run(p: &mut Project, name: &str, a: &Value, own: &[Preset]) -> Result<Opt
             }
             let (lane, bars) = (c.lane, c.len as f64 / p.meter.bar() as f64);
             p.audio.push(c);
-            Ok(Some(json!({"clip": p.audio.len() - 1, "lane": lane, "bars": bars})))
+            Ok(Some(json!({"done": format!("Placed {} on the playlist", p.audio[p.audio.len() - 1].name), "clip": p.audio.len() - 1, "lane": lane, "bars": bars})))
         }
         "set_audio_clip" => {
             no_strangers(a, &[&["clip"], AUDIO_CLIP].concat())?;
@@ -2499,6 +2540,31 @@ mod tests {
         {
             assert!(call(&mut p, "set_track", bad).is_err());
         }
+    }
+
+    #[test]
+    fn a_misspelled_name_is_never_ignored() {
+        let mut p = Project::demo();
+        let before = p.clone();
+        for (tool, a) in [
+            ("set_pattern", json!({"pattern": 0, "length": 32})),
+            ("remove_channel", json!({"channel": 0, "name": "Snare"})),
+            ("write_clips", json!({"clips": [], "replace_all": true})),
+            ("batch", json!({"calls": [{"tool": "set_pattern", "args": {"pattern": 0, "length": 32}}]})),
+        ] {
+            let e = call(&mut p, tool, a).unwrap_err();
+            assert!(e.contains("is not known here"), "{tool}: {e}");
+        }
+        assert!(call(&mut p, "clear_song", json!("now")).unwrap_err().contains("must be an object"));
+        assert!(call(&mut p, "batch", json!({"calls": [{"tool": "nope"}]})).unwrap_err().contains("There is no tool 'nope'"));
+        assert_eq!(p, before);
+        assert!(call(&mut Project::empty(), "set_mixer", json!({"insert": 99})).is_err());
+        let mut none = p.clone();
+        none.channels.clear();
+        assert!(call(&mut none, "remove_channel", json!({"channel": 0})).unwrap_err().contains("none yet"));
+        // Left empty is the same as left out.
+        call(&mut p, "add_pattern", json!({"name": "New", "steps": 32, "copy_of": null})).unwrap();
+        assert_eq!(p.patterns.last().unwrap().steps, 32);
     }
 
     #[test]

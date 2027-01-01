@@ -456,13 +456,10 @@ impl App {
                 self.new_kit(k);
             }
         } else if let Some(p) = &new {
-            self.new_track(&p.name, p.instrument.clone());
-            if self.channel < self.project.channels.len() {
-                p.put_on(&mut self.project.channels[self.channel]);
-            }
+            self.new_sound(p);
         } else if let Some(p) = &put {
             if self.project.channels.is_empty() {
-                self.new_track(&p.name, p.instrument.clone());
+                self.new_sound(p);
             }
             self.use_sound(p);
         }

@@ -17,6 +17,8 @@ mod engine;
 mod eqfilter;
 mod files;
 mod flac;
+#[cfg(test)]
+mod fuzz;
 mod instruments;
 mod listen;
 mod loudness;

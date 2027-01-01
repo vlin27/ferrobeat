@@ -230,15 +230,27 @@ impl App {
         };
     }
 
-    pub fn new_track(&mut self, name: &str, instrument: Instrument) {
+    /// False, with a message, when the song is full. Then nothing was added, and the chosen channel is an older one.
+    pub fn new_track(&mut self, name: &str, instrument: Instrument) -> bool {
         let at = self.shared.pos() as u32 / self.project.meter.bar();
-        match self.project.add_track(name, instrument, at) {
+        let new = self.project.add_track(name, instrument, at);
+        self.show_new(new)
+    }
+    /// A track that plays a ready-made sound.
+    pub fn new_sound(&mut self, p: &crate::presets::Preset) -> bool {
+        let at = self.shared.pos() as u32 / self.project.meter.bar();
+        let new = self.project.add_sound_track(p, at);
+        self.show_new(new)
+    }
+    fn show_new(&mut self, new: Option<(usize, usize, usize)>) -> bool {
+        match new {
             Some((lane, channel, pattern)) => {
                 (self.channel, self.pattern) = (channel, pattern);
                 self.pick_track(lane);
             }
             None => self.fail("This song has as many tracks as it can hold."),
         }
+        new.is_some()
     }
 
     /// A track with a channel for each drum of a kit.
@@ -262,8 +274,7 @@ impl App {
     pub fn track_menu(&mut self, ui: &mut Ui, title: &str) {
         ui.menu_button(title, |ui| {
             if let Some(p) = App::sound_menu(ui) {
-                self.new_track(&p.name, p.instrument.clone());
-                p.put_on(&mut self.project.channels[self.channel]);
+                self.new_sound(&p);
             }
             ui.separator();
             ui.menu_button("Drum kit", |ui| {
@@ -293,8 +304,9 @@ impl App {
             });
             ui.menu_button("Sampler", |ui| {
                 if ui.button("Empty sampler").on_hover_text("To record or load a sound into").clicked() {
-                    self.new_track("Sampler", Instrument::SuperSampler(Box::default()));
-                    self.editor = Editor::Sampler;
+                    if self.new_track("Sampler", Instrument::SuperSampler(Box::default())) {
+                        self.editor = Editor::Sampler;
+                    }
                 }
                 self.grab_song_menu(ui);
             });

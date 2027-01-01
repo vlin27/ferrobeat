@@ -349,7 +349,7 @@ impl App {
                             (r.set.start, r.set.end) = (s.start, s.end);
                         }
                     }
-                    _ => self.new_track("Recording", Instrument::Sampler(s)),
+                    _ => _ = self.new_track("Recording", Instrument::Sampler(s)),
                 }
                 if whole {
                     self.say(format!("Recorded to {}.", t.path.display()));

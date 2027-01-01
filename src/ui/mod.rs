@@ -87,7 +87,10 @@ enum Job {
     /// Sound files for a pad of a Drums channel.
     PadSamples(usize, usize, Vec<PathBuf>),
     Export(PathBuf, bool, bool),
-    Exported(Result<PathBuf, String>),
+    /// An AI's call is over that only measured something.
+    Measured(&'static str),
+    /// The file, and the sounds that could not be read for it.
+    Exported(Result<(PathBuf, Vec<String>), String>),
     Stretched(u64, String, Arc<Sample>),
     /// A sample of the song's own sound: its file and seconds.
     Grabbed(crate::sampling::Grab, Result<(PathBuf, f64), String>, Option<Sender<mcp::Reply>>),
@@ -152,7 +155,7 @@ pub struct App {
     /// The mix is being measured or sampled, and other AI calls wait for it.
     balancing: bool,
     /// The AI has started another song over the one in the open file.
-    new_song: bool,
+    new_song: NewSong,
     /// The file on disk was last written for an AI.
     ai_saved: bool,
     song_mode: bool,
@@ -238,7 +241,7 @@ impl App {
             show_ai: false,
             ai: None,
             balancing: false,
-            new_song: false,
+            new_song: NewSong::default(),
             ai_saved: false,
             song_mode: true,
             playing: false,
@@ -465,6 +468,14 @@ impl App {
         if !on {
             self.end_take();
         }
+        if !on && self.playing {
+            // Keys that are still down when the recording stops were played too.
+            self.take_recording();
+            let to = self.shared.pos();
+            for (at, (from, vel)) in std::mem::take(&mut self.rec_held) {
+                self.keep_note(at, from, to, vel);
+            }
+        }
         self.playing = on;
         self.stop_preview();
         self.send(if on { Cmd::Play } else { Cmd::Stop });
@@ -562,20 +573,20 @@ impl App {
             if r.on {
                 self.rec_held.insert((r.channel, r.key), (r.tick, r.vel));
             } else if let Some((from, vel)) = self.rec_held.remove(&(r.channel, r.key)) {
-                let pat = &mut self.project.patterns[self.pattern];
-                let total = pat.len();
-                let Some(notes) = pat.notes.get_mut(r.channel) else { continue };
-                let mut len = r.tick - from;
-                if len < 0.0 {
-                    len += total as f64;
-                }
-                let q = self.snap as f64;
-                let start = ((from / q).round() * q) as u32 % total;
-                let len = ((len / q).round() * q).max(q) as u32;
-                notes.retain(|n| !(n.start == start && n.key == r.key));
-                notes.push(Note::new(start, len, r.key, vel));
+                self.keep_note((r.channel, r.key), from, r.tick, vel);
             }
         }
+    }
+    fn keep_note(&mut self, (channel, key): (usize, u8), from: f64, to: f64, vel: f32) {
+        let q = self.snap as f64;
+        let pat = &mut self.project.patterns[self.pattern];
+        let total = pat.len();
+        let Some(notes) = pat.notes.get_mut(channel) else { return };
+        let len = if to < from { to - from + total as f64 } else { to - from };
+        let start = ((from / q).round() * q) as u32 % total;
+        let len = ((len / q).round() * q).max(q) as u32;
+        notes.retain(|n| !(n.start == start && n.key == key));
+        notes.push(Note::new(start, len, key, vel));
     }
 
     // ---- document ----
@@ -589,9 +600,11 @@ impl App {
     /// Closes the current undo step, if anything changed.
     fn commit(&mut self) {
         if self.project != self.base {
+            self.new_song.edited(self.undo.len());
             self.undo.push(std::mem::replace(&mut self.base, self.project.clone()));
             if self.undo.len() > 200 {
                 self.undo.remove(0);
+                self.new_song.forgot_a_step();
             }
             self.redo.clear();
         }
@@ -603,9 +616,14 @@ impl App {
             return;
         }
         while !self.balancing
-            && let Some(c) = self.ai.as_ref().and_then(|a| a.calls.try_recv().ok())
+            && let Some(mut c) = self.ai.as_ref().and_then(|a| a.calls.try_recv().ok())
         {
+            c.args = tools::without_nulls(&c.args);
             self.commit(); // the person's own work so far stays a separate undo step
+            if let Err(e) = tools::check_names(&c.tool, &c.args) {
+                let _ = c.reply.send(Err(e));
+                continue;
+            }
             if c.tool == "export" || c.tool == "listen" {
                 if let Err(e) = if c.tool == "export" { self.ai_export(&c) } else { self.ai_listen(&c) } {
                     let _ = c.reply.send(Err(e));
@@ -643,7 +661,11 @@ impl App {
             let r = self.ai_call(&c.tool, &c.args);
             if self.project != self.base {
                 self.commit();
+                if r.is_ok() && self.path.is_some() && starts_a_song(&c.tool, &c.args) {
+                    self.new_song.started(self.undo.len());
+                }
                 self.piano.selection.clear();
+                self.playlist.let_go();
                 self.clamp();
                 let what = r.as_ref().ok().and_then(|v| v["done"].as_str()).unwrap_or(&c.tool).to_string();
                 self.say(format!("AI: {what}. Ctrl+Z undoes it."));
@@ -672,22 +694,33 @@ impl App {
                 Ok(json!({"done": tool}))
             }
             "transport" => {
-                if tools::need::<String>(a, "action")? == "stop" {
-                    self.set_playing(false);
-                    return Ok(json!({"playing": false}));
+                match tools::need::<String>(a, "action")?.as_str() {
+                    "play" => {}
+                    "stop" => {
+                        self.set_playing(false);
+                        return Ok(json!({"playing": false}));
+                    }
+                    "silence" => {
+                        self.send(Cmd::Panic);
+                        return Ok(json!({"done": "Cut off every note and echo that was still sounding"}));
+                    }
+                    x => return Err(format!("'{x}' is not an action. Use play, stop or silence.")),
                 }
-                if tools::need::<String>(a, "action")? == "silence" {
-                    self.send(Cmd::Panic);
-                    return Ok(json!({"done": "Cut off every note and echo that was still sounding"}));
+                let pattern = a.get("pattern").map(|_| tools::index(a, "pattern", self.project.patterns.len())).transpose()?;
+                let bar = tools::number(a, "bar", 0.0, 1999.0)?;
+                let end = self.project.song_len() as f64 / self.project.meter.bar() as f64;
+                if pattern.is_some() && bar.is_some() {
+                    return Err("'bar' is a place in the song, so it does not go with 'pattern'.".into());
                 }
-                let pattern = a.get("pattern").is_some();
-                if pattern {
-                    self.pattern = tools::index(a, "pattern", self.project.patterns.len())?;
+                if let Some(b) = bar.filter(|b| *b >= end) {
+                    return Err(format!("There is nothing at bar {b}. The song ends at bar {end}."));
+                }
+                if let Some(i) = pattern {
+                    self.pattern = i;
                     self.piano.selection.clear();
                 }
-                self.set_song_mode(!pattern);
-                let bar = a.get("bar").and_then(|b| b.as_f64()).filter(|_| !pattern).unwrap_or(0.0);
-                self.send(Cmd::Seek((bar * self.project.meter.bar() as f64).clamp(0.0, self.project.song_len() as f64 - 1.0)));
+                self.set_song_mode(pattern.is_none());
+                self.send(Cmd::Seek(bar.unwrap_or(0.0) * self.project.meter.bar() as f64));
                 self.set_playing(true);
                 if self.playing {
                     Ok(json!({"playing": true}))
@@ -706,9 +739,6 @@ impl App {
                 let own = self.settings.presets.clone();
                 let mut r = tools::edit(&mut self.project, tool, a, &own)
                     .unwrap_or_else(|| Err(format!("Unknown tool: {tool}")));
-                let over = |t: Option<&str>| t == Some("clear_song") || t == Some("start_song");
-                let inside = a["calls"].as_array().is_some_and(|c| c.iter().any(|c| over(c["tool"].as_str())));
-                self.new_song |= r.is_ok() && self.path.is_some() && (over(Some(tool)) || inside);
                 if let (Ok(v), "get_song") = (&mut r, tool) {
                     v["playing"] = json!(self.playing);
                     v["pattern_on_screen"] = json!(self.pattern);
@@ -726,18 +756,45 @@ impl App {
         (self.project, self.pattern) = old;
         song
     }
+    /// The sound files of the song that cannot be read, which play as silence.
+    fn missing(&mut self) -> Vec<String> {
+        let mut all: Vec<String> = self.project.audio.iter().map(|c| c.path.clone()).collect();
+        for c in &self.project.channels {
+            all.extend(c.instrument.pad_files().map(String::from));
+            match &c.instrument {
+                Instrument::Sampler(s) => all.push(s.path.clone()),
+                Instrument::SuperSampler(s) => all.extend(s.recs.iter().map(|r| r.set.path.clone())),
+                _ => {}
+            }
+        }
+        all.sort();
+        all.dedup();
+        self.recordings();
+        // Recordings of the large Sampler are kept apart from the other sounds.
+        all.retain(|p| {
+            !p.is_empty()
+                && match self.recs.get(p).map(|r| r.is_none()) {
+                    Some(gone) => gone,
+                    None => self.sound(p).is_none(),
+                }
+        });
+        all
+    }
     fn ai_listen(&mut self, c: &mcp::Call) -> Result<(), String> {
         let a = &c.args;
-        let get = |k: &str, lo: f64| a.get(k).and_then(|v| v.as_f64()).unwrap_or(lo).max(0.0);
         let pattern = a.get("pattern").map(|_| tools::index(a, "pattern", self.project.patterns.len())).transpose()?;
         let only = a.get("channel").map(|_| tools::index(a, "channel", self.project.channels.len())).transpose()?;
         let ticks = self.project.meter.bar() as f64;
         let end = pattern.map_or(self.project.song_len(), |p| self.project.patterns[p].len()) as f64 / ticks;
-        let from = if pattern.is_some() { 0.0 } else { get("bar", 0.0) };
+        let (bar, bars) = (tools::number(a, "bar", 0.0, 1999.0)?, tools::number(a, "bars", 0.0, 2000.0)?);
+        if pattern.is_some() && bar.is_some() {
+            return Err("'bar' is a place in the song, so it does not go with 'pattern'.".into());
+        }
+        let from = bar.unwrap_or(0.0);
         if from >= end {
             return Err(format!("The song ends at bar {end}."));
         }
-        let bars = get("bars", if pattern.is_some() { end } else { end - from }).clamp(0.25, 64.0);
+        let bars = bars.unwrap_or(end - from).clamp(0.25, 64.0);
         let to = if pattern.is_some() { from + bars } else { (from + bars).min(end) };
         let song = self.compile_as(pattern, |p| {
             if let Some(i) = only {
@@ -747,7 +804,8 @@ impl App {
             }
         });
         let rate = self.export_rate();
-        let (p, reply, ctx) = (self.project.clone(), c.reply.clone(), self.ctx.clone());
+        let missing = self.missing();
+        let (p, reply, ctx, tx) = (self.project.clone(), c.reply.clone(), self.ctx.clone(), self.tx.clone());
         self.say("AI: listening...");
         std::thread::spawn(move || {
             let tempo = if pattern.is_some() { auto::Tempo::flat(p.bpm) } else { auto::Tempo::new(&p) };
@@ -758,7 +816,12 @@ impl App {
                 .collect();
             let part = Some((from * ticks, to * ticks));
             let r = engine::render_part(song, pattern.is_none(), rate, part, true);
-            let _ = reply.send(Ok(crate::listen::report(&p, &r, rate, &marks, from as u32)));
+            let mut v = crate::listen::report(&p, &r, rate, &marks, from as u32);
+            if let Some(w) = v["warnings"].as_array_mut() {
+                w.extend(missing.iter().map(|m| format!("{m} cannot be read, so it is silent.").into()));
+            }
+            let _ = reply.send(Ok(v));
+            let _ = tx.send(Job::Measured("AI: measured the sound. Nothing was changed."));
             ctx.request_repaint();
         });
         Ok(())
@@ -777,7 +840,14 @@ impl App {
         if path.exists() {
             return Err("That file exists already. Choose a new name.".into());
         }
-        let tracks = c.args.get("tracks").and_then(|v| v.as_bool()).unwrap_or(false);
+        // Said now, and not after the whole song was worked out.
+        if let Some(d) = path.parent().filter(|d| !d.is_dir()) {
+            return Err(format!("There is no folder {}.", d.display()));
+        }
+        let tracks = tools::arg::<bool>(&c.args, "tracks")?.unwrap_or(false);
+        if tracks && !["wav", "flac"].contains(&kind.as_str()) {
+            return Err("'tracks' works only with .wav and .flac.".into());
+        }
         let done = serde_json::json!({"exported": path});
         if kind == "mid" {
             let b = midi::export(&self.project)?;
@@ -797,6 +867,7 @@ impl App {
     fn start_export(&mut self, path: PathBuf, song_mode: bool, tracks: bool, reply: Option<Sender<mcp::Reply>>) {
         let song = self.compile(true);
         let rate = self.export_rate();
+        let missing = self.missing();
         self.exporting = true;
         self.say("Exporting...");
         let (p, tx, ctx) = (self.project.clone(), self.tx.clone(), self.ctx.clone());
@@ -805,11 +876,15 @@ impl App {
             let r = files::write_song(&path, &out, &p, rate, tracks);
             if let Some(reply) = reply {
                 let secs = out.master.len() as f64 / rate as f64;
-                let _ = reply.send(r.clone().map(
-                    |n| serde_json::json!({"exported": path, "files": n, "seconds": (secs * 10.0).round() / 10.0}),
-                ));
+                let _ = reply.send(r.clone().map(|n| {
+                    let mut v = serde_json::json!({"exported": path, "files": n, "seconds": (secs * 10.0).round() / 10.0});
+                    if !missing.is_empty() {
+                        v["silent_because_they_cannot_be_read"] = serde_json::json!(missing);
+                    }
+                    v
+                }));
             }
-            let _ = tx.send(Job::Exported(r.map(|_| path)));
+            let _ = tx.send(Job::Exported(r.map(|_| (path, missing))));
             ctx.request_repaint();
         });
     }
@@ -822,6 +897,7 @@ impl App {
             to.push(before);
             self.base = self.project.clone();
             self.piano.selection.clear();
+            self.playlist.let_go();
             self.clamp();
         }
     }
@@ -839,7 +915,7 @@ impl App {
         self.base = self.project.clone();
         self.saved = self.project.clone();
         self.path = path;
-        (self.new_song, self.ai_saved) = (false, false);
+        (self.new_song, self.ai_saved) = (NewSong::default(), false);
         self.undo.clear();
         self.redo.clear();
         self.samples.clear();
@@ -882,7 +958,7 @@ impl App {
         self.saved = self.project.clone();
         self.say(format!("Saved {}.", path.display()));
         self.path = Some(path.into());
-        (self.new_song, self.ai_saved) = (false, false);
+        (self.new_song, self.ai_saved) = (NewSong::default(), false);
         Ok(())
     }
     fn save_to(&mut self, path: PathBuf, ctx: &Context) {
@@ -898,10 +974,19 @@ impl App {
             }
         }
     }
+    /// The file this song belongs to. None while it is a new one over the song in the open file.
+    fn own_file(&self) -> Option<PathBuf> {
+        self.path.clone().filter(|_| !self.new_song.is_on(self.undo.len()))
+    }
     fn save(&mut self, ctx: &Context) {
-        match self.path.clone() {
+        match self.own_file() {
             Some(p) => self.save_to(p, ctx),
-            None => self.save_dialog(ctx),
+            None => {
+                if let Some(old) = self.path.as_ref().and_then(|p| p.file_name()) {
+                    self.say(format!("The AI started a new song, so choose a file for it. {} stays as it was.", old.to_string_lossy()));
+                }
+                self.save_dialog(ctx);
+            }
         }
     }
     fn save_dialog(&self, ctx: &Context) {
@@ -985,7 +1070,9 @@ impl App {
                     self.samples.insert(path.clone(), Ok(Arc::new(s)));
                     let name = p.file_stem().unwrap_or_default().to_string_lossy().into_owned();
                     let s = Sampler { path, ..Sampler::default() };
-                    self.new_track(&name, Instrument::Sampler(s));
+                    if !self.new_track(&name, Instrument::Sampler(s)) {
+                        return;
+                    }
                     self.say(format!("Added {name}."));
                 }
                 Err(e) => self.fail(e),
@@ -1047,10 +1134,22 @@ impl App {
                     self.stretched.insert(key, s);
                     self.sent = None;
                 }
+                Job::Measured(what) => {
+                    // Not over something that was said in the meantime.
+                    if self.status.0.starts_with("AI: ") && self.status.0.ends_with("...") {
+                        self.say(what);
+                    }
+                }
                 Job::Exported(r) => {
                     self.exporting = false;
                     match r {
-                        Ok(p) => self.say(format!("Exported {}.", p.display())),
+                        Ok((p, missing)) => match missing.first() {
+                            None => self.say(format!("Exported {}.", p.display())),
+                            Some(f) => {
+                                let more = if missing.len() > 1 { format!(" and {} more", missing.len() - 1) } else { String::new() };
+                                self.fail(format!("Exported {}, but without {f}{more}, which cannot be read.", p.display()));
+                            }
+                        },
                         Err(e) => self.fail(e),
                     }
                 }
@@ -1081,6 +1180,9 @@ impl App {
         if ctx.egui_wants_keyboard_input() {
             self.release_held();
             return;
+        }
+        if (self.show_help || self.show_audio || self.show_ai) && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
+            (self.show_help, self.show_audio, self.show_ai) = (false, false, false);
         }
         // Undo in the middle of a drag would pull the dragged item out from under the mouse.
         if ctx.input(|i| i.pointer.any_down()) {
@@ -1453,6 +1555,7 @@ impl App {
                         self.recovered = None;
                         self.replace(p, None);
                         self.plug.touched = true;
+                        self.say("Brought your song back. Save it to keep it.");
                     }
                     let r = ui.button("Bring it back with plugins off");
                     if r.on_hover_text("Use this if a plugin caused the crash. You can load each one again later.")
@@ -1462,6 +1565,7 @@ impl App {
                         self.replace(held, None);
                         self.hold_plugins();
                         self.plug.touched = true;
+                        self.say("Brought your song back with its plugins off. Save it to keep it.");
                     }
                     if ui.button("Discard it").clicked() {
                         self.recovered = None;
@@ -1729,9 +1833,65 @@ impl eframe::App for App {
     }
 }
 
+/// True for a tool call that puts another song in the place of the open one.
+fn starts_a_song(tool: &str, a: &serde_json::Value) -> bool {
+    let over = |t: Option<&str>| t == Some("clear_song") || t == Some("start_song");
+    over(Some(tool)) || tool == "batch" && a["calls"].as_array().is_some_and(|c| c.iter().any(|c| over(c["tool"].as_str())))
+}
+
+/// Whether the song on screen is another one than the song in the open file. Holds how many undo steps
+/// there were once it was started, so undoing the start brings the old song and its file together again.
+#[derive(Default)]
+struct NewSong(Option<i64>);
+impl NewSong {
+    fn started(&mut self, steps: usize) {
+        if !self.is_on(steps) {
+            self.0 = Some(steps as i64);
+        }
+    }
+    fn is_on(&self, steps: usize) -> bool {
+        self.0.is_some_and(|n| steps as i64 >= n)
+    }
+    /// An edit to the old song, after the new one was undone, means the new one can't come back.
+    fn edited(&mut self, steps: usize) {
+        if !self.is_on(steps) {
+            self.0 = None;
+        }
+    }
+    /// The oldest undo step was dropped.
+    fn forgot_a_step(&mut self) {
+        self.0 = self.0.map(|n| n - 1);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_new_song_never_takes_the_old_songs_file() {
+        use serde_json::json;
+        assert!(starts_a_song("start_song", &json!({"style": "dnb"})) && starts_a_song("clear_song", &json!({})));
+        assert!(starts_a_song("batch", &json!({"calls": [{"tool": "set_song"}, {"tool": "clear_song"}]})));
+        assert!(!starts_a_song("set_song", &json!({"bpm": 120})));
+        let mut n = NewSong::default();
+        assert!(!n.is_on(0) && !n.is_on(9));
+        // Two edits, and the third step starts another song.
+        n.started(3);
+        assert!(n.is_on(3));
+        n.edited(3);
+        assert!(n.is_on(4), "more edits keep it new");
+        n.started(5);
+        assert!(!n.is_on(2), "undone: the old song is back");
+        assert!(n.is_on(3), "and done again");
+        // Undone, and then the old song was changed.
+        n.edited(2);
+        assert!(!n.is_on(3));
+        // So old that its own undo step is gone.
+        n.started(1);
+        (0..3).for_each(|_| n.forgot_a_step());
+        assert!(n.is_on(0));
+    }
 
     #[test]
     fn exports_are_named_after_the_project() {
