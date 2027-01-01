@@ -79,6 +79,7 @@ Press F1 in the app for the shortcuts.
 
 **Writing**
 
+- Time signatures such as 3/4, 6/8 and 7/8, for the whole song
 - Step buttons for drums, patterns of up to 256 steps, swing per channel
 - Notes on a grid with chords, scales, slides, ghost notes, quantize, strum, arpeggio, humanize, chop and more
 - Velocity, pan, fine tuning, filter and release for each note, drawn below the notes
@@ -188,7 +189,7 @@ The type is [Hanken Grotesk](https://github.com/marcologous/hanken-grotesk), und
 
 ## Not there yet
 
-VST2 and CLAP plugins, ASIO, time signatures other than 4/4. Pan, fine tuning, filter and release for each
+VST2 and CLAP plugins, ASIO, a time signature that changes within a song. Pan, fine tuning, filter and release for each
 note only reach the built-in instruments, not VST3 ones. VST3 effects always come after the built-in ones on a track.
 
 ## How the code is laid out

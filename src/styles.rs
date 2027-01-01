@@ -1402,10 +1402,11 @@ pub fn start(p: &mut Project, a: &Value, own: &[Preset]) -> Result<Value, String
 
 /// The bars to measure for a balance: the 8 where the most is going on.
 pub fn busiest(p: &Project) -> (f64, f64) {
-    let end = p.song_len().div_ceil(BAR);
+    let bar = p.meter.bar();
+    let end = p.song_len().div_ceil(bar);
     let long = end.min(8);
     let playing = |from: u32| {
-        let (a, b) = (from * BAR, (from + long) * BAR);
+        let (a, b) = (from * bar, (from + long) * bar);
         let shared = |start: u32, len: u32| (start + len).min(b).saturating_sub(start.max(a)) as u64;
         let mut sum = 0;
         for c in &p.clips {
@@ -1419,7 +1420,6 @@ pub fn busiest(p: &Project) -> (f64, f64) {
 
 /// The beats in which each insert plays something, over the whole song.
 fn beats_played(p: &Project) -> Vec<BTreeSet<u32>> {
-    const BEAT: u32 = BAR / 4;
     let mut on = vec![BTreeSet::new(); INSERTS];
     for c in &p.clips {
         let pat = &p.patterns[c.pattern];
@@ -1431,8 +1431,8 @@ fn beats_played(p: &Project) -> Vec<BTreeSet<u32>> {
                 let mut at = (c.start + n.start) as i64 - c.offset as i64;
                 while at < end as i64 {
                     if at >= c.start as i64 {
-                        let from = at as u32 / BEAT;
-                        let to = if drum { from } else { ((at as u32 + n.len).min(end) - 1) / BEAT };
+                        let from = at as u32 / PPQ;
+                        let to = if drum { from } else { ((at as u32 + n.len).min(end) - 1) / PPQ };
                         on[p.channels[ch].insert].extend(from..=to.max(from));
                     }
                     at += pat.len() as i64;
@@ -1441,7 +1441,7 @@ fn beats_played(p: &Project) -> Vec<BTreeSet<u32>> {
         }
     }
     for c in &p.audio {
-        on[c.insert].extend(c.start / BEAT..(c.start + c.len).div_ceil(BEAT));
+        on[c.insert].extend(c.start / PPQ..(c.start + c.len).div_ceil(PPQ));
     }
     on
 }
@@ -1451,8 +1451,9 @@ fn beats_played(p: &Project) -> Vec<BTreeSet<u32>> {
 /// stretch would otherwise seem far too quiet.
 pub fn stretches(p: &Project, main: (f64, f64), inserts: &[usize]) -> (Vec<(f64, f64)>, BTreeMap<usize, usize>) {
     let on = beats_played(p);
-    let count = |i: usize, (a, b): (f64, f64)| on[i].range((a * 4.0) as u32..(b * 4.0).ceil() as u32).count();
-    let end = p.song_len().div_ceil(BAR);
+    let beats = p.meter.bar() as f64 / PPQ as f64;
+    let count = |i: usize, (a, b): (f64, f64)| on[i].range((a * beats) as u32..(b * beats).ceil() as u32).count();
+    let end = p.song_len().div_ceil(p.meter.bar());
     let all: Vec<(f64, f64)> = (0..end).step_by(4).map(|b| (b as f64, (b + 8).min(end) as f64)).collect();
     let best: BTreeMap<usize, usize> =
         inserts.iter().map(|i| (*i, all.iter().map(|w| count(*i, *w)).max().unwrap_or(0))).collect();

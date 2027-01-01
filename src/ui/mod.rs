@@ -687,7 +687,7 @@ impl App {
                 }
                 self.set_song_mode(!pattern);
                 let bar = a.get("bar").and_then(|b| b.as_f64()).filter(|_| !pattern).unwrap_or(0.0);
-                self.send(Cmd::Seek((bar * BAR as f64).clamp(0.0, self.project.song_len() as f64 - 1.0)));
+                self.send(Cmd::Seek((bar * self.project.meter.bar() as f64).clamp(0.0, self.project.song_len() as f64 - 1.0)));
                 self.set_playing(true);
                 if self.playing {
                     Ok(json!({"playing": true}))
@@ -731,7 +731,8 @@ impl App {
         let get = |k: &str, lo: f64| a.get(k).and_then(|v| v.as_f64()).unwrap_or(lo).max(0.0);
         let pattern = a.get("pattern").map(|_| tools::index(a, "pattern", self.project.patterns.len())).transpose()?;
         let only = a.get("channel").map(|_| tools::index(a, "channel", self.project.channels.len())).transpose()?;
-        let end = pattern.map_or(self.project.song_len(), |p| self.project.patterns[p].len()) as f64 / BAR as f64;
+        let ticks = self.project.meter.bar() as f64;
+        let end = pattern.map_or(self.project.song_len(), |p| self.project.patterns[p].len()) as f64 / ticks;
         let from = if pattern.is_some() { 0.0 } else { get("bar", 0.0) };
         if from >= end {
             return Err(format!("The song ends at bar {end}."));
@@ -750,12 +751,12 @@ impl App {
         self.say("AI: listening...");
         std::thread::spawn(move || {
             let tempo = if pattern.is_some() { auto::Tempo::flat(p.bpm) } else { auto::Tempo::new(&p) };
-            let start = tempo.secs(from * BAR as f64);
+            let start = tempo.secs(from * ticks);
             let marks: Vec<usize> = (0..=(to - from).ceil() as u32)
-                .map(|b| (from + b as f64).min(to) * BAR as f64)
+                .map(|b| (from + b as f64).min(to) * ticks)
                 .map(|t| ((tempo.secs(t) - start) * rate as f64) as usize)
                 .collect();
-            let part = Some((from * BAR as f64, to * BAR as f64));
+            let part = Some((from * ticks, to * ticks));
             let r = engine::render_part(song, pattern.is_none(), rate, part, true);
             let _ = reply.send(Ok(crate::listen::report(&p, &r, rate, &marks, from as u32)));
             ctx.request_repaint();
@@ -1325,8 +1326,9 @@ impl App {
         let pos = self.shared.pos();
         let tempo = auto::Tempo::new(&self.project);
         well(ui, &mut |ui| {
-            let bar = (pos / BAR as f64) as u32 + 1;
-            let step = (pos % BAR as f64 / STEP as f64) as u32 + 1;
+            let long = self.project.meter.bar() as f64;
+            let bar = (pos / long) as u32 + 1;
+            let step = (pos % long / STEP as f64) as u32 + 1;
             let field = |ui: &mut Ui, wide: f32, text: String, size: f32, c: Color32, tip: &str| {
                 let (r, resp) = ui.allocate_exact_size(vec2(wide, 24.0), Sense::hover());
                 ui.painter().text(r.center(), Align2::CENTER_CENTER, text, FontId::proportional(size), c);
@@ -1356,6 +1358,19 @@ impl App {
             if ui.add(v).on_hover_text("Plays every second step late, for a looser feel").changed() {
                 self.project.swing = swing / 100.0;
             }
+            let mut meter = self.project.meter;
+            let list = Meter::USUAL.iter().filter_map(|m| Meter::new(m.0, m.1));
+            let own = (!list.clone().any(|m| m == meter)).then_some(meter);
+            let r = ComboBox::from_id_salt("meter").width(46.0).selected_text(meter.to_string()).show_ui(ui, |ui| {
+                for m in list.chain(own) {
+                    ui.selectable_value(&mut meter, m, m.to_string());
+                }
+            });
+            r.response.on_hover_text(
+                "Time signature: how many notes make a bar, and how long each is. 4/4 is four quarter notes, \
+                 3/4 a waltz. Notes stay at their time; only the bar lines move",
+            );
+            self.project.set_meter(meter);
         });
         set(ui, |ui| {
             let key = |ui: &mut Ui, on: bool, d: &'static str, color: Color32, name: &str, tip: &str| {

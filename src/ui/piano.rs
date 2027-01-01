@@ -253,7 +253,7 @@ impl App {
         let grid = Rect::from_min_max(full.min + vec2(KEYS, RULER), full.max - vec2(0.0, strip));
         let vel = Rect::from_min_max(pos2(grid.left(), grid.bottom() + 4.0), full.max);
         let plen = self.project.patterns[self.pattern].len();
-        let max_x = (plen + BAR) as f32 - grid.width() / self.piano.view.zx * 0.5;
+        let max_x = (plen + self.project.meter.bar()) as f32 - grid.width() / self.piano.view.zx * 0.5;
         if self.piano.shown.replace((ch, self.pattern)) != Some((ch, self.pattern)) {
             let keys = self.project.patterns[self.pattern].notes[ch].iter().map(|n| n.key as f32);
             let (lo, hi) = keys.fold((f32::MAX, f32::MIN), |a, k| (a.0.min(k), a.1.max(k)));
@@ -482,7 +482,8 @@ impl App {
                         // Paste straight after the copied block, on a bar line.
                         let from = self.piano.clipboard.iter().map(|n| n.start).min().unwrap_or(0);
                         let end = self.piano.clipboard.iter().map(|n| n.start + n.len).max().unwrap_or(0);
-                        let shift = (end - from / BAR * BAR).div_ceil(BAR) * BAR;
+                        let bar = self.project.meter.bar();
+                        let shift = (end - from / bar * bar).div_ceil(bar) * bar;
                         let base = notes.len();
                         for n in &mut self.piano.clipboard {
                             n.start += shift;
@@ -495,14 +496,14 @@ impl App {
             }
         }
         // Notes past the end grow the pattern to the next whole bar once the mouse is up.
-        const MAX: u32 = 256 * STEP;
+        const MAX: u32 = PATTERN_STEPS * STEP;
         for n in &mut notes {
             n.start = n.start.min(MAX - 1);
         }
         if !down {
             let last = notes.iter().map(|n| n.start + 1).max().unwrap_or(0);
             if last > plen {
-                self.project.patterns[self.pattern].steps = (last.div_ceil(BAR) * 16).min(256);
+                self.project.patterns[self.pattern].steps = self.project.meter.whole(last);
             }
         }
 
@@ -524,9 +525,10 @@ impl App {
                 g.hline(grid.x_range(), row.bottom(), Stroke::new(1.0, LINE_BAR));
             }
         }
-        grid_lines(&g, grid, vx, zx, self.snap);
+        let meter = self.project.meter;
+        grid_lines(&g, grid, vx, zx, self.snap, meter);
         let ruler = ui.painter_at(Rect::from_min_max(pos2(grid.left(), full.top()), pos2(full.right(), grid.top())));
-        ruler_labels(&ruler, full.top(), vx, zx, grid);
+        ruler_labels(&ruler, full.top(), vx, zx, grid, meter);
         let end = x_of(self.project.patterns[self.pattern].len() as f32);
         g.rect_filled(Rect::from_min_max(pos2(end, grid.top()), grid.max), 0.0, Color32::from_black_alpha(110));
         let vp = ui.painter_at(vel);
@@ -669,14 +671,15 @@ impl App {
     }
 }
 
-pub fn grid_lines(p: &Painter, r: Rect, vx: f32, zx: f32, snap: u32) {
+pub fn grid_lines(p: &Painter, r: Rect, vx: f32, zx: f32, snap: u32, meter: Meter) {
+    let (beat, bar) = (meter.beat(), meter.bar());
     // Drop to a coarser grid when lines would be closer than a few pixels.
-    let unit = [snap, STEP, PPQ, BAR, BAR * 4]
+    let unit = [snap, STEP, beat, bar, bar * 4]
         .into_iter()
         .filter(|u| *u >= snap)
         .find(|u| *u as f32 * zx > 5.0)
-        .unwrap_or(BAR * 8);
-    for (u, c) in [(unit, LINE), (PPQ, LINE_BEAT), (BAR, LINE_BAR)] {
+        .unwrap_or(bar * 8);
+    for (u, c) in [(unit, LINE), (beat, LINE_BEAT), (bar, LINE_BAR)] {
         if u < unit {
             continue;
         }
@@ -688,15 +691,16 @@ pub fn grid_lines(p: &Painter, r: Rect, vx: f32, zx: f32, snap: u32) {
     }
 }
 
-pub fn ruler_labels(p: &Painter, top: f32, vx: f32, zx: f32, r: Rect) {
+pub fn ruler_labels(p: &Painter, top: f32, vx: f32, zx: f32, r: Rect, meter: Meter) {
+    let bar = meter.bar();
     p.rect_filled(p.clip_rect(), 0.0, PANEL);
     let mut every = 1;
-    while (BAR * every) as f32 * zx < 34.0 {
+    while (bar * every) as f32 * zx < 34.0 {
         every *= 2;
     }
-    let mut b = (vx / BAR as f32) as u32 / every * every;
-    while r.left() + ((b * BAR) as f32 - vx) * zx < r.right() {
-        let x = r.left() + ((b * BAR) as f32 - vx) * zx;
+    let mut b = (vx / bar as f32) as u32 / every * every;
+    while r.left() + ((b * bar) as f32 - vx) * zx < r.right() {
+        let x = r.left() + ((b * bar) as f32 - vx) * zx;
         p.text(pos2(x + 4.0, top + 3.0), Align2::LEFT_TOP, b + 1, FontId::proportional(12.0), DIM);
         p.vline(x, top..=r.top(), Stroke::new(1.0, LINE_BAR));
         b += every;

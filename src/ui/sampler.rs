@@ -390,7 +390,7 @@ impl App {
     /// The same for a part of the whole song.
     pub fn grab_song_menu(&mut self, ui: &mut Ui) {
         ui.menu_button("Sample of the song", |ui| {
-            let end = self.project.song_len() / BAR;
+            let end = self.project.song_len() / self.project.meter.bar();
             let b = &mut self.sampler.bars;
             ui.horizontal(|ui| {
                 ui.label("From bar");

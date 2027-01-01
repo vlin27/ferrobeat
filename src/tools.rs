@@ -27,7 +27,7 @@ You cannot hear: measure with listen, and say so. \
 The song on screen may be the person's own work: replace it only when they want a new song. Every edit is one undo step (Ctrl+Z). Save, open, export and change the app's settings only when asked. Recording is left to them. \
 Usual path: get_skill, questions, start_song with style, kind, words and brief, then write_notes and set_mixer by hand, then listen. \
 apply_recipe turns the right knobs for a word such as darker or punchy. get_sounds lists every sound and setting. batch makes many edits one undo step. \
-Channels, patterns, inserts and clips count from 0. 16 steps are one bar.";
+Channels, patterns, inserts and clips count from 0. A step is a sixteenth note: 16 are one bar in 4/4, 12 in 3/4.";
 
 fn tool(name: &str, about: &str, props: Value, required: &[&str]) -> Value {
     let read = name.starts_with("get_") || name == "listen" || name == "find_samples";
@@ -190,8 +190,9 @@ pub fn list() -> Value {
         ),
         tool(
             "set_song",
-            "Change tempo or swing.",
-            json!({"bpm": {"type": "number", "minimum": 20, "maximum": 400}, "swing": {"type": "number", "minimum": 0, "maximum": 1, "description": "Delays every second step. 0.2 is light, 0.5 heavy, 0.67 full triplets"}}),
+            "Change tempo, swing or time signature.",
+            json!({"bpm": {"type": "number", "minimum": 20, "maximum": 400}, "swing": {"type": "number", "minimum": 0, "maximum": 1, "description": "Delays every second step. 0.2 is light, 0.5 heavy, 0.67 full triplets"},
+                "time_signature": {"type": "string", "description": "Such as 3/4, 6/8 or 7/8. Set it before writing anything: bars are counted in it everywhere, notes that exist keep their place in time, and a bar has its steps_per_bar steps. One for the whole song. start_song, grooves and ready-made beats are in 4/4, so for another one write the music by hand"}}),
             &[]
         ),
         tool(
@@ -312,7 +313,7 @@ pub fn list() -> Value {
                 "snap": {"type": "boolean", "description": "super_sampler: move each cut to the nearest silent point of the wave, against clicks. Default true"},
                 "order": {"type": "string", "enum": ["Same", "Reverse", "Shuffle"], "description": "super_sampler, with into_pattern: the order of the slices. Default Same"},
                 "parts": {"type": "integer", "minimum": 1, "maximum": 64},
-                "every": {"type": "number", "minimum": 0.25, "maximum": 256, "description": "Steps of the recording's own tempo. 4 is a beat, 16 a bar"},
+                "every": {"type": "number", "minimum": 0.25, "maximum": 256, "description": "Steps of the recording's own tempo. 4 is a beat, 16 a bar of 4/4"},
                 "at": {"type": "array", "items": {"type": "number", "minimum": 0}, "description": "Seconds of the file where slices begin"},
                 "sensitivity": {"type": "number", "minimum": 0, "maximum": 1, "description": "For hits: how faint they may be. Default 0.5"},
                 "into_pattern": {"type": "integer", "minimum": 0, "description": "Also write notes there that play the slices in their old order"},
@@ -814,10 +815,10 @@ fn change_audio(p: &Project, c: &mut AudioClip, a: &Value) -> Result<(), String>
         return Err("'tape' and 'file_bpm' both decide the speed, so use one of them.".into());
     }
     if let Some(b) = number(a, "bar", 0.0, 1999.0)? {
-        c.start = (b * BAR as f64).round() as u32;
+        c.start = (b * p.meter.bar() as f64).round() as u32;
     }
     if let Some(b) = number(a, "bars", 0.0625, 2000.0)? {
-        c.len = ((b * BAR as f64).ceil() as u32).clamp(STEP, MAX_TICK);
+        c.len = ((b * p.meter.bar() as f64).ceil() as u32).clamp(STEP, MAX_TICK);
     }
     if a.get("lane").is_some() {
         c.lane = index(a, "lane", LANES)?;
@@ -971,7 +972,7 @@ pub fn describe(p: &Project) -> Value {
             json!({"pattern": i, "name": x.name, "steps": x.steps, "notes_by_channel": used})
         })
         .collect();
-    let bar = |t: u32| t as f64 / BAR as f64;
+    let bar = |t: u32| t as f64 / p.meter.bar() as f64;
     let clips: Vec<_> = p
         .clips
         .iter()
@@ -1031,7 +1032,7 @@ pub fn describe(p: &Project) -> Value {
             differs(v, json!({"mute": false, "hidden": false}))
         })
         .collect();
-    json!({"sections": sections(p), "tracks": tracks, "audio_clips": audio, "automation": automation, "bpm": p.bpm, "swing": p.swing, "song_bars": bar(p.song_len()), "channels": channels, "patterns": patterns, "clips": clips, "mixer": mixer})
+    json!({"sections": sections(p), "tracks": tracks, "audio_clips": audio, "automation": automation, "bpm": p.bpm, "swing": p.swing, "time_signature": p.meter, "steps_per_bar": p.meter.steps(), "song_bars": bar(p.song_len()), "channels": channels, "patterns": patterns, "clips": clips, "mixer": mixer})
 }
 
 fn pattern_notes(p: &Project, i: usize) -> Value {
@@ -1163,14 +1164,16 @@ pub fn run(p: &mut Project, name: &str, a: &Value, own: &[Preset]) -> Result<Opt
         "get_song" => Ok(Some(describe(p))),
         "get_pattern" => Ok(Some(pattern_notes(p, index(a, "pattern", p.patterns.len())?))),
         "set_song" => {
-            no_strangers(a, &["bpm", "swing"])?;
+            no_strangers(a, &["bpm", "swing", "time_signature"])?;
+            let meter = arg::<String>(a, "time_signature")?.map(Meter::try_from).transpose()?;
             if let Some(v) = number(a, "bpm", 20.0, 400.0)? {
                 p.bpm = v as f32;
             }
             if let Some(v) = number(a, "swing", 0.0, 1.0)? {
                 p.swing = v as f32;
             }
-            ok(format!("{} BPM, swing {}", p.bpm, p.swing))
+            p.set_meter(meter.unwrap_or(p.meter));
+            ok(format!("{} BPM, swing {}, {} with {} steps in a bar", p.bpm, p.swing, p.meter, p.meter.steps()))
         }
         "get_sounds" => Ok(Some(sounds(a, own)?)),
         "get_style" => Ok(Some(crate::styles::guide(a, own)?)),
@@ -1590,7 +1593,7 @@ pub fn run(p: &mut Project, name: &str, a: &Value, own: &[Preset]) -> Result<Opt
             }
             let count = new.len();
             pat.notes[ch].extend(new);
-            grow(pat, ch);
+            grow(pat, ch, p.meter);
             ok(format!("Wrote {count} notes for {} in {} ({} steps)", p.channels[ch].name, pat.name, pat.steps))
         }
         "change_notes" => {
@@ -1658,7 +1661,7 @@ pub fn run(p: &mut Project, name: &str, a: &Value, own: &[Preset]) -> Result<Opt
             let pat = &mut p.patterns[i];
             let picked: Vec<bool> = pat.notes[ch].iter().map(|n| n.start >= from && n.start < to).collect();
             let r = t.apply(&mut pat.notes[ch], |n| picked[n]);
-            grow(pat, ch);
+            grow(pat, ch, p.meter);
             ok(format!("{name}: {} notes of {}", r.len(), p.channels[ch].name))
         }
         "write_clips" => {
@@ -1669,7 +1672,7 @@ pub fn run(p: &mut Project, name: &str, a: &Value, own: &[Preset]) -> Result<Opt
                 let pattern = index(&c, "pattern", p.patterns.len())?;
                 let bars = number(&c, "bars", 0.0625, 2000.0)?;
                 let lane = index(&c, "lane", LANES)?;
-                let len = bars.map_or(p.patterns[pattern].len(), |b| (b * BAR as f64).round() as u32);
+                let len = bars.map_or(p.patterns[pattern].len(), |b| (b * p.meter.bar() as f64).round() as u32);
                 let places: Vec<f64> = match c.get("bar") {
                     Some(Value::Array(_)) => need(&c, "bar")?,
                     Some(_) => vec![need(&c, "bar")?],
@@ -1679,7 +1682,7 @@ pub fn run(p: &mut Project, name: &str, a: &Value, own: &[Preset]) -> Result<Opt
                     if !(0.0..2000.0).contains(&b) {
                         return Err("'bar' must be from 0 to 1999".into());
                     }
-                    let start = (b * BAR as f64).round() as u32;
+                    let start = (b * p.meter.bar() as f64).round() as u32;
                     new.push(Clip { offset: skip % p.patterns[pattern].len(), ..Clip::new(pattern, lane, start, len) });
                 }
             }
@@ -1754,7 +1757,8 @@ pub fn run(p: &mut Project, name: &str, a: &Value, own: &[Preset]) -> Result<Opt
                 p.clips.remove(i);
                 return ok("Removed the clip. Later clips move down by one".into());
             }
-            let ticks = |v: f64| (v * BAR as f64).round() as u32;
+            let bar = p.meter.bar();
+            let ticks = |v: f64| (v * bar as f64).round() as u32;
             let mut c = p.clips[i].clone();
             if a.get("pattern").is_some() {
                 c.pattern = index(a, "pattern", p.patterns.len())?;
@@ -1838,7 +1842,7 @@ pub fn run(p: &mut Project, name: &str, a: &Value, own: &[Preset]) -> Result<Opt
             if a.get("lane").is_none() {
                 c.lane = p.free_lane(c.start, c.len);
             }
-            let (lane, bars) = (c.lane, c.len as f64 / BAR as f64);
+            let (lane, bars) = (c.lane, c.len as f64 / p.meter.bar() as f64);
             p.audio.push(c);
             Ok(Some(json!({"clip": p.audio.len() - 1, "lane": lane, "bars": bars})))
         }
@@ -1891,6 +1895,7 @@ pub fn run(p: &mut Project, name: &str, a: &Value, own: &[Preset]) -> Result<Opt
                 None if name == "tempo" => Target::Tempo,
                 None => return Err("Give either 'channel' or 'insert'. Only 'tempo' needs neither.".into()),
             };
+            let long = p.meter.bar();
             let s = auto::setting(p, &target).ok_or_else(|| format!("'{name}' cannot be automated there."))?;
             let mut points = vec![];
             for q in need::<Vec<Value>>(a, "points")? {
@@ -1898,7 +1903,7 @@ pub fn run(p: &mut Project, name: &str, a: &Value, own: &[Preset]) -> Result<Opt
                 let v =
                     number(&q, "value", s.range.lo as f64, s.range.hi as f64)?.ok_or("Every point needs a 'value'")?;
                 let bar = number(&q, "bar", 0.0, 1999.0)?.ok_or("Every point needs a 'bar'")?;
-                let tick = (bar * BAR as f64).round() as u32;
+                let tick = (bar * long as f64).round() as u32;
                 points.push(Point { tick, value: s.range.height(v as f32), hold: arg(&q, "hold")?.unwrap_or(false) });
             }
             points.sort_by_key(|q| q.tick);
@@ -2134,7 +2139,7 @@ pub fn grab(p: &Project, a: &Value) -> Result<Grab, String> {
         }
         (None, Some(_), None) => Part::Pattern(index(a, "pattern", p.patterns.len())?),
         (None, None, Some(b)) => {
-            let end = p.song_len() as f64 / BAR as f64;
+            let end = p.song_len() as f64 / p.meter.bar() as f64;
             if b >= end {
                 return Err(format!("The song ends at bar {end}."));
             }
@@ -2167,10 +2172,10 @@ pub fn parse_root(v: Option<&Value>) -> Result<u8, String> {
 }
 
 /// Grows a pattern to whole bars rather than silently dropping notes past its end.
-fn grow(pat: &mut Pattern, ch: usize) {
+fn grow(pat: &mut Pattern, ch: usize, meter: Meter) {
     let last = pat.notes[ch].iter().map(|n| n.start + 1).max().unwrap_or(0);
     if last > pat.len() {
-        pat.steps = (last.div_ceil(BAR) * 16).min(256);
+        pat.steps = meter.whole(last);
     }
 }
 
@@ -2283,6 +2288,37 @@ mod tests {
 
     fn call(p: &mut Project, name: &str, a: Value) -> Result<Value, String> {
         edit(p, name, &a, &[]).expect("known tool")
+    }
+
+    #[test]
+    fn bars_are_counted_in_the_time_signature() {
+        let mut p = Project::empty();
+        let r = call(&mut p, "set_song", json!({"time_signature": "7/8", "bpm": 130})).unwrap();
+        assert!(r["done"].as_str().unwrap().contains("7/8 with 14 steps"), "{r}");
+        let bar = 14 * STEP;
+        assert_eq!(p.patterns[0].steps, 14);
+        assert_eq!(call(&mut p, "add_pattern", json!({"name": "Beat"})).unwrap()["pattern"], 1);
+        assert_eq!(p.patterns[1].steps, 14);
+        // A note past the end makes the pattern longer by a whole bar.
+        call(&mut p, "write_notes", json!({"pattern": 1, "channel": 0, "notes": [{"step": 0}, {"step": 14}]})).unwrap();
+        assert_eq!(p.patterns[1].steps, 28);
+        call(&mut p, "write_clips", json!({"clips": [{"pattern": 1, "lane": 0, "bar": [0, 2]}, {"pattern": 0, "lane": 1, "bar": 3, "bars": 2}]})).unwrap();
+        assert_eq!(p.clips, [Clip::new(1, 0, 0, 2 * bar), Clip::new(1, 0, 2 * bar, 2 * bar), Clip::new(0, 1, 3 * bar, 2 * bar)]);
+        call(&mut p, "set_sections", json!({"sections": [{"name": "A", "bars": 2}, {"name": "B", "bars": 3}]})).unwrap();
+        call(&mut p, "change_section", json!({"action": "move", "section": 1, "to": 0})).unwrap();
+        assert!(p.clips.iter().all(|c| c.start % bar == 0));
+        let v = describe(&p);
+        assert_eq!((&v["time_signature"], &v["steps_per_bar"], &v["song_bars"]), (&json!("7/8"), &json!(14), &json!(5.0)));
+        let before = p.clone();
+        for bad in ["7/9", "seven", "0/8"] {
+            assert!(call(&mut p, "set_song", json!({"bpm": 99, "time_signature": bad})).is_err());
+        }
+        assert_eq!(p, before);
+        // Another setting leaves it alone, and a new song starts over.
+        call(&mut p, "set_song", json!({"swing": 0.1})).unwrap();
+        assert_eq!(p.meter.to_string(), "7/8");
+        call(&mut p, "clear_song", json!({})).unwrap();
+        assert_eq!(p.meter, Meter::default());
     }
 
     #[test]

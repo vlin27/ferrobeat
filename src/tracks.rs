@@ -231,8 +231,9 @@ impl Project {
         let name = self.channels[channel].name.clone();
         let pattern = self.add_pattern();
         let p = &mut self.patterns[pattern];
-        (p.name, p.steps) = (name, 4 * BAR / STEP);
-        self.clips.push(Clip::new(pattern, lane, at * BAR, 4 * BAR));
+        (p.name, p.steps) = (name, 4 * self.meter.steps());
+        let bar = self.meter.bar();
+        self.clips.push(Clip::new(pattern, lane, at * bar, 4 * bar));
         self.lane_mut(lane).channel = Some(channel);
         pattern
     }

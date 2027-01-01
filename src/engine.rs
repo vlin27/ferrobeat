@@ -1111,9 +1111,13 @@ impl Engine {
                 i += 1;
             }
             if self.metronome {
-                let beat = (scan / PPQ as f64).ceil();
-                if beat * (PPQ as f64) < to {
-                    self.click = (0.0, if beat as u32 % 4 == 0 { 1760.0 } else { 1175.0 });
+                let m = self.song.project.meter;
+                let beat = (scan / m.count() as f64).ceil();
+                if beat * (m.count() as f64) < to {
+                    let tick = beat as u32 * m.count();
+                    let first = tick.is_multiple_of(m.bar());
+                    let group = m.beat() > m.count() && tick.is_multiple_of(m.beat());
+                    self.click = (0.0, if first { 1760.0 } else if group { 1397.0 } else { 1175.0 });
                 }
             }
             self.pos = next;
@@ -1163,7 +1167,7 @@ impl Engine {
         let secs = tempo.secs(self.pos);
         let tps = (tempo.tick(secs + n as f64 / rate as f64) - self.pos) / n as f64;
         self.tick_frames = tps;
-        let now = Moment { playing: self.playing, bpm: bpm as f64, ticks: self.pos, secs, rate: rate as f64 };
+        let now = Moment { playing: self.playing, bpm: bpm as f64, meter: self.song.project.meter, ticks: self.pos, secs, rate: rate as f64 };
         let reset = std::mem::take(&mut self.reset_plugins);
         let wait = self.offline;
         for b in &mut self.buses {
@@ -1597,6 +1601,39 @@ mod tests {
     }
     fn onset(b: &[[f32; 2]]) -> Option<usize> {
         b.iter().position(|f| f[0].abs() > 1e-4)
+    }
+
+    #[test]
+    fn the_metronome_counts_in_the_time_signature() {
+        // Which clicks begin a bar, a group of three, or neither, in two bars of an empty pattern.
+        let clicks = |meter: &str| {
+            let mut p = Project::empty();
+            p.set_meter(Meter::try_from(meter.to_string()).unwrap());
+            p.patterns[0].steps = p.meter.steps() * 2;
+            let ticks = p.patterns[0].len();
+            let (mut e, mut r, _m) = Engine::new(48000.0, song(&p), Arc::default());
+            for c in [Cmd::Metronome(true), Cmd::Play] {
+                r.cmds.push(c).ok().unwrap();
+            }
+            let mut heard = vec![];
+            // At 120 BPM a tick is 250 frames. Small blocks, and the last ends just before it comes round.
+            let mut b = [[0.0; 2]; 50];
+            for i in 0..ticks * 5 {
+                let old = e.click;
+                e.process(&mut b);
+                if e.click != old && e.click.0 < old.0 || i == 0 {
+                    let kind = match e.click.1 as u32 { 1760 => 'B', 1397 => 'g', _ => '-' };
+                    heard.push((i / 5, kind));
+                }
+            }
+            let step = heard[1].0 - heard[0].0;
+            assert!(heard.windows(2).all(|w| w[1].0 - w[0].0 == step), "{heard:?}");
+            (step, heard.iter().map(|h| h.1).collect::<String>())
+        };
+        assert_eq!(clicks("4/4"), (96, "B---B---".into()));
+        assert_eq!(clicks("3/4"), (96, "B--B--".into()));
+        assert_eq!(clicks("6/8"), (48, "B--g--B--g--".into()));
+        assert_eq!(clicks("7/8"), (48, "B------B------".into()));
     }
 
     #[test]

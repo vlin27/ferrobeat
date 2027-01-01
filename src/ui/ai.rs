@@ -66,7 +66,7 @@ impl App {
                 Some(styles::find(&name).ok_or_else(|| format!("'{name}' is not a style. get_style lists them."))?)
             }
         };
-        let end = self.project.song_len() as f64 / BAR as f64;
+        let end = self.project.song_len() as f64 / self.project.meter.bar() as f64;
         let (mut from, mut to) = styles::busiest(&self.project);
         if let Some(b) = tools::number(a, "bar", 0.0, 1999.0)? {
             (from, to) = (b, b + 16.0);
@@ -129,7 +129,7 @@ impl App {
             _ => Some(tools::index(a, "like", INSERTS).map_err(|_| "'like' is 'natural', 'flat' or the number of an insert.")?),
         };
         let flat = like == "flat";
-        let end = self.project.song_len() as f64 / BAR as f64;
+        let end = self.project.song_len() as f64 / self.project.meter.bar() as f64;
         let (mut from, mut to) = styles::busiest(&self.project);
         if let Some(b) = tools::number(a, "bar", 0.0, 1999.0)? {
             (from, to) = (b, b + 8.0);
@@ -167,10 +167,11 @@ impl App {
         self.balancing = true;
         self.say("AI: listening to the tone...");
         let rate = self.export_rate();
+        let bar = self.project.meter.bar() as f64;
         let tone = Box::new(Tone { insert, slot, bank, reply: c.reply.clone() });
         let (tx, ctx) = (self.tx.clone(), self.ctx.clone());
         std::thread::spawn(move || {
-            let r = engine::render_part(song, true, rate, Some((from * BAR as f64, to * BAR as f64)), true);
+            let r = engine::render_part(song, true, rate, Some((from * bar, to * bar)), true);
             let of = |i: usize| crate::listen::thirds(if i == 0 { &r.master } else { &r.taps.inserts[i] }, rate as f32);
             let heard = of(insert);
             let curve = if heard.iter().flatten().count() == 0 {
@@ -192,7 +193,7 @@ impl App {
         tools::no_strangers(a, &["insert", "bar", "bars", "lowest"])?;
         let insert = tools::index(a, "insert", INSERTS)?;
         let lowest = tools::arg(a, "lowest")?.unwrap_or(crate::voice::Lowest::Middle);
-        let end = self.project.song_len() as f64 / BAR as f64;
+        let end = self.project.song_len() as f64 / self.project.meter.bar() as f64;
         let from = tools::number(a, "bar", 0.0, 1999.0)?.unwrap_or(0.0);
         let to = (from + tools::number(a, "bars", 0.25, 128.0)?.unwrap_or(16.0)).min(end);
         if from >= to {
@@ -201,16 +202,17 @@ impl App {
         let song = self.compile_as(None, |p| p.inserts[insert].fx.retain(|s| !matches!(s.effect, Effect::Voice(_))));
         let tempo = crate::auto::Tempo::new(&self.project);
         self.say("AI: writing down a melody...");
+        let bar = self.project.meter.bar() as f64;
         let (rate, reply, ctx) = (self.export_rate(), c.reply.clone(), self.ctx.clone());
         std::thread::spawn(move || {
-            let r = engine::render_part(song, true, rate, Some((from * BAR as f64, to * BAR as f64)), true);
+            let r = engine::render_part(song, true, rate, Some((from * bar, to * bar)), true);
             let sound = if insert == 0 { &r.master } else { &r.taps.inserts[insert] };
-            let start = tempo.secs(from * BAR as f64);
+            let start = tempo.secs(from * bar);
             let step = |secs: f64| (tempo.tick(start + secs) / STEP as f64 * 100.0).round() / 100.0;
             let notes: Vec<_> = crate::dsp::voice::melody(sound, rate as f32, lowest).iter().map(|n| {
                 let at = step(n.at);
                 let round = |v: f64| (v * 100.0).round() / 100.0;
-                json!({"step": round((at - from * 16.0).max(0.0)), "length": round(step(n.at + n.long) - at), "key": n.key, "velocity": round(n.vel as f64), "off_by": n.fine.round()})
+                json!({"step": round((at - from * bar / STEP as f64).max(0.0)), "length": round(step(n.at + n.long) - at), "key": n.key, "velocity": round(n.vel as f64), "off_by": n.fine.round()})
             }).collect();
             let _ = reply.send(if notes.is_empty() {
                 Err("No single notes were heard there. Give a 'bar' where one voice sings alone, or try another 'lowest'.".into())
@@ -252,12 +254,13 @@ impl App {
         let songs: Vec<_> = at.iter().map(|w| (*w, self.compile_as(None, |p| *p = b.song.clone()))).collect();
         let rate = self.export_rate();
         // Loaded plugins cannot play two parts of the song at once.
+        let bar = self.project.meter.bar() as f64;
         let alone = self.project.plugins().next().is_some();
         let (tx, ctx) = (self.tx.clone(), self.ctx.clone());
         std::thread::spawn(move || {
             let loud = |x: &[[f32; 2]]| crate::listen::loudness(x, rate as f32);
             let hear = |((from, to), song): ((f64, f64), Song)| {
-                let part = Some((from * BAR as f64, to * BAR as f64));
+                let part = Some((from * bar, to * bar));
                 let r = engine::render_part(song, true, rate, part, true);
                 let tracks: Vec<_> = r.taps.inserts.iter().map(|x| loud(x)).collect();
                 (tracks, loud(&r.master), -20.0 * (r.squeeze as f64).log10())

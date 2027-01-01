@@ -143,6 +143,7 @@ pub fn scan() -> (Vec<Found>, Vec<String>) {
 pub struct Moment {
     pub playing: bool,
     pub bpm: f64,
+    pub meter: Meter,
     pub ticks: f64,
     pub secs: f64,
     pub rate: f64,
@@ -196,6 +197,7 @@ impl Node {
         }
         let quarters = now.ticks / PPQ as f64;
         let _ = p.set_tempo(now.bpm);
+        let _ = p.set_time_signature(now.meter.beats() as i32, now.meter.unit() as i32);
         let _ = p.set_playing(now.playing);
         let _ = p.set_transport_position(vst3_host::plugin::TransportPosition {
             samples: (now.secs * now.rate) as i64,
@@ -361,7 +363,7 @@ impl Live {
     /// device or the plugin is off, this gives it a silent one.
     pub fn settle(&self) {
         if self.node.waiting() {
-            let now = Moment { playing: false, bpm: 120.0, ticks: 0.0, secs: 0.0, rate: self.rate() };
+            let now = Moment { playing: false, bpm: 120.0, meter: Meter::default(), ticks: 0.0, secs: 0.0, rate: self.rate() };
             self.node.effect(true, &mut [[0.0; 2]; 64], now, false);
         }
     }
@@ -467,7 +469,7 @@ mod tests {
         live.node.effect(
             true,
             &mut buf,
-            Moment { playing: true, bpm: 120.0, ticks: 0.0, secs: 0.0, rate: 48000.0 },
+            Moment { playing: true, bpm: 120.0, meter: Meter::default(), ticks: 0.0, secs: 0.0, rate: 48000.0 },
             false,
         );
         assert_eq!(buf, [[0.25, -0.5]; 128]);
