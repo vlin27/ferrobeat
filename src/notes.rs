@@ -41,6 +41,7 @@ pub const SCALES: &[(&str, &[u8])] = &[
     ("major pentatonic", &[0, 2, 4, 7, 9]),
     ("minor pentatonic", &[0, 3, 5, 7, 10]),
     ("blues", &[0, 3, 5, 6, 7, 10]),
+    ("hirajoshi", &[0, 2, 3, 7, 8]),
 ];
 pub fn chord(name: &str) -> Option<&'static [i32]> {
     CHORDS.iter().find(|c| c.0.eq_ignore_ascii_case(name)).map(|c| c.1)

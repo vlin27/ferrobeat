@@ -3202,28 +3202,43 @@
        "fx": {
         "bands_on": true,
         "band1": "LowCut",
-        "band1_freq": 90,
+        "band1_freq": 85,
         "band4": "Bell",
-        "band4_freq": 500,
-        "band4_gain": -4,
+        "band4_freq": 250,
+        "band4_gain": -3,
         "band6": "Bell",
-        "band6_freq": 4500,
+        "band6_freq": 6900,
         "band6_gain": 3
        },
-       "why": "Tight lows and clear picking"
+       "why": "Tight lows, less mud, and picking that cuts through"
       },
-      {"track": "Kick", "fx": {"shaper_attack": 0.6}, "why": "A click that is heard through guitars"}
+      {
+       "track": "Kick",
+       "fx": {
+        "shaper_on": true,
+        "shaper_attack": 0.6,
+        "bands_on": true,
+        "band4": "Bell",
+        "band4_freq": 340,
+        "band4_gain": -4,
+        "band6": "Bell",
+        "band6_freq": 7200,
+        "band6_gain": 4
+       },
+       "why": "A click that is heard through guitars"
+      }
      ],
      "levels": {"chords": 3, "Kick": 1},
-     "then": "Copy the guitar to a second channel, change its notes slightly, and pan them -0.9 and 0.9.",
-     "grit": true
+     "then": "Copy the guitar to a second channel, change its notes slightly, and pan them -0.9 and 0.9. Classic heavy metal is about 100 to 160 BPM, thrash 150 to 220, doom 40 to 90. For thrash put the snare on every off-beat eighth.",
+     "grit": true,
+     "loudness": -9
     },
     {
      "name": "Punk rock",
      "also": ["punk", "pop punk", "skate punk"],
-     "means": "Fast, loud and simple",
+     "means": "Fast, loud and simple, with splashing hi-hats",
      "start": {
-      "bpm": 168,
+      "bpm": 180,
       "energy": 1,
       "brightness": 0.65,
       "scale": "major",
@@ -3233,8 +3248,9 @@
      "rows": {"bass": ["1-1-1-1-1-1-1-1-"], "chords": ["x-x-x-x-x-x-x-x-"]},
      "turn": [{"track": "bass", "fx": {"drive": 7}, "why": "Pick attack"}],
      "levels": {"chords": 2.5},
-     "then": "Two guitar takes, far left and far right.",
-     "grit": true
+     "then": "Two guitar takes, far left and far right. About 150 BPM is the Sex Pistols' speed, 180 the Ramones'. Over 200 it turns into hardcore: then alternate kick and snare on eighths.",
+     "grit": true,
+     "drums": {"Kick": "X-------X-X-----", "Snare": "----X-------X---", "Open hat": "x-x-x-x-x-x-x-x-", "Hat": "", "Ride": ""}
     },
     {
      "name": "Indie rock",
@@ -3270,28 +3286,49 @@
      "name": "Post-rock",
      "also": ["postrock", "instrumental rock", "cinematic rock"],
      "means": "No verse and no chorus: one long climb from a whisper to a wall",
-     "start": {"bpm": 92, "energy": 0.5, "brightness": 0.45, "minutes": 6, "sounds": {"chords": "Clean electric guitar"}},
+     "start": {"bpm": 92, "energy": 0.5, "brightness": 0.45, "minutes": 6, "sounds": {"chords": "Clean electric guitar"}, "form": "score"},
      "turn": [
       {"track": "chords", "fx": {"delay_on": true, "delay_mix": 0.35, "feedback": 0.5}, "why": "Echoes that become part of the tune"},
       {"track": "reverb", "fx": {"size": 0.88, "predelay": 0.04}, "why": "A hall"}
      ],
-     "then": "Let every 8 bars be louder and fuller than the last, and swell notes in with the volume."
+     "then": "Let every 8 bars be louder and fuller than the last, and swell notes in with the volume. Keep the real climax for about 70 percent of the way through, give it new material, and do not go back to the first tune. The tempo is a starting point, not sourced."
     },
     {
      "name": "Post-punk",
      "also": ["post punk", "coldwave", "gothic rock"],
      "means": "The bass plays the tune, the guitar is thin and icy",
-     "start": {"bpm": 140, "energy": 0.65, "brightness": 0.45, "sounds": {"bass": "Picked bass", "chords": "Clean electric guitar"}},
+     "start": {"bpm": 132, "energy": 0.65, "brightness": 0.45, "sounds": {"bass": "Picked bass", "chords": "Clean electric guitar"}},
      "turn": [
       {
        "track": "chords",
-       "fx": {"chorus_on": true, "chorus_mix": 0.45, "bands_on": true, "band1": "LowCut", "band1_freq": 300},
-       "why": "Thin and shimmering"
+       "fx": {
+        "chorus_on": true,
+        "chorus_mix": 0.45,
+        "delay_on": true,
+        "delay_steps": 3,
+        "delay_mix": 0.2,
+        "bands_on": true,
+        "band1": "LowCut",
+        "band1_freq": 120,
+        "band4": "Bell",
+        "band4_freq": 800,
+        "band4_gain": -3,
+        "band6": "Bell",
+        "band6_freq": 3000,
+        "band6_gain": 3
+       },
+       "why": "Thin, shimmering and echoing"
       },
-      {"track": "bass", "fx": {"mid": 3}, "why": "Forward"}
+      {
+       "track": "bass",
+       "fx": {"bands_on": true, "band4": "Bell", "band4_freq": 200, "band4_gain": -2, "band6": "Bell", "band6_freq": 800, "band6_gain": 4},
+       "why": "Forward, so that it can carry the tune"
+      }
      ],
      "levels": {"bass": 2.5},
-     "then": "The settings are a starting point, not sourced."
+     "then": "The bass does not follow the kick. Keep the drums dry. These numbers come from one production guide, so trust your ears over them.",
+     "drums": {"Kick": "X-------X-------", "Snare": "----X-------X---", "Hat": "x-x-x-x-x-x-x-x-", "Ride": "", "Open hat": ""},
+     "rows": {"bass": ["1-1--5--1-3--5-1", "1-1--3--5-5--3-1"]}
     },
     {
      "name": "Shoegaze",
@@ -3299,12 +3336,41 @@
      "means": "A wall of blurred, distorted guitars with a soft tune inside",
      "start": {"bpm": 100, "energy": 0.8, "brightness": 0.45, "sounds": {"chords": "Distorted guitar"}},
      "turn": [
-      {"track": "chords", "fx": {"chorus_on": true, "chorus_mix": 0.5, "width_on": true, "width": 1.7}, "why": "Blurred and wide"},
-      {"track": "reverb", "fx": {"size": 0.92}, "why": "Everything melts together"}
+      {
+       "track": "chords",
+       "fx": {
+        "chorus_on": true,
+        "chorus_mix": 0.5,
+        "chorus_rate": 0.5,
+        "delay_on": true,
+        "delay_steps": 3,
+        "delay_mix": 0.3,
+        "feedback": 0.4,
+        "bands_on": true,
+        "band1": "LowCut",
+        "band1_freq": 80,
+        "band4": "Bell",
+        "band4_freq": 400,
+        "band4_gain": -2,
+        "width_on": true,
+        "width": 1.7
+       },
+       "why": "Blurred and wide"
+      },
+      {"track": "reverb", "fx": {"size": 0.92, "predelay": 0.045}, "why": "A hall of 3 to 6 seconds: everything melts together"},
+      {"track": "drums", "fx": {"bands_on": true, "band7": "HighCut", "band7_freq": 9000}, "why": "Soft drums behind the guitars"}
      ],
      "levels": {"chords": 2, "lead": -2},
-     "then": "The settings are a starting point, not sourced.",
-     "grit": true
+     "then": "The guitars are 6 to 10 dB above the drums. Add a cleaner guitar with major and minor ninth chords, and bend whole chords slowly up and down.",
+     "grit": true,
+     "drums": {
+      "Kick": "X-------X-------",
+      "Snare": "----X-------X---",
+      "Hat": "x-x-x-x-x-x-x-x-",
+      "Ride": "",
+      "Open hat": "",
+      "Tambourine": "----x-------x---"
+     }
     },
     {
      "name": "Metalcore",
@@ -3319,7 +3385,7 @@
      },
      "turn": [{"track": "chords", "fx": {"bands_on": true, "band1": "LowCut", "band1_freq": 90}, "why": "Tight and low"}],
      "levels": {"chords": 1.5},
-     "then": "For the slow part put the snare on beat 3 only and let the kick follow the guitar.",
+     "then": "For the slow part put the snare on beat 3 only, a China cymbal on every beat, and let the kick follow the guitar note for note.",
      "grit": true
     },
     {
@@ -3333,11 +3399,18 @@
       "brightness": 0.5,
       "sounds": {"chords": "Chugging guitar", "bass": "Distorted bass"}
      },
-     "drums": {"Kick": "X--X--X---X--X--", "Snare": "--------X-------"},
-     "rows": {"chords": ["x--x--x---x--x--"]},
+     "drums": {
+      "Kick": "X--X-X-X--X-X-X--X-X-X--X-X-X--X",
+      "Snare": "--------X-------",
+      "Ride": "X---X---X---X---",
+      "Hat": "",
+      "Open hat": ""
+     },
+     "rows": {"chords": ["X--X-X-X--X-X-X--X-X-X--X-X-X--X"], "bass": ["1--1-1-1--1-1-1--1-1-1--1-1-1--1"]},
      "turn": [{"track": "chords", "fx": {"shaper_on": true, "shaper_sustain": -0.5}, "why": "Very short notes"}],
      "levels": {"chords": 1.5},
-     "grit": true
+     "grit": true,
+     "then": "The guitar and kick repeat a group of 7 steps over a steady snare and cymbal, and start again every 2 bars. Try groups of 5, 9 or 17 as well. Swap the ride for a China cymbal."
     }
    ],
    "avoid": ["Programmed-sounding drums: vary loudness and humanize.", "Thirds in distorted chords. They turn to mud.", "Sidechain pumping."],
@@ -3979,28 +4052,55 @@
      "name": "Swing trio",
      "also": ["jazz trio", "piano trio", "jazz trio beat"],
      "means": "Piano, bass and drums",
-     "start": {"bpm": 76, "energy": 0.6, "brightness": 0.5, "sounds": {"chords": "Suitcase piano", "lead": "Grand piano"}, "without": ["strings", "pluck"]},
-     "levels": {"lead": 1}
+     "start": {
+      "bpm": 76,
+      "energy": 0.6,
+      "brightness": 0.5,
+      "sounds": {"chords": "Suitcase piano", "lead": "Grand piano"},
+      "without": ["strings", "pluck"],
+      "swing": 0.8
+     },
+     "levels": {"lead": 1},
+     "then": "Counted at half speed like the rest of jazz: 76 is 152 as a band counts it."
     },
     {
      "name": "Jazz ballad",
      "also": ["slow jazz", "late night jazz", "noir", "smoky"],
      "means": "Slow, breathy and close",
-     "start": {"bpm": 62, "energy": 0.2, "brightness": 0.3, "swing": 0.4, "sounds": {"lead": "Tenor sax", "chords": "Grand piano"}, "without": ["pluck"]},
-     "drums": {"Ride": "x---x-x-x---x-x-", "Pedal hat": "----x-------x---", "Snare": ""},
-     "rows": {"bass": ["1=======5=====a="]},
-     "turn": [{"track": "lead", "fx": {"high": -3}, "why": "Close and dark"}, {"track": "reverb", "fx": {"size": 0.5}, "why": "A small club"}],
-     "levels": {"Ride": -1, "Kick": -2, "lead": 1.5},
-     "then": "Here the tempo is the normal count, and the swing is lighter because slow songs need less. Let the tune start late in the bar and hold its last notes."
+     "start": {
+      "bpm": 30,
+      "energy": 0.2,
+      "brightness": 0.3,
+      "swing": 1.0,
+      "sounds": {"lead": "Tenor sax", "chords": "Grand piano"},
+      "without": ["pluck"],
+      "minutes": 4
+     },
+     "drums": {"Ride": "x-xxx-xxx-xxx-xx", "Pedal hat": "--x---x---x---x-", "Snare": "", "Kick": ""},
+     "rows": {"bass": ["1===5===1===a===", "1===5===3===a==="]},
+     "turn": [
+      {"track": "lead", "fx": {"high": -3, "delay_steps": 1}, "why": "Close and dark, with a short echo"},
+      {"track": "reverb", "fx": {"size": 0.6}, "why": "A small club"}
+     ],
+     "levels": {"Ride": -2, "lead": 1.5},
+     "then": "Counted at half speed like the rest of jazz: 30 is 60 as a band counts it, and recorded ballads mostly lie between 45 and 70. The bass plays two long notes a bar. Let the tune start late in the bar and hold its last notes."
     },
     {
      "name": "Big band swing",
      "also": ["big band", "big band jazz", "swing era", "40s"],
      "means": "Sixteen horns shouting together",
-     "start": {"bpm": 84, "energy": 0.85, "brightness": 0.6, "scale": "major", "sounds": {"strings": "Sax section", "lead": "Trumpet"}},
+     "start": {
+      "bpm": 75,
+      "energy": 0.85,
+      "brightness": 0.6,
+      "scale": "major",
+      "sounds": {"strings": "Sax section", "lead": "Trumpet"},
+      "swing": 0.72
+     },
      "rows": {"strings": ["---X------X=----", "X--X--X---------"]},
      "levels": {"strings": 5, "Kick": 5},
-     "then": "Give the brass short stabs that answer the saxophones."
+     "then": "Counted at half speed like the rest of jazz: 75 is 150, easy to dance to. Dancers like 120 to 180, and the wildest tunes reach 260. Give the brass short stabs that answer the saxophones.",
+     "drums": {"Kick": "o-o-o-o-o-o-o-o-"}
     },
     {
      "name": "Jazz fusion",
@@ -4017,27 +4117,55 @@
      "name": "Bebop",
      "also": ["bebop trio", "bop", "charlie parker"],
      "means": "Fast and clever: racing tunes over chords that move all the time",
-     "start": {"bpm": 220, "energy": 0.7, "brightness": 0.5, "sounds": {"lead": "Alto sax"}},
+     "start": {"bpm": 110, "energy": 0.7, "brightness": 0.5, "sounds": {"lead": "Alto sax"}, "swing": 0.53},
      "turn": [{"track": "lead", "fx": {"bands_on": true, "band6": "Bell", "band6_freq": 2500, "band6_gain": 2}, "why": "Close and clear"}],
      "levels": {"lead": 1.5},
-     "then": "Chords go round in steps of ii, V and I. The tempo is a starting point, not sourced."
+     "then": "Counted at half speed like the rest of jazz: 110 is 220 as a band counts it, and bebop runs from about 180 to 300. Chords go round in steps of ii, V and I. The ride cymbal keeps time and the bass drum only drops a few surprise hits. At this speed the swing is nearly even.",
+     "drums": {
+      "Ride": "x-xxx-xxx-xxx-xx",
+      "Pedal hat": "--x---x---x---x-",
+      "Kick": "-----------X------------------X-",
+      "Snare": "-----x-o---x------x----o-x------"
+     },
+     "rows": {
+      "lead": ["xxxxxxx-xx-xxxxxxxxxx-x-xxxx----", "--xxxxxxxxx-x---xxxxxx-xxxxxx---"],
+      "bass": ["1=3=5=a=1=5=3=a=", "1=5=8=5=1=3=5=a="]
+     }
     },
     {
      "name": "Smooth jazz",
      "also": ["smooth jazz beat", "jazz pop", "kenny g"],
      "means": "Polished and gentle, with a soprano sax and a soft beat",
      "start": {
-      "bpm": 92,
+      "bpm": 95,
       "energy": 0.35,
       "brightness": 0.6,
-      "sounds": {"lead": "Soprano sax", "chords": "Glassy electric piano", "bass": "Fretless bass"}
+      "sounds": {"lead": "Soprano sax", "chords": "Glassy electric piano", "bass": "Fretless bass"},
+      "swing": 0,
+      "kit": "Studio drums"
      },
      "turn": [{"track": "lead", "fx": {"bands_on": true, "band7": "HighShelf", "band7_freq": 9000, "band7_gain": 2}, "why": "Silky top"}],
-     "levels": {"lead": 1}
+     "levels": {"lead": 1, "Kick": 11, "Snare": 9, "Hat": -1, "Shaker": -2},
+     "drums": {
+      "Kick": "X-----x-X-------",
+      "Snare": "----X-------X---",
+      "Hat": "x-x-x-x-x-x-x-x-",
+      "Shaker": "xoxoxoxoxoxoxoxo",
+      "Ride": "",
+      "Pedal hat": "",
+      "Ghost snare": ""
+     },
+     "rows": {"bass": ["1=====--1-5==---", "1===--5===--1=5="], "chords": ["X=======--x=====", "X===========x==="]},
+     "loudness": -14,
+     "then": "Here the tempo is the normal count: 80 to 110, straight, with a relaxed backbeat. Use long chords with sevenths, ninths and thirteenths."
     }
    ],
    "avoid": ["Straight, unswung eighth notes.", "Loud kick and snare on every beat.", "Plain three-note chords.", "Heavy compression."],
-   "check": ["Loudness near -17 LUFS.", "The ride is clearly louder than the kick.", "The bass never repeats the same note on two beats in a row."]
+   "check": [
+    "Loudness near -16 LUFS.",
+    "The ride is clearly louder than the kick.",
+    "The bass never repeats the same note on two beats in a row."
+   ]
   },
   {
    "style": "Blues",
@@ -4058,12 +4186,22 @@
      "name": "Slow blues",
      "also": ["late night blues"],
      "means": "Heavy, patient, expressive",
-     "start": {"bpm": 62, "energy": 0.35, "brightness": 0.4, "scale": "minor", "sounds": {"chords": "Organ", "lead": "Lead guitar"}},
-     "drums": {"Kick": "X-------X-----x-", "Snare": "----X-------X---", "Hat": "x-xxx-xxx-xxx-xx", "Ride": ""},
-     "rows": {"bass": ["1===--3=5===--n="], "chords": ["X===--x=x===----"]},
-     "turn": [{"track": "lead", "fx": {"drive_on": true, "drive": 5, "high": -2}, "why": "A warm amplifier"}],
+     "start": {
+      "bpm": 30,
+      "energy": 0.35,
+      "brightness": 0.4,
+      "scale": "minor",
+      "sounds": {"chords": "Organ", "lead": "Lead guitar"},
+      "swing": 0.67,
+      "minutes": 4
+     },
+     "drums": {"Kick": "X---x---X---x---", "Snare": "--X---X---X---X-", "Hat": "xoxoxoxoxoxoxoxo", "Ride": ""},
+     "rows": {"bass": ["1=3=5=7=8=7=5=3=", "1==15==51==15==a"], "chords": ["X=====--x=======", "X=======X=====x="]},
+     "turn": [
+      {"track": "lead", "fx": {"drive_on": true, "drive": 5, "high": -2, "delay_steps": 1}, "why": "A warm amplifier with a short echo"}
+     ],
      "levels": {"lead": 2},
-     "then": "Here the tempo is the normal count. Bend into notes with slide notes."
+     "then": "Counted at half speed like the rest of blues: 30 is 60 as a band counts it, and slow blues lies between 50 and 75. Every beat is split in three, so one round of chords is twelve slow bars. Bend into notes with slide notes."
     },
     {
      "name": "Chicago shuffle",
@@ -4071,7 +4209,8 @@
      "means": "A loud bar band",
      "start": {"bpm": 60, "energy": 0.7, "brightness": 0.55, "sounds": {"chords": "Crunch guitar", "lead": "Blues harp"}},
      "turn": [{"track": "lead", "fx": {"drive_on": true, "drive": 7}, "why": "Harmonica through an amplifier"}],
-     "levels": {"lead": 1.5}
+     "levels": {"lead": 1.5},
+     "then": "60 here is 120 as a band counts it. Chicago shuffles lie between about 80 and 140."
     },
     {
      "name": "Delta blues beat",
@@ -4086,20 +4225,22 @@
      },
      "drums": {"Kick": "X---X---X---X---", "Snare": "", "Hat": "", "Ride": ""},
      "turn": [{"track": "music", "fx": {"width": 0.5}, "why": "No studio shine"}],
-     "levels": {"chords": 2}
+     "levels": {"chords": 2},
+     "then": "50 here is 100 as a band counts it. Delta blues lies between about 70 and 120."
     },
     {
      "name": "Rock and roll beat",
      "also": ["rock and roll", "rockabilly", "50s rock", "jump blues", "rockabilly beat"],
      "means": "Fast and made for dancing",
      "start": {"bpm": 80, "energy": 0.9, "brightness": 0.65, "scale": "major", "sounds": {"lead": "Growling sax", "chords": "Upright piano"}},
-     "levels": {"lead": 2, "bass": 1}
+     "levels": {"lead": 2, "bass": 1},
+     "then": "80 here is 160 as a band counts it. Rockabilly lies between about 140 and 180. Give voice and guitar one single echo of 90 to 130 ms."
     }
    ],
    "avoid": ["Straight eighths. Without the swing it is rock.", "Sections that are not 12 bars long.", "Long, busy solos without rests."],
    "check": [
     "Swing is between 0.6 and 0.67.",
-    "The chord order is I, I, IV, I, V, I with each lasting one bar here, two as felt.",
+    "The chord order as a band counts it: four bars I, two IV, two I, one V, one IV, two I. One bar here holds two of those.",
     "The answer never plays over the call."
    ]
   },
@@ -4131,11 +4272,12 @@
      "also": ["old country", "honky tonk", "train beat", "johnny cash"],
      "means": "Boom-chick rhythm and a dry sound",
      "start": {"bpm": 108, "energy": 0.5, "brightness": 0.45, "without": ["strings"]},
-     "drums": {"Snare": "ooooXoooooooXooo", "Hat": "", "Shaker": "", "Rim": ""},
-     "rows": {"bass": ["1===----5===----"]},
+     "drums": {"Snare": "ooXoooXoooXoooXoooXoooXooXXoooXo", "Hat": "", "Shaker": "", "Rim": "", "Kick": "X---X---X---X---"},
+     "rows": {"bass": ["1=--5=--1=--5=--"], "chords": ["--xx--xx--xx--xx", "--x---xx--x---xx"]},
      "loudness": -14,
      "turn": [{"track": "reverb", "fx": {"size": 0.35}, "why": "Small and dry"}],
-     "levels": {"Snare": -2}
+     "levels": {"Snare": -2},
+     "then": "The tempo is a starting point, not sourced."
     },
     {
      "name": "Folk ballad",
@@ -4157,24 +4299,31 @@
      "also": ["bluegrass", "hoedown", "banjo music"],
      "means": "Fast picking, no drums",
      "start": {
-      "bpm": 124,
+      "bpm": 132,
       "energy": 0.85,
       "brightness": 0.6,
       "scale": "major",
       "sounds": {"pluck": "Banjo", "chords": "Mandolin", "lead": "Fiddle"},
       "without": ["drums"]
      },
-     "rows": {"chords": ["----x-------x---"], "pluck": ["1234123412341234", "1324132413241324"], "bass": ["1===----5===----"]},
-     "levels": {"pluck": 4}
+     "rows": {"chords": ["--x---x---x---x-"], "pluck": ["1234123412341234", "1324132413241324"], "bass": ["1=--5=--1=--5=--"]},
+     "levels": {"pluck": 4},
+     "then": "The mandolin chops between the bass notes. Players count this in two, at about 125 to 150."
     },
     {
      "name": "Celtic folk",
      "also": ["celtic", "irish", "celtic music", "irish folk", "jig", "reel"],
      "means": "Whistle and fiddle over a frame drum",
-     "start": {"bpm": 112, "energy": 0.65, "brightness": 0.6, "scale": "dorian", "sounds": {"lead": "Tin whistle", "strings": "Fiddle", "chords": "Bouzouki"}},
+     "start": {
+      "bpm": 108,
+      "energy": 0.65,
+      "brightness": 0.6,
+      "scale": "dorian",
+      "sounds": {"lead": "Tin whistle", "strings": "Fiddle", "chords": "Bouzouki"}
+     },
      "drums": {"Snare": "", "Hat": "", "Rim": "", "Shaker": "", "Kick": "X--x--X-X--x--X-"},
      "levels": {"lead": 1},
-     "then": "Double the tune with the fiddle one octave lower."
+     "then": "Double the tune with the fiddle one octave lower. This is the speed of a reel; recorded ones lie between 90 and 117, jigs between 101 and 129, hornpipes near 77."
     }
    ],
    "avoid": ["Synths and side-chain pumping.", "Chords with ninths and elevenths.", "Drums louder than the guitar."],
@@ -4200,23 +4349,31 @@
      "also": ["trailer", "epic music", "battle music", "epic orchestral", "trailer music"],
      "means": "Huge drums, brass and choir",
      "start": {
-      "bpm": 90,
+      "bpm": 120,
       "energy": 1,
       "brightness": 0.5,
       "scale": "minor",
-      "sounds": {"chords": "Epic brass", "pad": "Epic choir", "strings": "Marcato strings"}
+      "sounds": {"chords": "Epic brass", "pad": "Epic choir", "strings": "Marcato strings"},
+      "form": "score",
+      "minutes": 2.5
      },
      "drums": {"Taiko": "X--X--X-X--XX-X-", "Bass drum": "X-------X-------"},
      "loudness": -10,
      "turn": [{"track": "reverb", "fx": {"size": 0.92}, "why": "A large hall"}, {"track": "Taiko", "fx": {"low": 3}, "why": "Weight"}],
      "levels": {"Taiko": 4, "chords": 2, "strings": 2},
-     "then": "Put Big impact on the first beat of each climax and leave half a bar of silence before it."
+     "then": "Three acts: a quiet opening, a build where drums and brass join, and a final climax bigger than anything before. Take the bass away just before each hit. Put Big impact on the first beat of each climax and leave half a bar of silence before it."
     },
     {
      "name": "Film score",
      "also": ["cinematic", "film music", "soundtrack", "cinematic score", "emotional score", "movie", "drama"],
      "means": "Quiet, emotional, grows slowly",
-     "start": {"bpm": 68, "energy": 0.35, "brightness": 0.4, "sounds": {"chords": "Soft piano", "pad": "Slow strings", "lead": "Cello"}},
+     "start": {
+      "bpm": 72,
+      "energy": 0.35,
+      "brightness": 0.4,
+      "sounds": {"chords": "Soft piano", "pad": "Slow strings", "lead": "Cello"},
+      "form": "score"
+     },
      "loudness": -18,
      "turn": [{"track": "chords", "fx": {"high": -3}, "why": "Close felt piano"}],
      "levels": {"chords": 2},
@@ -4242,8 +4399,16 @@
      "name": "Fantasy adventure",
      "also": ["fantasy", "fantasy music", "adventure", "rpg", "magical", "christmas"],
      "means": "Bright brass, harp and bells",
-     "start": {"bpm": 108, "energy": 0.6, "brightness": 0.65, "scale": "lydian", "sounds": {"lead": "French horns", "pluck": "Celesta"}},
-     "levels": {"pluck": 3, "lead": 1.5}
+     "start": {
+      "bpm": 108,
+      "energy": 0.6,
+      "brightness": 0.65,
+      "scale": "lydian",
+      "sounds": {"lead": "French horns", "pluck": "Celesta"},
+      "form": "score"
+     },
+     "levels": {"pluck": 3, "lead": 1.5},
+     "then": "The lydian scale, a major scale with its fourth note raised, gives the feeling of wonder."
     },
     {
      "name": "Horror score",
@@ -4260,12 +4425,12 @@
      "loudness": -20,
      "turn": [{"track": "strings", "fx": {"reverb_on": true, "reverb_mix": 0.5}, "why": "Far away"}],
      "levels": {"pad": -3},
-     "then": "Add notes a half step apart in the high strings. Use Big impact twice in the song, after silence."
+     "then": "Add notes a half step apart in the high strings, and jumps of six half steps (a tritone). A measure of five beats instead of four also unsettles. Use Big impact twice in the song, after silence."
     }
    ],
    "avoid": ["A steady pop drum beat.", "Everybody playing all the time.", "Side-chain pumping and hard limiting."],
    "check": [
-    "The loudest section is at least 6 dB above the quietest.",
+    "The loudest section is at least 6 dB above the quietest. In film music it can be 20 dB or more.",
     "Film music near -18 LUFS, trailers near -10.",
     "Low instruments play few notes: one note at a time below 130 Hz."
    ]
@@ -4580,9 +4745,9 @@
      "also": ["arabic", "middle eastern", "turkish", "arabic music", "egyptian", "belly dance", "turkish music", "desert"],
      "means": "Oud and flute over a deep and a sharp drum hit",
      "start": {"bpm": 96, "energy": 0.6, "brightness": 0.5, "scale": "phrygian dominant", "sounds": {"lead": "Ney", "chords": "Oud", "pluck": "Qanun"}},
-     "drums": {"Djembe low": "X-------X-------", "Djembe slap": "--x---x-----x---"},
+     "drums": {"Djembe low": "X-------X-------", "Djembe slap": "--X-ooX---ooX-oo"},
      "levels": {"lead": 1},
-     "then": "Decorate long notes with a quick note above. Quarter tones need set_channel tuning on single notes."
+     "then": "This drum rhythm is called maqsum. For baladi move the first sharp hit to a deep one (deep on steps 1, 3, 9; sharp on 7, 13), for saidi play deep on 1, 7, 9 and sharp on 3, 13. Decorate long notes with a quick note above. Quarter tones need set_channel tuning on single notes. The tempo is a starting point, not sourced."
     },
     {
      "name": "Bollywood beat",
@@ -4595,7 +4760,9 @@
       "scale": "dorian",
       "sounds": {"lead": "Bansuri", "chords": "Sitar", "pad": "Tanpura", "strings": "Strings"}
      },
-     "levels": {"strings": 3}
+     "levels": {"strings": 3},
+     "drums": {"Djembe low": "X-x---------X---", "Djembe slap": "----------o-----", "Tabla high": "X---x-o-x---x-x-"},
+     "then": "The drums play keherwa, a round of eight: dha ge na ti, na ka dhi na. The tempo is a starting point, not sourced."
     },
     {
      "name": "Bhangra beat",
@@ -4604,7 +4771,8 @@
      "start": {"bpm": 100, "energy": 0.9, "brightness": 0.55, "swing": 0.5, "scale": "minor", "sounds": {"lead": "Harmonium", "chords": "Sitar"}},
      "drums": {"Djembe low": "X--x--X-X--x--X-", "Djembe slap": "-xx-xx-x-xx-xx-x"},
      "turn": [{"track": "Djembe low", "fx": {"low": 4}, "why": "Dhol weight"}],
-     "levels": {"Djembe low": 3}
+     "levels": {"Djembe low": 3},
+     "then": "The dhol rhythm, called chaal, has eight swung strokes. Let a group shout hey on the off-beats. Guides disagree on the tempo, and the exact drum pattern here is a starting point, not sourced."
     },
     {
      "name": "Japanese traditional",
@@ -4614,20 +4782,20 @@
       "bpm": 72,
       "energy": 0.2,
       "brightness": 0.45,
-      "scale": "minor pentatonic",
+      "scale": "hirajoshi",
       "sounds": {"lead": "Shakuhachi", "chords": "Koto", "pluck": "Koto", "pad": "Warm pad"},
       "without": ["drums"]
      },
      "turn": [{"track": "reverb", "fx": {"size": 0.8}, "why": "Open air"}],
      "levels": {"lead": 1},
-     "then": "For China use Guzheng, Erhu and Pipa with a major pentatonic scale."
+     "then": "This scale comes from the way a koto is tuned. Leave long silences. For China use Guzheng, Erhu and Pipa with a major pentatonic scale. The tempo is a starting point, not sourced."
     },
     {
      "name": "Flamenco beat",
      "also": ["flamenco", "flamenco guitar", "spanish guitar", "rumba", "gypsy"],
      "means": "Fiery nylon guitar and claps",
      "start": {
-      "bpm": 108,
+      "bpm": 112,
       "energy": 0.7,
       "brightness": 0.55,
       "scale": "phrygian dominant",
@@ -4635,7 +4803,16 @@
       "without": ["pad", "strings"]
      },
      "levels": {"chords": 2},
-     "then": "Add a Hand claps channel on the off-beats."
+     "then": "This is a rumba, 100 to 120, with the accents in groups of 3, 3 and 2. Bulerias and solea go round in twelve, with accents on 3, 6, 8, 10 and 12, and need writing by hand.",
+     "drums": {
+      "Cajon": "X-----x-----x---",
+      "Cajon slap": "----X-------X---",
+      "Hand claps": "--o-X-o---o-X-o-",
+      "Djembe low": "",
+      "Djembe slap": "",
+      "Tabla high": ""
+     },
+     "rows": {"chords": ["X-x-x-X-x-x-X-x-", "X-xxx-X-xxx-X-xx"]}
     },
     {
      "name": "Tribal drums",
@@ -4654,7 +4831,7 @@
       {"track": "pad", "fx": {"bands_on": true, "band7": "HighCut", "band7_freq": 4000}, "why": "A hum that never stops, dark and even"}
      ],
      "levels": {"lead": 2, "pad": 2},
-     "then": "Begin without a beat. The drums then count 16 beats as four groups of four, and the speed rises towards the end. No chords change."
+     "then": "Begin without a beat. The drums then count 16 beats as four groups of four, and the speed rises towards the end: slow is under 60, medium 40 to 175, fast above 170. No chords change."
     }
    ],
    "avoid": [

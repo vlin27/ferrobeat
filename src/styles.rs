@@ -1225,6 +1225,8 @@ pub fn start(p: &mut Project, a: &Value, own: &[Preset]) -> Result<Value, String
     let natural: u32 = form.iter().map(|s| s.1).sum();
     let minutes = tools::number(a, "minutes", 0.25, 15.0)?;
     let factor = minutes.map_or(1.0, |v| v * bpm / 4.0 / natural as f64);
+    // A section ends where a round of chords does, such as the six bars of a blues.
+    let unit = if cycle % 6 == 0 { cycle } else { 4 };
     let mut clips: Vec<Value> = vec![];
     let mut put = |pattern: usize, lane: usize, bar: u32, bars: u32, skip: u32| {
         if bars > 0 {
@@ -1249,7 +1251,7 @@ pub fn start(p: &mut Project, a: &Value, own: &[Preset]) -> Result<Value, String
     let here = |v: &str| v.split(' ').filter(|p| melodic.contains_key(p)).collect::<Vec<_>>().join(" ");
     let empty = String::new();
     for (n, (name, bars, drum, on, late)) in form.iter().enumerate() {
-        let bars = ((*bars as f64 * factor / 4.0).round() as u32 * 4).max(4);
+        let bars = ((*bars as f64 * factor / unit as f64).round() as u32 * unit).max(unit);
         let full = drum == "full";
         let next = form.get(n + 1).map_or(&empty, |s| &s.2);
         match drum.as_str() {
