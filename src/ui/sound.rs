@@ -4,6 +4,7 @@ use super::widgets::*;
 use super::*;
 use crate::measured::{Body, Breath};
 use crate::presets::{self, Preset};
+use crate::super_sampler::Play;
 
 /// Setting, name and how it is written, for the knobs that matter most.
 pub type Plain = (&'static str, &'static str, fn(f32) -> String);
@@ -62,6 +63,39 @@ pub fn plain_knobs(i: &Instrument) -> &'static [Plain] {
             ("bend_all", "Metal", times),
             ("glide", "Slide", secs),
         ],
+        // What matters depends on what makes the sound.
+        Instrument::StringsKeys(s) => strings_keys::mains(s),
+        // What matters depends on how it plays.
+        Instrument::SuperSampler(s) => match s.knobs.sound.play {
+            Play::Grains => &[
+                ("grain.place", "Place", pct),
+                ("grain.speed", "Movement", times),
+                ("grain.size", "Grain size", secs),
+                ("grain.spray", "Scatter", secs),
+                ("grain.sides", "Width", pct),
+                ("brightness", "Brightness", octaves),
+                ("attack", "Slow start", secs),
+                ("release", "Fade-out", secs),
+            ],
+            Play::Scratch => &[
+                ("scratch.speed", "Speed", times),
+                ("scratch.smooth", "Weight", secs),
+                ("tune", "Pitch", semis),
+                ("brightness", "Brightness", octaves),
+                ("drive", "Drive", dbs),
+                ("level", "Volume", dbs),
+            ],
+            _ => &[
+                ("tune", "Pitch", semis),
+                ("brightness", "Brightness", octaves),
+                ("attack", "Slow start", secs),
+                ("release", "Fade-out", secs),
+                ("drive", "Drive", dbs),
+                ("glide", "Slide", secs),
+                ("later", "Start later", pct),
+                ("level", "Volume", dbs),
+            ],
+        },
         Instrument::Drums(_) => &[
             ("kicks", "Kicks", dbs),
             ("snares", "Snares", dbs),
@@ -232,6 +266,8 @@ impl App {
                     Instrument::Bass(s) => big_dial(ui, owner, &mut **s, name, label, *fmt),
                     Instrument::SuperSynth(s) => big_dial(ui, owner, &mut **s, name, label, *fmt),
                     Instrument::Drums(s) => big_dial(ui, owner, &mut **s, name, label, *fmt),
+                    Instrument::StringsKeys(s) => big_dial(ui, owner, &mut **s, name, label, *fmt),
+                    Instrument::SuperSampler(s) => big_dial(ui, owner, &mut **s, name, label, *fmt),
                     Instrument::Fm(s) => big_dial(ui, owner, s, name, label, *fmt),
                     Instrument::Pluck(s) => big_dial(ui, owner, s, name, label, *fmt),
                     Instrument::Drum(s) => big_dial(ui, owner, s, name, label, *fmt),
@@ -244,6 +280,8 @@ impl App {
                 Instrument::Bass(b) => Some(&mut b.fx),
                 Instrument::SuperSynth(s) => Some(&mut s.core.fx),
                 Instrument::Drums(d) => Some(&mut d.fx),
+                Instrument::StringsKeys(s) => Some(&mut s.fx),
+                Instrument::SuperSampler(s) => Some(&mut s.fx),
                 _ if c.insert > 0 => Some(&mut self.project.inserts[c.insert].fx),
                 _ => None,
             };
@@ -408,7 +446,9 @@ mod tests {
                     Instrument::Synth(s) => s.knob(name).is_some(),
                     Instrument::Bass(s) => s.knob(name).is_some(),
                     Instrument::SuperSynth(s) => s.knob(name).is_some(),
+                    Instrument::SuperSampler(s) => s.knob(name).is_some(),
                     Instrument::Drums(s) => s.knob(name).is_some(),
+                    Instrument::StringsKeys(s) => s.knob(name).is_some(),
                     Instrument::Fm(s) => s.knob(name).is_some(),
                     Instrument::Pluck(s) => s.knob(name).is_some(),
                     Instrument::Drum(s) => s.knob(name).is_some(),

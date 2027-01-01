@@ -5,7 +5,7 @@
 use super::bass::{Beat, Curve, Halve, Held, Hit, Ladder, Wave1, arp_place, bend, distort, fall, soft, swept};
 use super::*;
 use crate::bass::{Character, PATTERNS, PlayMode, SILENT};
-use crate::motion::{ENVS, Env, LFOS, MAX_LINKS, SOURCES, Source};
+use crate::motion::{ENVS, Env, LFOS, Link, MAX_LINKS, SOURCES, Source};
 use crate::overtones::HOME;
 use crate::sounds::Numbered;
 use crate::super_synth::*;
@@ -15,24 +15,24 @@ const QUEUE: usize = 64;
 /// How many more notes there are than can sound at once, so that those that give way can fade out.
 const SPARE: usize = 8;
 /// Frames of a slice at twice the rate.
-const WIDE: usize = SLICE * 2;
+pub(super) const WIDE: usize = SLICE * 2;
 /// How many overtones a tone has in all its copies together.
 const BANK: usize = 1024;
 const COMB: usize = 4096;
 /// Leaves room for chords.
 const LOUD: f32 = 0.35;
 
-type Pair = [[f32; WIDE]; 2];
+pub(super) type Pair = [[f32; WIDE]; 2];
 
 /// The part after the point, for anything above -64.
 #[inline(always)]
-fn fract(x: f32) -> f32 {
+pub(super) fn fract(x: f32) -> f32 {
     let v = x + 64.0;
     v - v as i32 as f32
 }
 /// The sine of a turn from 0 to 1, right to a ten-millionth.
 #[inline(always)]
-fn sine(t: f32) -> f32 {
+pub(super) fn sine(t: f32) -> f32 {
     let p = 2.0 * t - 1.0;
     let q = p.abs();
     let z = q * (1.0 - q);
@@ -442,7 +442,7 @@ struct ToneState {
 }
 
 /// What one filter remembers.
-struct FilterState {
+pub(super) struct FilterState {
     svf: [[Svf; 3]; 2],
     ladder: [Ladder; 2],
     comb: Box<[[f32; COMB]; 2]>,
@@ -452,10 +452,10 @@ struct FilterState {
     g: [f32; 3],
     delay: f32,
     gain: [f32; 2],
-    env: Curve,
+    pub(super) env: Curve,
 }
 impl FilterState {
-    fn new() -> FilterState {
+    pub(super) fn new() -> FilterState {
         FilterState {
             svf: Default::default(),
             ladder: Default::default(),
@@ -468,7 +468,7 @@ impl FilterState {
             env: Curve::default(),
         }
     }
-    fn clear(&mut self) {
+    pub(super) fn clear(&mut self) {
         (self.svf, self.ladder) = Default::default();
         let n = self.filled.min(COMB);
         self.comb.iter_mut().for_each(|c| c[..n].fill(0.0));
@@ -476,7 +476,7 @@ impl FilterState {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn run(&mut self, x: &mut Pair, m: usize, sides: usize, s: &FilterSettings, hz: f32, rate: f32, c: Character, dirt: Character) {
+    pub(super) fn run(&mut self, x: &mut Pair, m: usize, sides: usize, s: &FilterSettings, hz: f32, rate: f32, c: Character, dirt: Character) {
         const R2: f32 = std::f32::consts::SQRT_2;
         let dry = *x;
         if s.drive > 0.0 {
@@ -1731,23 +1731,28 @@ impl Synth1 {
             return;
         }
         let now = if linked { self.newest(core) } else { [0.0; SOURCES] };
-        for (slot, state) in core.fx.iter().zip(&mut self.fx) {
-            if !slot.on || slot.id != state.id || slot.effect.kind() != state.kind {
-                continue;
-            }
-            let mut turned = None;
-            for l in core.motion.links.iter().filter(|_| linked) {
-                let by = now[l.from as usize] * now[l.by as usize] * l.amount;
-                if by != 0.0
-                    && let Some((id, k)) = crate::auto::in_slot(&l.to)
-                    && id == slot.id
-                    && let Some((v, r)) = turned.get_or_insert_with(|| slot.effect.clone()).knob(k)
-                {
-                    *v = r.real(r.height(*v) + by).clamp(r.lo, r.hi);
-                }
-            }
-            state.run(out, turned.as_ref().unwrap_or(&slot.effect), scene);
+        chain(out, &core.fx, &mut self.fx, linked.then_some((&core.motion.links, &now)), scene);
+    }
+}
+
+/// Runs the effects of an instrument, turned by its links as far as `now` says.
+pub(super) fn chain(out: &mut [[f32; 2]], fx: &[Slot], states: &mut [FxState], links: Option<(&Vec<Link>, &[f32; SOURCES])>, scene: &Scene) {
+    for (slot, state) in fx.iter().zip(states) {
+        if !slot.on || slot.id != state.id || slot.effect.kind() != state.kind {
+            continue;
         }
+        let mut turned = None;
+        for (l, now) in links.iter().flat_map(|(l, now)| l.iter().map(move |l| (l, now))) {
+            let by = now[l.from as usize] * now[l.by as usize] * l.amount;
+            if by != 0.0
+                && let Some((id, k)) = crate::auto::in_slot(&l.to)
+                && id == slot.id
+                && let Some((v, r)) = turned.get_or_insert_with(|| slot.effect.clone()).knob(k)
+            {
+                *v = r.real(r.height(*v) + by).clamp(r.lo, r.hi);
+            }
+        }
+        state.run(out, turned.as_ref().unwrap_or(&slot.effect), scene);
     }
 }
 

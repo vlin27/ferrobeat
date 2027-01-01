@@ -4,6 +4,8 @@ use crate::auto::Target;
 pub use crate::bass::Bass;
 pub use crate::drums::Drums;
 pub use crate::sounds::*;
+pub use crate::strings_keys::StringsKeys;
+pub use crate::super_sampler::SuperSampler;
 pub use crate::super_synth::SuperSynth;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::sync::Arc;
@@ -15,7 +17,7 @@ pub const INSERTS: usize = 33; // 0 is the master
 pub const LANES: usize = 24;
 pub const STEP_KEY: u8 = 60;
 pub const MAX_CHANNELS: usize = 128;
-pub const FORMAT_VERSION: u32 = 12;
+pub const FORMAT_VERSION: u32 = 14;
 pub const MAX_TICK: u32 = BAR * 2000;
 
 /// A plugin's own settings, as the plugin wrote them. Shared, so copies of a project stay cheap.
@@ -68,6 +70,8 @@ pub enum Instrument {
     Synth(Synth),
     Bass(Box<Bass>),
     SuperSynth(Box<SuperSynth>),
+    StringsKeys(Box<StringsKeys>),
+    SuperSampler(Box<SuperSampler>),
     Drums(Box<Drums>),
     Fm(Fm),
     Pluck(Pluck),
@@ -88,13 +92,15 @@ impl Instrument {
         match self {
             Instrument::Bass(b) => f(&mut b.fx),
             Instrument::Drums(d) => f(&mut d.fx),
+            Instrument::StringsKeys(s) => f(&mut s.fx),
             Instrument::SuperSynth(s) => s.chains(f),
+            Instrument::SuperSampler(s) => f(&mut s.fx),
             _ => {}
         }
     }
     /// Plays its notes itself, with effects and pages of its own.
     pub fn is_large(&self) -> bool {
-        matches!(self, Instrument::Bass(_) | Instrument::SuperSynth(_) | Instrument::Drums(_))
+        matches!(self, Instrument::Bass(_) | Instrument::SuperSynth(_) | Instrument::Drums(_) | Instrument::StringsKeys(_) | Instrument::SuperSampler(_))
     }
     /// The sound file of every sample of every pad, `LAYERS` for each pad, empty where there is none.
     pub fn pad_files(&self) -> impl Iterator<Item = &str> {
@@ -109,6 +115,7 @@ impl Instrument {
         let (r, tune) = match self {
             Instrument::Struck(s) => (s.body.range()?, s.tune),
             Instrument::Held(s) => (s.body.range(), s.tune),
+            Instrument::StringsKeys(s) => return s.range(),
             _ => return None,
         };
         let at = |k: u8| (k as f32 - tune).round().clamp(0.0, 127.0) as u8;
@@ -180,10 +187,10 @@ pub struct Feel {
     pub filter: f32,
     /// Multiplies the fade-out after the note.
     pub release: f32,
-    /// Bass and Synth only: how many steps it takes to sweep up, or below 0 down. 0 is no sweep.
+    /// Bass, Synth and StringsKeys only: how many steps it takes to sweep up, or below 0 down. 0 is no sweep.
     #[serde(skip_serializing_if = "is_still")]
     pub sweep: f32,
-    /// Bass and Synth only: how many semitones it bends away from its key by its end.
+    /// Bass, Synth and StringsKeys only: how many semitones it bends away from its key by its end.
     #[serde(skip_serializing_if = "is_still")]
     pub bend: f32,
 }
@@ -579,6 +586,15 @@ impl Project {
                 b.dip_from = b.dip_from.filter(|c| *c != i).map(|c| c - (c > i) as usize);
             }
         }
+        let moved = |fx: &mut Vec<Slot>| {
+            for s in fx {
+                if let Effect::Voice(v) = &mut s.effect {
+                    v.from = v.from.filter(|c| *c != i).map(|c| c - (c > i) as usize);
+                }
+            }
+        };
+        self.inserts.iter_mut().for_each(|x| moved(&mut x.fx));
+        self.channels.iter_mut().for_each(|c| c.instrument.chains(moved));
         self.curves.retain_mut(|c| match &mut c.target {
             Target::Channel { channel, .. } if *channel == i => false,
             Target::Channel { channel, .. } => {
@@ -683,6 +699,8 @@ impl Project {
                 Instrument::Synth(s) => s.tame(),
                 Instrument::Bass(s) => s.tame(),
                 Instrument::SuperSynth(s) => s.tame(),
+                Instrument::StringsKeys(s) => s.tame(),
+                Instrument::SuperSampler(s) => s.tame(),
                 Instrument::Drums(s) => s.tame(),
                 Instrument::Fm(s) => s.tame(),
                 Instrument::Pluck(s) => s.tame(),

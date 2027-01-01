@@ -71,7 +71,7 @@ pub fn peak(x: &[[f32; 2]]) -> f32 {
     x.iter().flatten().fold(0.0, |a, v| a.max(v.abs()))
 }
 /// Every word that some choice knows.
-const WORDS: &str = "Accent Acid After Aggressive All Always Apart Arp Balance Band Bar Bass Beat Before Both Changed Chorus Clean Closed Compressor Crunch D8 Diode Dirt Distort Double Down Drawn Drift Echo Eight Env1 Env2 Env3 Env4 Env5 Env6 Equal Even Fall Filter Fine First Flanger Fm Fold Four Free Fuzz Gate Gentle Grain Guitar Half Hard High Highs Horn Key Last Lead Left Lfo1 Lfo2 Lfo3 Lfo4 Lfo5 Lfo6 LoFi Lows Macro1 Macro2 Macro3 Macro4 Macro5 Macro6 Macro7 Macro8 Middle Mixed Next None Notch Notes Now Open Overdrive PadX PadY Pan Pattern Phaser Plain Played Quarter Radio Random Rectify Repeat Right Ring Rise Room Row S1 S16 S2 S32 S4 S8 Side Sides Sine Small Soft Square Stay Steep Steps Stereo Sweep T16 T8 Tape Tone Tones Trance Triangle Tube Turn Twice Two Up UpDown Valve Velocity Vintage Volume Vowel Warm Width Wobble";
+const WORDS: &str = "Average Drawn Knobs Long Medium Mute Off On Peak S12 S24 Sharp Short Solo Accent Acid After Aggressive All Always Apart Arp Balance Band Bar Bass Beat Before Both Changed Chorus Clean Closed Compressor Crunch D8 Diode Dirt Distort Double Down Drift Echo Eight Env1 Env2 Env3 Env4 Env5 Env6 Equal Even Fall Filter Fine First Flanger Fm Fold Four Free Fuzz Gate Gentle Grain Guitar Half Hard High Highs Horn Key Last Lead Left Lfo1 Lfo2 Lfo3 Lfo4 Lfo5 Lfo6 LoFi Lows Macro1 Macro2 Macro3 Macro4 Macro5 Macro6 Macro7 Macro8 Middle Mixed Next None Notch Notes Now Open Overdrive PadX PadY Pan Pattern Phaser Plain Played Quarter Radio Random Rectify Repeat Right Ring Rise Room Row S1 S16 S2 S32 S4 S8 Side Sides Sine Small Soft Square Stay Steep Steps Stereo Sweep T16 T8 Tape Tone Tones Trance Triangle Tube Turn Twice Two Up UpDown Valve Velocity Vintage Volume Vowel Warm Width Wobble A ASharp B Blues C CSharp Carrier D DSharp Dorian E Every Exact F FSharp Fixed G GSharp Halves Harmony HarmonicMinor Locrian Low Lydian Major MajorPentatonic MelodicMinor Minor MinorPentatonic Mixolydian Own Phrygian PhrygianDominant Robot Scale Straight Synth Track Voice";
 /// Sets every setting to random values, many times, and checks that the sound stays sound.
 pub fn torture(kind: FxKind, rounds: usize, most: f32) {
     let names: Vec<(String, Value)> = {
@@ -83,7 +83,7 @@ pub fn torture(kind: FxKind, rounds: usize, most: f32) {
             }
             match v.get("settings").and_then(Value::as_object) {
                 Some(s) => {
-                    let (head, many) = match k.as_str() { "drive1" => ("drive", 3), "pedal1" => ("pedal", 5), k => (k, 0) };
+                    let (head, many) = match k.as_str() { "drive1" => ("drive", 3), "pedal1" => ("pedal", 5), "voice1" => ("voice", 4), k => (k, 0) };
                     for (n, d) in s {
                         if many == 0 {
                             out.push((format!("{head}.{n}"), d.clone()));

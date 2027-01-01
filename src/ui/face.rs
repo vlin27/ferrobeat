@@ -24,6 +24,11 @@ pub const ECHO: Face = Face { name: "Echo and room", color: Color32::from_rgb(10
 pub const MOVEMENT: Face = Face { name: "Movement", color: Color32::from_rgb(215, 137, 175), mark: "M2 12c3-9 5-9 8 0s5 9 8 0 2-6 4-6" };
 pub const STEREO: Face = Face { name: "Stereo and volume", color: Color32::from_rgb(174, 178, 110), mark: "M4 5L12 19L20 5M8 5a8 8 0 0 1 8 0" };
 
+pub const LOUDNESS: Face = Face { name: "Loudness", color: Color32::from_rgb(210, 194, 154), mark: "M3 20V10M8 20V4M13 20V8M18 20V8M2 4h20" };
+pub const STRINGS: Face = Face { name: "Strings, guitar and keys", color: Color32::from_rgb(198, 152, 132), mark: "M4 20L20 4M7 20L21 6M3 17L17 3" };
+pub const SAMPLER: Face = Face { name: "Sampler", color: Color32::from_rgb(196, 168, 200), mark: "M3 12v0M6 8v8M9 4v16M12 9v6M15 6v12M18 9v6M21 11v2" };
+pub const VOICE: Face = Face { name: "Voice", color: Color32::from_rgb(226, 166, 166), mark: "M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3M6 11a6 6 0 0 0 12 0M12 17v4" };
+
 /// The look inside a plugin. Everything in it asks `tint` for its color.
 pub fn dress(ui: &mut Ui, f: Face) {
     tint(ui, f.color);

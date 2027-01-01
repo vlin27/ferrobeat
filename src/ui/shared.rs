@@ -320,7 +320,7 @@ pub fn effects(ui: &mut Ui, fx: &mut Vec<Slot>, slot: &mut u32, fits: fn(FxKind)
     }
     ui.push_id(s.id, |ui| {
         if s.effect.kind().large() {
-            return mixer::whole(ui, owner(s.id), &mut s.effect);
+            return mixer::whole(ui, owner(s.id), &mut s.effect, inserts);
         }
         cards(ui, &[1.0], |ui, _| {
             title(ui, s.effect.kind().label());

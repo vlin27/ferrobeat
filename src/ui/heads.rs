@@ -282,6 +282,7 @@ impl App {
                     ("Synth", Instrument::SuperSynth(Box::default())),
                     ("Simple synth", Instrument::Synth(Synth::default())),
                     ("Bass", Instrument::Bass(Box::default())),
+                    ("Strings, guitar and keys", Instrument::StringsKeys(Box::default())),
                     ("Drums", Instrument::Drums(Box::default())),
                     ("FM synth", Instrument::Fm(Fm::default())),
                     ("Plucked string", Instrument::Pluck(Pluck::default())),
@@ -296,7 +297,7 @@ impl App {
             });
             ui.menu_button("Sampler", |ui| {
                 if ui.button("Empty sampler").on_hover_text("To record or load a sound into").clicked() {
-                    self.new_track("Sampler", Instrument::Sampler(Sampler::default()));
+                    self.new_track("Sampler", Instrument::SuperSampler(Box::default()));
                 }
                 self.grab_song_menu(ui);
             });

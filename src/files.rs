@@ -26,6 +26,14 @@ pub fn save(project: &Project, path: &Path) -> Result<(), String> {
     std::fs::write(&tmp, text).and_then(|_| std::fs::rename(&tmp, path)).map_err(|e| format!("Could not save: {e}"))
 }
 
+/// Opens a song, and tells what it says that has no effect.
+pub fn load_checked(path: &Path) -> Result<(Project, Vec<String>), String> {
+    let p = load(path)?;
+    let text = std::fs::read_to_string(path).map_err(|e| format!("Could not open: {e}"))?;
+    let strange = serde_json::from_str(&text).map_or(vec![], |v| crate::strangers::find(&v, &p));
+    Ok((p, strange))
+}
+
 pub fn load(path: &Path) -> Result<Project, String> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("Could not open: {e}"))?;
     let mut p: Project = serde_json::from_str(&text).map_err(|e| format!("Not a valid project file: {e}"))?;
@@ -42,7 +50,13 @@ pub fn is_audio(p: &Path) -> bool {
 }
 
 pub fn load_audio(path: &Path) -> Result<Sample, String> {
+    if let Some(p) = path.to_str().filter(|p| p.starts_with(crate::made::HEAD)) {
+        return crate::made::load(p);
+    }
     let name = path.file_name().unwrap_or_default().to_string_lossy();
+    if let Some((file, left, right)) = path.to_str().and_then(crate::banks::in_font) {
+        return crate::banks::font_sound(file, left, right).map_err(|e| format!("Could not read {name}: {e}"));
+    }
     let r = if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("wav")) { load_wav(path) } else { decode(path) };
     r.map_err(|e| format!("Could not read {name}: {e}"))
 }

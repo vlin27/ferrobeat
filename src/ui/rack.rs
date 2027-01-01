@@ -366,7 +366,7 @@ impl App {
             ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
             match &mut c.instrument {
                 Instrument::Plugin(p) => plugin = Some(p.id),
-                Instrument::Bass(_) | Instrument::SuperSynth(_) | Instrument::Drums(_) => {}
+                Instrument::Bass(_) | Instrument::SuperSynth(_) | Instrument::Drums(_) | Instrument::StringsKeys(_) | Instrument::SuperSampler(_) => {}
                 Instrument::Synth(s) => {
                     section(ui, "Oscillators", |ui| {
                         ui.vertical(|ui| {
@@ -526,6 +526,8 @@ impl App {
         self.bass(ui);
         self.super_synth(ui);
         self.drums(ui);
+        self.strings_keys(ui);
+        self.super_sampler(ui);
     }
     /// Opens the window of a large instrument.
     pub fn open_button(&mut self, ui: &mut Ui) {
@@ -533,6 +535,8 @@ impl App {
             Some(Instrument::Bass(_)) => ("Open the bass", face::BASS),
             Some(Instrument::Drums(_)) => ("Open the drums", face::DRUMS),
             Some(Instrument::SuperSynth(_)) => ("Open the synth", face::SYNTH),
+            Some(Instrument::StringsKeys(_)) => ("Open the instrument", face::STRINGS),
+            Some(Instrument::SuperSampler(_)) => ("Open the Sampler", face::SAMPLER),
             _ => return,
         };
         let b = Button::new(RichText::new(name).font(bold(13.0)).color(INK)).fill(f.color);
@@ -554,7 +558,7 @@ impl App {
     fn channel_row(&mut self, ui: &mut Ui) {
         let c = &mut self.project.channels[self.channel];
         let owner = Owner::Channel(self.channel);
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             let dim = |ui: &mut Ui, t: &str| ui.label(RichText::new(t).color(DIM));
             ui.add(Knob::new(&mut c.pitch, -24.0..=24.0, 0.0, "Pitch").auto(owner, "pitch").size(22.0).fmt(semis));
             dim(ui, "Pitch");

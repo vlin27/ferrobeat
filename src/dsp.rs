@@ -7,6 +7,8 @@ use std::sync::Arc;
 
 mod acoustic;
 pub mod bass;
+pub mod strings_keys;
+pub mod super_sampler;
 pub mod super_synth;
 pub mod drums;
 #[cfg(test)]
@@ -15,8 +17,11 @@ pub mod distortion;
 pub mod echoroom;
 pub mod eqfilter;
 pub mod movement;
+pub mod loudness;
 pub mod moves;
 pub mod stereo;
+mod vocoder;
+pub mod voice;
 pub mod space;
 
 pub fn db(x: f32) -> f32 {
@@ -170,6 +175,8 @@ pub struct Voice {
     tone: [Svf; 2],
     /// When a sample's note was let go.
     off: Option<f32>,
+    /// Which overtone of a struck string alone is left, for harmonics. 0 is the plain string.
+    harmonic: f32,
     /// For plugin channels: the note as the plugin knows it, once it has been told.
     pub note: Option<vst3_host::NoteId>,
 }
@@ -258,6 +265,7 @@ impl Voice {
             feel: Feel::default(),
             tone: Default::default(),
             off: None,
+            harmonic: 0.0,
             note: None,
         }
     }
@@ -369,7 +377,7 @@ impl Voice {
             match play.ins {
                 Instrument::Synth(s) => self.synth(part, s, key, play),
                 // Has a player of its own, see `bass`.
-                Instrument::Bass(_) | Instrument::SuperSynth(_) | Instrument::Drums(_) => self.active = false,
+                Instrument::Bass(_) | Instrument::SuperSynth(_) | Instrument::Drums(_) | Instrument::StringsKeys(_) | Instrument::SuperSampler(_) => self.active = false,
                 Instrument::Fm(s) => self.fm(part, s, key, play),
                 Instrument::Pluck(s) => self.pluck(part, s, key, play),
                 Instrument::Drum(s) => self.drum(part, s, key, play),
@@ -1101,7 +1109,9 @@ pub struct FxState {
     distortion: Option<Box<distortion::Player>>,
     movement: Option<Box<movement::Player>>,
     stereo: Option<Box<stereo::Player>>,
+    voice: Option<Box<voice::Player>>,
     echo_room: Option<Box<echoroom::Player>>,
+    loudness: Option<Box<loudness::Player>>,
     /// Something may still be sounding inside.
     used: bool,
 }
@@ -1112,6 +1122,8 @@ pub fn lateness(e: &Effect) -> usize {
         Effect::Limiter(_) => AHEAD,
         Effect::EqFilter(x) => x.lateness(),
         Effect::Distortion(x) => x.lateness(),
+        Effect::Loudness(x) => x.lateness(),
+        Effect::Voice(x) => x.lateness(),
         _ => 0,
     }
 }
@@ -1172,7 +1184,9 @@ impl FxState {
             distortion: (kind == FxKind::Distortion).then(|| Box::new(distortion::Player::new(rate))),
             movement: (kind == FxKind::Movement).then(|| Box::new(movement::Player::new(rate))),
             stereo: (kind == FxKind::Stereo).then(|| Box::new(stereo::Player::new(rate))),
+            voice: (kind == FxKind::Voice).then(|| Box::new(voice::Player::new(rate))),
             echo_room: (kind == FxKind::EchoRoom).then(|| Box::new(echoroom::Player::new(rate))),
+            loudness: (kind == FxKind::Loudness).then(|| Box::new(loudness::Player::new(rate))),
             used: false,
         }
     }
@@ -1180,6 +1194,10 @@ impl FxState {
     /// It has run, so an echo may still be on its way.
     pub fn rings(&self) -> bool {
         self.used
+    }
+    /// How far the parts of Loudness turn the sound down at the moment, in dB.
+    pub fn meters(&self) -> Option<&[f32; loudness::METERS]> {
+        self.loudness.as_ref().map(|p| &p.meters)
     }
     pub fn clear(&mut self) {
         // Untouched memory costs nothing, so leave the effects that never ran alone.
@@ -1217,9 +1235,27 @@ impl FxState {
         if let Some(p) = &mut self.stereo {
             p.clear();
         }
+        if let Some(p) = &mut self.loudness {
+            p.clear();
+        }
+        if let Some(p) = &mut self.voice {
+            p.clear();
+        }
         if let Some(p) = &mut self.echo_room {
             p.clear();
         }
+    }
+
+    /// The notes that are down during the sound that comes next, for the effect that follows them.
+    pub fn hear(&mut self, notes: impl Iterator<Item = voice::Down>) {
+        if let Some(p) = &mut self.voice {
+            p.hear(notes);
+        }
+    }
+
+    /// The note that is sung now and the one that comes out.
+    pub fn notes(&self) -> [f32; 2] {
+        self.voice.as_ref().map_or([f32::NAN; 2], |p| p.notes())
     }
 
     pub fn run(&mut self, buf: &mut [[f32; 2]], effect: &Effect, s: &Scene) {
@@ -1229,10 +1265,12 @@ impl FxState {
             Effect::Drive(x) => self.drive(buf, x, s.rate),
             Effect::Eq(x) => self.eq(buf, x, s.rate),
             Effect::Bands(x) => self.bands(buf, x, s.rate),
+            Effect::Loudness(x) => self.loudness.as_mut().is_some_and(|p| p.run(buf, x, s)),
             Effect::EqFilter(x) => self.eq_filter.as_mut().is_some_and(|p| p.run(buf, x, s)),
             Effect::Distortion(x) => self.distortion.as_mut().is_some_and(|p| p.run(buf, x, s)),
             Effect::Movement(x) => self.movement.as_mut().is_some_and(|p| p.run(buf, x, s)),
             Effect::Stereo(x) => self.stereo.as_mut().is_some_and(|p| p.run(buf, x, s)),
+            Effect::Voice(x) => self.voice.as_mut().is_some_and(|p| p.run(buf, x, s)),
             Effect::Comp(x) => self.comp(buf, x, s.rate),
             Effect::Shaper(x) => self.shaper(buf, x, s.rate),
             Effect::Chorus(x) => self.chorus(buf, x, s.rate),

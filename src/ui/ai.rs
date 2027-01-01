@@ -186,6 +186,42 @@ impl App {
         });
         Ok(())
     }
+    /// Writes down the notes that are sung on an insert.
+    pub fn ai_melody(&mut self, c: &mcp::Call) -> Result<(), String> {
+        let a = &c.args;
+        tools::no_strangers(a, &["insert", "bar", "bars", "lowest"])?;
+        let insert = tools::index(a, "insert", INSERTS)?;
+        let lowest = tools::arg(a, "lowest")?.unwrap_or(crate::voice::Lowest::Middle);
+        let end = self.project.song_len() as f64 / BAR as f64;
+        let from = tools::number(a, "bar", 0.0, 1999.0)?.unwrap_or(0.0);
+        let to = (from + tools::number(a, "bars", 0.25, 128.0)?.unwrap_or(16.0)).min(end);
+        if from >= to {
+            return Err(format!("There is nothing to hear there. The song ends at bar {end}."));
+        }
+        let song = self.compile_as(None, |p| p.inserts[insert].fx.retain(|s| !matches!(s.effect, Effect::Voice(_))));
+        let tempo = crate::auto::Tempo::new(&self.project);
+        self.say("AI: writing down a melody...");
+        let (rate, reply, ctx) = (self.export_rate(), c.reply.clone(), self.ctx.clone());
+        std::thread::spawn(move || {
+            let r = engine::render_part(song, true, rate, Some((from * BAR as f64, to * BAR as f64)), true);
+            let sound = if insert == 0 { &r.master } else { &r.taps.inserts[insert] };
+            let start = tempo.secs(from * BAR as f64);
+            let step = |secs: f64| (tempo.tick(start + secs) / STEP as f64 * 100.0).round() / 100.0;
+            let notes: Vec<_> = crate::dsp::voice::melody(sound, rate as f32, lowest).iter().map(|n| {
+                let at = step(n.at);
+                let round = |v: f64| (v * 100.0).round() / 100.0;
+                json!({"step": round((at - from * 16.0).max(0.0)), "length": round(step(n.at + n.long) - at), "key": n.key, "velocity": round(n.vel as f64), "off_by": n.fine.round()})
+            }).collect();
+            let _ = reply.send(if notes.is_empty() {
+                Err("No single notes were heard there. Give a 'bar' where one voice sings alone, or try another 'lowest'.".into())
+            } else {
+                Ok(json!({"notes": notes, "first_bar": from,
+                    "about": "off_by is how far each note is out of tune, in hundredths of a half note. Leave it out for write_notes."}))
+            });
+            ctx.request_repaint();
+        });
+        Ok(())
+    }
     pub fn toned(&mut self, t: Tone, curve: Result<[f32; crate::eqfilter::POINTS], String>) {
         self.balancing = false;
         let mut slot = self.project.inserts[t.insert].fx.iter_mut().find(|s| s.id == t.slot);
@@ -455,7 +491,7 @@ impl App {
                     if deep < 12 && !p.is_symlink() {
                         dirs.push((p, deep + 1));
                     }
-                } else if files::is_audio(&p) {
+                } else if files::is_audio(&p) || crate::banks::is_font(&p) || crate::banks::is_sfz(&p) {
                     let text = p.to_string_lossy().to_lowercase();
                     if want.iter().all(|w| text.contains(w)) {
                         out.push(p);
@@ -533,9 +569,13 @@ impl App {
         if !path.is_absolute() || !path.extension().is_some_and(|e| e == files::EXT) {
             return Err("Give the full path of a .fbeat file. import_midi reads MIDI files.".into());
         }
-        let p = files::load(&path)?;
+        let (p, strange) = files::load_checked(&path)?;
         self.replace(p, Some(path.clone()));
         self.say(format!("AI: opened {}.", path.display()));
-        Ok(json!({"done": format!("Opened {}", path.display())}))
+        let mut r = json!({"done": format!("Opened {}", path.display())});
+        if !strange.is_empty() {
+            r["warnings"] = json!(strange);
+        }
+        Ok(r)
     }
 }

@@ -205,20 +205,22 @@ pub fn fx_menu(ui: &mut Ui, fx: &mut Vec<Slot>, fits: fn(FxKind) -> bool) -> Opt
 }
 
 /// The whole screen of a large effect.
-pub fn whole(ui: &mut Ui, owner: Owner, e: &mut Effect) {
+pub fn whole(ui: &mut Ui, owner: Owner, e: &mut Effect, names: &[String]) {
     match e {
         Effect::EqFilter(x) => eqfilter::show(ui, owner, x),
         Effect::Distortion(x) => distortion::show(ui, owner, x),
         Effect::Movement(x) => movement::show(ui, owner, x),
         Effect::Stereo(x) => stereo::show(ui, owner, x),
         Effect::EchoRoom(x) => echoroom::show(ui, owner, x),
+        Effect::Loudness(x) => loudness::show(ui, owner, x, names),
+        Effect::Voice(x) => voice::show(ui, owner, x, names),
         _ => {}
     }
 }
 
 pub fn effect(ui: &mut Ui, owner: Owner, e: &mut Effect, names: &[String]) {
     if e.kind().large() {
-        return if matches!(owner, Owner::Effect(..)) { large::docked(ui, owner, e) } else { whole(ui, owner, e) };
+        return if matches!(owner, Owner::Effect(..)) { large::docked(ui, owner, e) } else { whole(ui, owner, e, names) };
     }
     ui.spacing_mut().item_spacing.x = 1.0;
     macro_rules! dials {
@@ -241,7 +243,7 @@ pub fn effect(ui: &mut Ui, owner: Owner, e: &mut Effect, names: &[String]) {
         }
         Effect::Eq(f) => dials!(ui, f, "low" "Low" dbs, "mid" "Mid" dbs, "mid_freq" "Mid freq" hz, "high" "High" dbs),
         Effect::Bands(f) => eq_curve(ui, owner, f),
-        Effect::EqFilter(_) | Effect::Distortion(_) | Effect::Movement(_) | Effect::Stereo(_) | Effect::EchoRoom(_) => {}
+        Effect::EqFilter(_) | Effect::Distortion(_) | Effect::Movement(_) | Effect::Stereo(_) | Effect::EchoRoom(_) | Effect::Loudness(_) | Effect::Voice(_) => {}
         Effect::Comp(f) => {
             dials!(ui, f, "threshold" "Threshold" dbs, "ratio" "Ratio" to_one, "comp_attack" "Attack" secs,
             "comp_release" "Release" secs, "makeup" "Makeup" dbs, "comp_mix" "Mix" pct)

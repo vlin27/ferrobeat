@@ -1,13 +1,16 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+#![recursion_limit = "256"]
 
 mod audio;
 mod auto;
+mod banks;
 mod bass;
 mod basses;
 mod drumkits;
 mod drums;
 mod distortion;
 mod dsp;
+mod editing;
 mod echoroom;
 mod effects;
 mod engine;
@@ -16,6 +19,8 @@ mod files;
 mod flac;
 mod instruments;
 mod listen;
+mod loudness;
+mod made;
 mod mcp;
 mod measured;
 mod midi;
@@ -29,14 +34,21 @@ mod parts;
 mod plugins;
 mod presets;
 mod record;
+mod recordings;
 mod roll;
 mod sampling;
 mod sections;
 mod skills;
 mod sounds;
 mod stereo;
+mod voice;
 mod stretch;
 mod styles;
+mod strings_keys;
+mod strings_keys_presets;
+mod strangers;
+mod super_sampler;
+mod super_samplers;
 mod super_synth;
 mod super_synths;
 mod tools;
@@ -48,8 +60,10 @@ use std::path::{Path, PathBuf};
 
 /// Loads a song with everything it uses. The plugins must outlive the song.
 fn ready(project: &Path) -> Result<(engine::Song, Vec<plugins::Live>), String> {
-    let p = files::load(project)?;
+    let (p, strange) = files::load_checked(project)?;
+    strange.iter().for_each(|s| eprintln!("Warning: {s}"));
     let mut samples = vec![];
+    let recs = dsp::super_sampler::load_all(&p)?;
     for c in &p.channels {
         samples.push(match &c.instrument {
             model::Instrument::Sampler(s) if !s.path.is_empty() => {
@@ -82,7 +96,7 @@ fn ready(project: &Path) -> Result<(engine::Song, Vec<plugins::Live>), String> {
     });
     let audio = audio.collect::<Result<_, String>>()?;
     let t = std::time::Instant::now();
-    let song = engine::Song::compile(&p, samples, 0).with_layers(layers).with_plugins(&nodes).with_audio(audio);
+    let song = engine::Song::compile(&p, samples, 0).with_layers(layers).with_recs(recs).with_plugins(&nodes).with_audio(audio);
     if std::env::args().any(|a| a == "--bench") {
         println!("Preparing the song after an edit: {:.2} ms", t.elapsed().as_secs_f32() * 1000.0);
     }

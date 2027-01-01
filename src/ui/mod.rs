@@ -1,6 +1,8 @@
 mod ai;
 mod bass;
 mod shared;
+mod strings_keys;
+mod super_sampler;
 mod super_synth;
 mod browser;
 mod curve;
@@ -9,6 +11,7 @@ mod distortion;
 mod echoroom;
 mod eqfilter;
 mod face;
+mod loudness;
 mod heads;
 mod icons;
 mod large;
@@ -17,6 +20,7 @@ mod movement;
 mod moves;
 mod panels;
 mod piano;
+mod plain;
 mod playlist;
 mod plugins;
 mod rack;
@@ -25,11 +29,13 @@ mod shape;
 mod song;
 mod sound;
 mod stereo;
+mod voice;
 mod widgets;
 
 use crate::audio::{self, Audio};
 use crate::auto::{self, Owner, Target};
 use crate::dsp::Sample;
+use crate::dsp::super_sampler::Rec;
 use crate::engine::{self, Cmd, Shared, Song};
 use crate::files;
 use crate::mcp;
@@ -76,6 +82,8 @@ enum Job {
     MidiIn(PathBuf),
     MidiOut(PathBuf),
     Relink(usize, PathBuf),
+    /// Recordings for a Sampler, how to spread them, and whether those that are there go.
+    Recordings(usize, Vec<PathBuf>, Option<crate::recordings::Spread>, bool),
     /// A recording or picture for a set of overtones: channel, layer and which set.
     Frames(usize, usize, usize, PathBuf, bool),
     /// Sound files for a pad of a Drums channel.
@@ -103,6 +111,8 @@ pub struct App {
     /// What the engine last received.
     sent: Option<(Project, usize)>,
     samples: HashMap<String, Result<Arc<Sample>, String>>,
+    /// The same made ready for the large Sampler. None is a file that could not be read.
+    recs: HashMap<String, Option<Arc<Rec>>>,
     /// The pad of a Drums channel that is picked, whether it waits for its key, and which one the pointer is on.
     pad: usize,
     learn: bool,
@@ -201,6 +211,7 @@ impl App {
             path: None,
             sent: None,
             samples: HashMap::new(),
+            recs: HashMap::new(),
             pad: 0,
             learn: false,
             over_pad: None,
@@ -357,6 +368,35 @@ impl App {
         }
         last
     }
+    /// The recordings that all Samplers play, made ready to be read at any speed. Those not known yet are loaded side by side.
+    fn recordings(&mut self) -> Vec<Vec<Option<Arc<Rec>>>> {
+        let paths = |c: &Channel| match &c.instrument {
+            Instrument::SuperSampler(s) => s.recs.iter().map(|r| r.set.path.clone()).collect(),
+            _ => vec![],
+        };
+        let all: Vec<Vec<String>> = self.project.channels.iter().map(paths).collect();
+        let used: std::collections::HashSet<&String> = all.iter().flatten().filter(|p| !p.is_empty()).collect();
+        self.recs.retain(|p, _| used.contains(p));
+        let new: Vec<&String> = used.into_iter().filter(|p| !self.recs.contains_key(*p)).collect();
+        let many = std::thread::available_parallelism().map_or(2, |n| n.get());
+        let made: Vec<_> = std::thread::scope(|t| {
+            let samples = &self.samples;
+            let one = move |p: &String| {
+                // The file may have been read already, or have failed.
+                let s = samples.get(p).cloned().unwrap_or_else(|| files::load_audio(Path::new(p)).map(Arc::new));
+                (p.clone(), s.map(|s| Arc::new(Rec::new(s))))
+            };
+            let runs: Vec<_> = new.chunks(new.len().div_ceil(many).max(1)).map(|l| t.spawn(move || l.iter().map(|p| one(p)).collect::<Vec<_>>())).collect();
+            runs.into_iter().flat_map(|r| r.join().unwrap_or_default()).collect()
+        });
+        for (p, r) in made {
+            if let Err(e) = &r {
+                self.fail(e.clone());
+            }
+            self.recs.insert(p, r.ok());
+        }
+        all.iter().map(|v| v.iter().map(|p| self.recs.get(p).cloned().flatten()).collect()).collect()
+    }
     /// Gets the song ready to play. `whole` waits for anything that still has to be worked out.
     fn compile(&mut self, whole: bool) -> Song {
         let sampler = |c: &Channel| match &c.instrument {
@@ -390,7 +430,8 @@ impl App {
             self.project.channels.iter().map(|c| c.instrument.pad_files().map(String::from).collect()).collect();
         let layers = files.iter().map(|l| l.iter().map(|f| self.sound(f)).collect()).collect();
         self.stretched.retain(|k, _| used.contains(k));
-        Song::compile(&self.project, list, self.pattern).with_layers(layers).with_plugins(&self.nodes()).with_audio(audio)
+        let recs = self.recordings();
+        Song::compile(&self.project, list, self.pattern).with_layers(layers).with_recs(recs).with_plugins(&self.nodes()).with_audio(audio)
     }
 
     fn sync_engine(&mut self) {
@@ -585,6 +626,12 @@ impl App {
             }
             if c.tool == "match_tone" {
                 if let Err(e) = self.ai_match_tone(&c) {
+                    let _ = c.reply.send(Err(e));
+                }
+                continue;
+            }
+            if c.tool == "write_down_melody" {
+                if let Err(e) = self.ai_melody(&c) {
                     let _ = c.reply.send(Err(e));
                 }
                 continue;
@@ -797,6 +844,7 @@ impl App {
         self.undo.clear();
         self.redo.clear();
         self.samples.clear();
+        self.recs.clear();
         self.piano = Default::default();
         self.playlist = Default::default();
         (self.over, self.part) = (0, None);
@@ -815,10 +863,14 @@ impl App {
             self.replace(Project::empty(), None);
             return self.import_midi(path);
         }
-        match files::load(path) {
-            Ok(p) => {
+        match files::load_checked(path) {
+            Ok((p, strange)) => {
                 self.replace(p, Some(path.into()));
-                self.say(format!("Opened {}.", path.display()));
+                strange.iter().for_each(|s| eprintln!("Warning: {s}"));
+                self.say(match strange.first() {
+                    Some(s) => format!("Opened {}. Not all of it was understood. {s}", path.display()),
+                    None => format!("Opened {}.", path.display()),
+                });
             }
             Err(e) => self.fail(e),
         }
@@ -893,8 +945,10 @@ impl App {
         });
     }
     fn export_dialog(&self, ctx: &Context, ext: &'static str, song: bool, tracks: bool) {
+        let pattern = (!song).then(|| self.project.patterns[self.pattern].name.as_str());
+        let name = export_name(self.path.as_deref(), pattern, ext);
         self.dialog(ctx, move |d| {
-            let p = d.add_filter(ext.to_uppercase(), &[ext]).set_file_name(format!("song.{ext}")).save_file()?;
+            let p = d.add_filter(ext.to_uppercase(), &[ext]).set_file_name(name).save_file()?;
             Some(Job::Export(with_ext(p, ext), song, tracks))
         });
     }
@@ -909,7 +963,18 @@ impl App {
             Err(e) => self.fail(e),
         }
     }
-    fn add_samples(&mut self, paths: Vec<PathBuf>) {
+    fn add_samples(&mut self, mut paths: Vec<PathBuf>) {
+        // Sets of recordings need the large Sampler.
+        let sets: Vec<PathBuf> = paths.extract_if(.., |p| crate::banks::is_font(p) || crate::banks::is_sfz(p)).collect();
+        for p in sets {
+            let name = p.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+            let before = self.project.channels.len();
+            self.new_track(&name, Instrument::SuperSampler(Box::default()));
+            if self.project.channels.len() > before {
+                face::set_apart(&self.ctx, Some(face::Apart::Instrument));
+                self.take_recordings(self.channel, vec![p], None, false);
+            }
+        }
         for p in paths {
             if self.project.channels.len() >= MAX_CHANNELS {
                 self.fail(format!("The limit is {MAX_CHANNELS} channels."));
@@ -953,6 +1018,7 @@ impl App {
                 Job::Toned(t, curve) => self.toned(*t, curve),
                 Job::Grabbed(g, made, reply) => self.grabbed(g, made, reply),
                 Job::Frames(ch, layer, over, p, picture) => self.take_frames(ch, layer, over, &p, picture),
+                Job::Recordings(ch, v, how, replace) => self.take_recordings(ch, v, how, replace),
                 Job::PadSamples(ch, pad, v) => self.pad_samples(ch, pad, v),
                 Job::Relink(ch, p) => match files::load_audio(&p) {
                     Ok(s) => {
@@ -1120,8 +1186,9 @@ impl App {
                     self.export_dialog(&ctx, "wav", true, true);
                 }
                 if ui.button("Export notes to MIDI...").clicked() {
-                    self.dialog(&ctx, |d| {
-                        let p = d.add_filter("MIDI file", &["mid"]).set_file_name("song.mid").save_file()?;
+                    let name = export_name(self.path.as_deref(), None, "mid");
+                    self.dialog(&ctx, move |d| {
+                        let p = d.add_filter("MIDI file", &["mid"]).set_file_name(name).save_file()?;
                         Some(Job::MidiOut(with_ext(p, "mid")))
                     });
                 }
@@ -1537,6 +1604,17 @@ fn with_ext(p: PathBuf, ext: &str) -> PathBuf {
     s.into()
 }
 
+/// The file name an export starts from: the project's own, or "song" before its first save.
+/// One pattern adds its name, so that it doesn't land on the whole song's file.
+fn export_name(project: Option<&Path>, pattern: Option<&str>, ext: &str) -> String {
+    let stem = project.and_then(|p| p.file_stem()).map_or("song".into(), |s| s.to_string_lossy());
+    let Some(pattern) = pattern else { return format!("{stem}.{ext}") };
+    // Windows allows none of these in a file name.
+    let name: String = pattern.chars().filter(|c| !c.is_control() && !r#"<>:"/\|?*"#.contains(*c)).take(80).collect();
+    let name = if name.trim().is_empty() { "pattern" } else { name.trim() };
+    format!("{stem} - {name}.{ext}")
+}
+
 impl eframe::App for App {
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         self.ai = None;
@@ -1577,6 +1655,13 @@ impl eframe::App for App {
         let playlist = self.playlist.area;
         match (playlist, ctx.input(|i| i.pointer.latest_pos())) {
             (Some(r), Some(p)) if r.contains(p) => wavs.iter().for_each(|w| self.add_audio(w, None, 0)),
+            // Into the Sampler that is open.
+            _ if !wavs.is_empty()
+                && face::apart(&ctx) == Some(face::Apart::Instrument)
+                && matches!(self.project.channels.get(self.channel).map(|c| &c.instrument), Some(Instrument::SuperSampler(_))) =>
+            {
+                self.take_recordings(self.channel, wavs, None, false);
+            }
             _ if self.over_pad.is_some() => self.pad_samples(self.channel, self.over_pad.unwrap_or(0), wavs),
             _ => self.add_samples(wavs),
         }
@@ -1593,6 +1678,9 @@ impl eframe::App for App {
         // For the effects that draw the sound they work on.
         ctx.data_mut(|d| d.insert_temp(Id::unique("shared"), self.shared.clone()));
         ctx.data_mut(|d| d.insert_temp(Id::unique("bpm"), self.project.bpm));
+        ctx.data_mut(|d| d.insert_temp(Id::unique("rate"), self.audio.as_ref().map_or(48000.0, |a| a.rate as f32)));
+        let names: Arc<Vec<String>> = Arc::new(self.project.channels.iter().map(|c| c.name.clone()).collect());
+        ctx.data_mut(|d| d.insert_temp(Id::unique("channels"), names));
         self.shortcuts(&ctx);
         let base = || Frame::new().fill(BASE);
         Panel::top("bar").exact_size(46.0).show_separator_line(false).frame(base()).show(ui, |ui| self.toolbar(ui));
@@ -1622,5 +1710,22 @@ impl eframe::App for App {
             || self.levels[0][0] > 0.0005
             || self.shared.voices.load(Relaxed) > 0;
         ctx.request_repaint_after_secs(if busy { 1.0 / 60.0 } else { 0.1 });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn exports_are_named_after_the_project() {
+        let song = Some(Path::new("/songs/Dark liquid - 25b.fbeat"));
+        assert_eq!(export_name(song, None, "wav"), "Dark liquid - 25b.wav");
+        assert_eq!(export_name(Some(Path::new("mix v1.2.fbeat")), None, "mid"), "mix v1.2.mid");
+        assert_eq!(export_name(None, None, "flac"), "song.flac");
+        assert_eq!(export_name(song, Some("Bass pulses in"), "wav"), "Dark liquid - 25b - Bass pulses in.wav");
+        assert_eq!(export_name(song, Some(" Drums: A/B? "), "wav"), "Dark liquid - 25b - Drums AB.wav");
+        assert_eq!(export_name(song, Some("??"), "wav"), "Dark liquid - 25b - pattern.wav");
+        assert_eq!(export_name(None, Some("Pattern 1"), "wav"), "song - Pattern 1.wav");
     }
 }

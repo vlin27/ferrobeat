@@ -128,10 +128,9 @@ pub fn natural(i: usize) -> f32 {
     -0.5 * (i as f32 - 7.0).max(0.0)
 }
 
-/// Weighted for the ear and gated, by ITU-R BS.1770. `None` if it is silent.
-pub fn loudness(x: &[[f32; 2]], rate: f32) -> Option<f64> {
-    // The two filters of ITU-R BS.1770, in the form that fits any sample rate.
-    let tan = |hz: f64| (std::f64::consts::PI * hz / rate as f64).tan();
+/// How the ear weighs a sound: the two filters of ITU-R BS.1770, in the form that fits any sample rate.
+pub fn weights(rate: f64) -> [[f64; 5]; 2] {
+    let tan = |hz: f64| (std::f64::consts::PI * hz / rate).tan();
     let shelf = {
         let (k, q, top) = (tan(1681.974), 0.707_175, 10f64.powf(3.999_844 / 20.0));
         let (mid, a0) = (top.powf(0.499_667) * k / q, 1.0 + k / q + k * k);
@@ -148,13 +147,19 @@ pub fn loudness(x: &[[f32; 2]], rate: f32) -> Option<f64> {
         let a0 = 1.0 + k / q + k * k;
         [1.0, -2.0, 1.0, 2.0 * (k * k - 1.0) / a0, (1.0 - k / q + k * k) / a0]
     };
+    [shelf, high]
+}
+
+/// Weighted for the ear and gated, by ITU-R BS.1770. `None` if it is silent.
+pub fn loudness(x: &[[f32; 2]], rate: f32) -> Option<f64> {
+    let filters = weights(rate as f64);
     let quarter = (rate * 0.1) as usize;
     let mut parts = vec![0.0f64; x.len() / quarter];
     for c in 0..2 {
         let mut z = [[0.0f64; 2]; 2];
         for (i, f) in x.iter().enumerate().take(parts.len() * quarter) {
             let mut v = f[c] as f64;
-            for (q, z) in [&shelf, &high].into_iter().zip(&mut z) {
+            for (q, z) in filters.iter().zip(&mut z) {
                 let y = q[0] * v + z[0];
                 *z = [q[1] * v - q[3] * y + z[1], q[2] * v - q[4] * y];
                 v = y;

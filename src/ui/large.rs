@@ -20,7 +20,9 @@ fn ready<T: Large>(ui: &Ui, x: &T, id: Id) -> (Vec<&'static Ready>, Option<usize
 }
 fn load<T: Large + Clone>(ui: &Ui, x: &mut T, id: Id, r: &Ready, i: usize) {
     if let Some(e) = T::of(&r.effect) {
-        *x = e.clone();
+        let mut e = e.clone();
+        e.keep(x);
+        *x = e;
         ui.data_mut(|d| d.insert_temp(id.with("ready"), i));
     }
 }
@@ -57,6 +59,8 @@ pub fn docked(ui: &mut Ui, owner: Owner, e: &mut Effect) {
         Effect::Movement(x) => dock(ui, owner, &mut **x, face::MOVEMENT, &[("level", "Volume out", dbs), ("mix", "Mix", pct)]),
         Effect::Stereo(x) => dock(ui, owner, &mut **x, face::STEREO, &[("pan", "Place", pan), ("wide.width", "Width", pct), ("level", "Volume", level_db)]),
         Effect::EchoRoom(x) => dock(ui, owner, &mut **x, face::ECHO, &[("dry", "Original", level_db), ("wet", "Echo, room", level_db), ("duck", "Steps back", dbs)]),
+        Effect::Loudness(x) => dock(ui, owner, &mut **x, face::LOUDNESS, &[("limit.gain", "Louder", dbs), ("limit.ceiling", "Ceiling", dbs), ("level", "Volume out", dbs), ("mix", "Mix", pct)]),
+        Effect::Voice(x) => dock(ui, owner, &mut **x, face::VOICE, &[("tune.amount", "In tune", pct), ("level", "Volume", level_db), ("mix", "Mix", pct)]),
         _ => {}
     }
 }
@@ -109,6 +113,7 @@ impl App {
         }
         match face::apart(ctx) {
             Some(Apart::Effect(insert, slot)) => {
+                let names: Vec<String> = self.project.inserts.iter().enumerate().map(|(i, x)| format!("{i}  {}", x.name)).collect();
                 let ins = &mut self.project.inserts[insert];
                 let Some(s) = ins.fx.iter_mut().find(|s| s.id == slot && s.effect.kind().large()) else {
                     return set_apart(ctx, None);
@@ -118,7 +123,7 @@ impl App {
                     if !s.on {
                         ui.set_opacity(0.6);
                     }
-                    ui.push_id(slot, |ui| mixer::whole(ui, Owner::Effect(insert, slot), &mut s.effect));
+                    ui.push_id(slot, |ui| mixer::whole(ui, Owner::Effect(insert, slot), &mut s.effect, &names));
                 });
             }
             Some(Apart::Instrument) => {
