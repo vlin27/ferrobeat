@@ -382,7 +382,9 @@ impl App {
         if large {
             // The large one is open already.
             if open {
-                ui.label(RichText::new("All of its knobs are on the left.").color(DIM));
+                let apart = large::apart(ui.ctx()) == Some(large::Apart::Instrument);
+                let t = if apart { "All of its knobs are in its window." } else { "All of its knobs are on the left." };
+                ui.label(RichText::new(t).color(DIM));
             } else {
                 self.main_knobs(ui);
                 let name = match self.project.channels[self.channel].instrument {

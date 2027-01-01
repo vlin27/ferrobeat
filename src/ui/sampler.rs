@@ -62,6 +62,16 @@ impl App {
     pub fn sampler_page(&mut self, ui: &mut Ui) {
         Frame::new().inner_margin(8.0).show(ui, |ui| {
             if self.project.channels.get(self.channel).is_some_and(|c| c.instrument.is_large()) {
+                if large::apart(ui.ctx()) == Some(large::Apart::Instrument) {
+                    ui.label(RichText::new("This plugin is open in its own window.").color(DIM));
+                    if ui.button("Bring it back").clicked() {
+                        large::set_apart(ui.ctx(), None);
+                    }
+                    return;
+                }
+                if ui.button("Window").on_hover_text("Opens it in a larger window of its own").clicked() {
+                    self.open_instrument();
+                }
                 ScrollArea::vertical().id_salt("large").auto_shrink([false, false]).show(ui, |ui| self.large(ui));
                 return;
             }

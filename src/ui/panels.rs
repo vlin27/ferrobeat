@@ -424,6 +424,14 @@ impl App {
                         FontId::proportional(12.5),
                         ink,
                     );
+                    // Which plugin plays it, where there is room.
+                    let name = p.layout_no_wrap(s.name.clone(), FontId::proportional(12.5), ink);
+                    let by = open::plugin_name(&s.instrument);
+                    let side = p.layout_no_wrap(by.into(), FontId::proportional(10.5), if on { INK } else { DIM });
+                    let x = plus.left() - side.size().x;
+                    if x > r.left() + 28.0 + name.size().x {
+                        p.galley(pos2(x, r.center().y - side.size().y / 2.0), side, DIM);
+                    }
                     icons::icon(&p, plus, icons::PLUS, 16.0, 14.0, if on || over { ink } else { DIM });
                     resp.widget_info(|| WidgetInfo::selected(Role::Button, true, on, &s.name));
                     if resp.clicked() {
@@ -444,7 +452,7 @@ impl App {
                         "Click to put it on the chosen track. The plus adds a new track"
                     };
                     let about = if s.about.is_empty() { String::new() } else { format!("{}\n", s.about) };
-                    resp.on_hover_text(format!("{about}{what}"));
+                    resp.on_hover_text(format!("{about}Plugin: {by}\n{what}"));
                 }
             }
         });
@@ -465,18 +473,6 @@ impl App {
         }
         if new.is_some() || put.is_some() {
             self.test_sound(ui, true);
-        }
-    }
-
-    fn plugin_list(&mut self, ui: &mut Ui) {
-        ui.label(RichText::new("VST3 plugins on this computer").color(DIM));
-        if ui.button("Add an instrument...").on_hover_text("On a new track").clicked() {
-            self.open_picker(plugins::Pick::Instrument);
-        }
-        let to = &self.project.inserts[self.insert].name;
-        if ui.button("Add an effect...").on_hover_text(format!("On {to}, the mixer channel you have chosen")).clicked()
-        {
-            self.open_picker(plugins::Pick::Effect(self.insert));
         }
     }
 

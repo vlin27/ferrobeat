@@ -14,7 +14,7 @@ impl App {
             chain(ui, &mut self.project.inserts[insert].fx, &mut self.slot, |_| true);
             ui.separator();
             let ins = &mut self.project.inserts[insert];
-            let window = large::apart(ui.ctx()) == Some((insert, self.slot));
+            let window = large::apart(ui.ctx()) == Some(large::Apart::Effect(insert, self.slot));
             ui.horizontal_wrapped(|ui| {
                 if window {
                     ui.label(RichText::new("This effect is open in its own window.").color(DIM));
@@ -37,23 +37,6 @@ impl App {
             self.routing(ui, insert, &names);
             self.plugin_row(ui, insert);
         });
-    }
-
-    /// The large effect that has a window of its own.
-    pub fn effect_window(&mut self, ctx: &Context) {
-        let Some((insert, slot)) = large::apart(ctx) else { return };
-        let ins = &mut self.project.inserts[insert];
-        let Some(s) = ins.fx.iter_mut().find(|s| s.id == slot && s.effect.kind().large()) else {
-            return large::set_apart(ctx, None);
-        };
-        let title = format!("{} on {}", s.effect.kind().label(), ins.name);
-        let mut open = true;
-        Window::new(title).id(Id::unique("effect window")).open(&mut open).default_size([620.0, 560.0]).min_width(330.0).show(ctx, |ui| {
-            ScrollArea::vertical().show(ui, |ui| effect(ui, Owner::Effect(insert, slot), &mut s.effect, &[]));
-        });
-        if !open {
-            large::set_apart(ctx, None);
-        }
     }
 
     /// Where the insert's sound goes.

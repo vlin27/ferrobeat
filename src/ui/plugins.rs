@@ -432,6 +432,15 @@ impl App {
         }
     }
 
+    /// Opens the plugin's own window, or leaves it open. False if it has none.
+    pub fn show_plugin_window(&mut self, id: u64) -> bool {
+        let Some(Ok(l)) = self.plug.live.get(&id) else { return false };
+        let (has, open) = (l.has_window, l.window_open());
+        if has && !open {
+            self.toggle_plugin_window(id);
+        }
+        has
+    }
     pub fn toggle_plugin_window(&mut self, id: u64) {
         let r = match self.plug.live.get_mut(&id) {
             Some(Ok(l)) if l.has_window => {

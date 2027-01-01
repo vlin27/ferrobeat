@@ -16,6 +16,7 @@ mod icons;
 mod large;
 mod mixer;
 mod movement;
+mod open;
 mod moves;
 mod panels;
 mod piano;
@@ -1812,7 +1813,7 @@ impl eframe::App for App {
         // Ends a test note even when no panel with sounds is open.
         self.test_sound(ui, false);
         self.windows(&ctx);
-        self.effect_window(&ctx);
+        self.plugin_window(&ctx);
         self.knob_news(&ctx);
         self.track_undo(&ctx);
 
