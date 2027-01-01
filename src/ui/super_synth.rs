@@ -599,6 +599,8 @@ fn tones(ui: &mut Ui, at: Place, c: &mut Core, tone: &mut usize) {
         0 => {
             title(ui, "Which tone bends which (FM)");
             grid(ui, c, tone);
+            ui.label(RichText::new(format!("What bends tone {}", i + 1)).size(12.0).color(DIM));
+            knobs(ui, Form::Field, at, c, &head, &["fm1", "fm2", "fm3", "fm4", "fm5", "fm6"]);
         }
         1 => {
             title(ui, "Ring modulation");

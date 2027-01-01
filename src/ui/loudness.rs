@@ -607,6 +607,7 @@ mod tests {
     #[test]
     fn the_example_shows_what_a_limiter_does() {
         let mut x = Loudness::default();
+        x.sound.comp.on = false;
         let (plain, before) = example(&x);
         assert!(plain.iter().all(|s| (s[0] - s[1]).abs() < 0.05 && s[2] > -0.1), "nothing is on");
         (x.sound.limit.on, x.sound.limit.gain, x.sound.limit.ceiling) = (true, 12.0, -1.0);
