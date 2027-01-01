@@ -16,6 +16,7 @@ mod check;
 pub mod distortion;
 pub mod echoroom;
 pub mod eqfilter;
+pub mod extras;
 pub mod movement;
 pub mod loudness;
 pub mod moves;
@@ -1112,6 +1113,9 @@ pub struct FxState {
     voice: Option<Box<voice::Player>>,
     echo_room: Option<Box<echoroom::Player>>,
     loudness: Option<Box<loudness::Player>>,
+    many: Option<Box<extras::Many>>,
+    shifter: Option<Box<extras::Shifter>>,
+    below: extras::Below,
     /// Something may still be sounding inside.
     used: bool,
 }
@@ -1124,6 +1128,8 @@ pub fn lateness(e: &Effect) -> usize {
         Effect::Distortion(x) => x.lateness(),
         Effect::Loudness(x) => x.lateness(),
         Effect::Voice(x) => x.lateness(),
+        Effect::Pitch(x) if x.shifter_way == ShiftWay::Smooth => extras::SMOOTH_LATE,
+        Effect::Pitch(_) => extras::SHARP_LATE,
         _ => 0,
     }
 }
@@ -1187,6 +1193,9 @@ impl FxState {
             voice: (kind == FxKind::Voice).then(|| Box::new(voice::Player::new(rate))),
             echo_room: (kind == FxKind::EchoRoom).then(|| Box::new(echoroom::Player::new(rate))),
             loudness: (kind == FxKind::Loudness).then(|| Box::new(loudness::Player::new(rate))),
+            many: (kind == FxKind::BandDelay).then(|| Box::new(extras::Many::new(rate))),
+            shifter: (kind == FxKind::Pitch).then(|| Box::new(extras::Shifter::new())),
+            below: Default::default(),
             used: false,
         }
     }
@@ -1244,6 +1253,13 @@ impl FxState {
         if let Some(p) = &mut self.echo_room {
             p.clear();
         }
+        if let Some(p) = &mut self.many {
+            p.clear();
+        }
+        if let Some(p) = &mut self.shifter {
+            p.clear();
+        }
+        self.below = Default::default();
     }
 
     /// The notes that are down during the sound that comes next, for the effect that follows them.
@@ -1279,6 +1295,9 @@ impl FxState {
             Effect::Delay(x) => self.echo(buf, x, s),
             Effect::Reverb(x) => self.reverb(buf, x, s.rate),
             Effect::EchoRoom(x) => self.echo_room.as_mut().is_some_and(|p| p.run(buf, x, s)),
+            Effect::BandDelay(x) => self.many.as_mut().is_some_and(|p| p.run(buf, x, s)),
+            Effect::Pitch(x) => self.shifter.as_mut().is_some_and(|p| p.run(buf, x, s.rate)),
+            Effect::Sub(x) => self.below.run(buf, x, s.rate),
             Effect::Width(x) => width(buf, x.width),
             Effect::Duck(x) => self.duck(buf, x, s),
             Effect::Multi(x) => self.multi(buf, x, s.rate),

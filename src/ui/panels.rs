@@ -61,18 +61,26 @@ impl App {
     }
 
     pub fn snap_menu(&mut self, ui: &mut Ui) {
-        let names = [
-            (BAR, "Bar"),
-            (PPQ, "Beat"),
+        let (beat, bar) = (self.project.meter.beat(), self.project.meter.bar());
+        let mut names = vec![
+            (bar, "Bar"),
+            (beat, "Beat"),
             (STEP * 2, "1/8"),
             (STEP, "1/16"),
             (STEP / 2, "1/32"),
             (32, "1/8 triplet"),
             (16, "1/16 triplet"),
         ];
+        // A beat can be as long as one of the others, as in 7/8.
+        let mut seen = std::collections::HashSet::new();
+        names.retain(|n| seen.insert(n.0));
+        if !seen.contains(&self.snap) {
+            // It was a bar or a beat of another time signature.
+            self.snap = if self.snap > BAR * 3 / 8 { bar } else { beat };
+        }
         let cur = names.iter().find(|n| n.0 == self.snap).map_or("", |n| n.1);
         let r = ComboBox::from_id_salt("snap").width(84.0).selected_text(cur).show_ui(ui, |ui| {
-            for (v, n) in names {
+            for &(v, n) in &names {
                 ui.selectable_value(&mut self.snap, v, n);
             }
         });
@@ -215,11 +223,13 @@ impl App {
             self.channel_menu(ui);
         }
         if self.editor == Editor::Steps {
+            let bar = self.project.meter.steps() as f32;
             let pat = &mut self.project.patterns[self.pattern];
-            let mut bars = pat.steps as f32 / 16.0;
-            let d = DragValue::new(&mut bars).range(0.0625..=16.0).speed(0.02).max_decimals(4).suffix(" bars");
+            let mut bars = pat.steps as f32 / bar;
+            let most = (PATTERN_STEPS as f32 / bar).floor();
+            let d = DragValue::new(&mut bars).range(1.0 / bar..=most).speed(0.02).max_decimals(4).suffix(" bars");
             if ui.add(d).on_hover_text("How long the pattern is before it repeats").changed() {
-                pat.steps = ((bars * 16.0).round() as u32).clamp(1, 256);
+                pat.steps = ((bars * bar).round() as u32).clamp(1, PATTERN_STEPS);
             }
             ui.checkbox(&mut self.all_steps, "All")
                 .on_hover_text("Show every instrument, also those that other tracks play");
@@ -454,13 +464,10 @@ impl App {
                 self.new_kit(k);
             }
         } else if let Some(p) = &new {
-            self.new_track(&p.name, p.instrument.clone());
-            if self.channel < self.project.channels.len() {
-                p.put_on(&mut self.project.channels[self.channel]);
-            }
+            self.new_sound(p);
         } else if let Some(p) = &put {
             if self.project.channels.is_empty() {
-                self.new_track(&p.name, p.instrument.clone());
+                self.new_sound(p);
             }
             self.use_sound(p);
         }

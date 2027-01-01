@@ -80,6 +80,30 @@ impl Copied {
             }
         }
     }
+    /// The pattern or setting it is about, by name, to find it again: its number may mean another by the time it is pasted.
+    fn about(&self, p: &Project) -> String {
+        match self {
+            Copied::Pattern(c) => p.patterns.get(c.pattern).map_or(String::new(), |x| x.name.clone()),
+            Copied::Curve(c) => p.target_name(&c.target),
+            Copied::Audio(_) => String::new(),
+        }
+    }
+    /// The same item for the song as it is now. None when what it is about is gone, or it would begin past the last bar.
+    fn still(mut self, about: &str, p: &mut Project) -> Option<Copied> {
+        if self.about(p) != about {
+            let Copied::Pattern(c) = &mut self else { return None };
+            c.pattern = p.patterns.iter().position(|x| x.name == about)?;
+        }
+        let real = match &mut self {
+            Copied::Pattern(c) => {
+                c.offset %= p.patterns.get(c.pattern)?.len();
+                true
+            }
+            Copied::Curve(c) => matches!(c.target, Target::Plugin { .. }) || auto::setting(p, &c.target).is_some(),
+            Copied::Audio(_) => true,
+        };
+        (real && *self.start() <= MAX_TICK).then_some(self)
+    }
     fn start(&mut self) -> &mut u32 {
         match self {
             Copied::Pattern(c) => &mut c.start,
@@ -113,7 +137,8 @@ pub struct State {
     pub chosen: Option<usize>,
     pub area: Option<Rect>,
     pub selection: Vec<Item>,
-    clipboard: Vec<Copied>,
+    /// With the names of what they are about.
+    clipboard: Vec<(Copied, String)>,
     pub hand: Hand,
     /// The track that the panels below show, or `LANES` for a bus.
     pub track: usize,
@@ -122,6 +147,12 @@ pub struct State {
     pub section: Option<SectionDrag>,
     /// The clip that was clicked last.
     pub picked: Option<usize>,
+}
+impl State {
+    /// Forgets which clips are selected. Their numbers can mean others after an undo or an edit by an AI.
+    pub fn let_go(&mut self) {
+        self.selection.clear();
+    }
 }
 impl Default for State {
     fn default() -> Self {
@@ -211,8 +242,9 @@ impl App {
             && let Some(x) = self.sound(&c.path)
         {
             let s = crate::sampling::of_clip(&c, &x, &tempo);
-            self.new_track(&c.name, Instrument::Sampler(s));
-            self.say(format!("Added the sampler {}.", c.name));
+            if self.new_track(&c.name, Instrument::Sampler(s)) {
+                self.say(format!("Added the sampler {}.", c.name));
+            }
         }
     }
 
@@ -264,7 +296,7 @@ impl App {
             self.playlist.selection = all.chain((0..p.audio.len()).map(Item::Audio)).collect();
         }
         let some = self.playlist.selection.clone();
-        let copy = |p: &Project| some.iter().map(|i| Copied::of(*i, p)).collect::<Vec<_>>();
+        let copy = |p: &Project| some.iter().map(|i| Copied::of(*i, p)).map(|c| (c.clone(), c.about(p))).collect::<Vec<_>>();
         if ui.input_mut(|i| {
             i.consume_key(Modifiers::NONE, Key::Delete) || i.consume_key(Modifiers::NONE, Key::Backspace)
         }) {
@@ -294,18 +326,26 @@ impl App {
     }
 
     /// Puts clips straight after the place they were copied from, on a bar line, and selects them.
-    fn paste_clips(&mut self, mut v: Vec<Copied>) {
+    fn paste_clips(&mut self, mut v: Vec<(Copied, String)>) {
         let end = |c: &Copied| match c {
             Copied::Pattern(c) => c.start + c.len,
             Copied::Curve(c) => c.start + c.len,
             Copied::Audio(c) => c.start + c.len,
         };
-        let from = v.iter_mut().map(|c| *c.start()).min().unwrap_or(0);
-        let shift = (v.iter().map(end).max().unwrap_or(0) - from).div_ceil(BAR) * BAR;
+        let from = v.iter_mut().map(|c| *c.0.start()).min().unwrap_or(0);
+        let bar = self.project.meter.bar();
+        let shift = (v.iter().map(|c| end(&c.0)).max().unwrap_or(0) - from).div_ceil(bar) * bar;
         // A curve is never doubled over itself, because only the later one would count.
-        v.iter_mut().for_each(|c| *c.start() += shift);
-        self.playlist.selection = v.iter().map(|c| c.clone().paste(&mut self.project)).collect();
-        self.playlist.clipboard = v;
+        v.iter_mut().for_each(|c| *c.0.start() += shift);
+        let all = v.len();
+        v = v.into_iter().filter_map(|(c, about)| Some((c.still(&about, &mut self.project)?, about))).collect();
+        if v.len() < all {
+            self.say("Not everything could be pasted: its pattern, track or setting is gone, or the song is at its longest.");
+        }
+        self.playlist.selection = v.iter().map(|c| c.0.clone().paste(&mut self.project)).collect();
+        if !v.is_empty() {
+            self.playlist.clipboard = v;
+        }
     }
 
     pub fn playlist(&mut self, ui: &mut Ui) {
@@ -319,7 +359,7 @@ impl App {
         }
         let rows = self.track_rows();
         let whole = rows.last().map_or(0.0, |r| r.top + r.high);
-        let song_x = (song + BAR * 8) as f32;
+        let song_x = (song + self.project.meter.bar() * 8) as f32;
         self.playlist.view.scroll(ui, &r, grid.left(), song_x, whole - grid.height(), (0.01, 2.0));
         let (vx, vy, zx) = (self.playlist.view.x, self.playlist.view.y, self.playlist.view.zx);
         let x_of = |t: f32| grid.left() + (t - vx) * zx;
@@ -357,7 +397,7 @@ impl App {
         });
         let alt = mods.alt;
         // Clips line up on beats at the finest, unless Alt is held.
-        let snap = if alt { STEP } else { self.snap.max(PPQ) } as f32;
+        let snap = if alt { STEP } else { self.snap.max(self.project.meter.beat()) } as f32;
         let hit = |project: &Project, p: Pos2| {
             Item::find(project, |lane, start, end| {
                 lane == lane_at(p.y) && (x_of(start as f32)..x_of(end as f32)).contains(&p.x)
@@ -436,7 +476,7 @@ impl App {
                 {
                     self.playlist.track = lane_at(p.y);
                     self.pick_pattern(lane_at(p.y), pattern);
-                    let coarse = snap.max(BAR as f32);
+                    let coarse = snap.max(self.project.meter.bar() as f32);
                     let step = if alt { snap } else { coarse };
                     let start = ((tick_at(p.x) / step).floor() * step) as u32;
                     let len = self.project.patterns[self.pattern].len();
@@ -496,7 +536,8 @@ impl App {
                     }
                 }
                 Drag::Seek => {
-                    let t = ((tick_at(p.x) / PPQ as f32).round() * PPQ as f32).clamp(0.0, song as f32 - 1.0);
+                    let beat = self.project.meter.beat() as f32;
+                    let t = ((tick_at(p.x) / beat).round() * beat).clamp(0.0, song as f32 - 1.0);
                     self.set_song_mode(true);
                     self.send(Cmd::Seek(t as f64));
                 }
@@ -526,13 +567,14 @@ impl App {
         let p = ui.painter_at(full);
         p.rect_filled(full, 0.0, BG);
         let g = ui.painter_at(grid);
-        grid_lines(&g, grid, vx, zx, PPQ);
+        let meter = self.project.meter;
+        grid_lines(&g, grid, vx, zx, meter.beat(), meter);
         for r in &rows {
             let y = grid.top() + r.top - vy + r.high - 0.5;
             g.hline(grid.x_range(), y, Stroke::new(1.0, EDGE));
         }
         let ruler = ui.painter_at(Rect::from_min_max(pos2(grid.left(), full.top() + SECTIONS), grid.right_top()));
-        ruler_labels(&ruler, full.top() + SECTIONS, vx, zx, grid);
+        ruler_labels(&ruler, full.top() + SECTIONS, vx, zx, grid, meter);
         let looks: Vec<Color32> = (0..LANES).map(|l| col(self.project.lane_look(l).color)).collect();
         for c in &self.project.clips {
             let pat = &self.project.patterns[c.pattern];
@@ -668,7 +710,7 @@ impl App {
 
         let corner = Rect::from_min_max(full.min, grid.left_top());
         p.rect_filled(corner, 0.0, BAR_FILL);
-        let bars = format!("{} bars", song / BAR);
+        let bars = format!("{} bars", song / meter.bar());
         p.text(corner.left_bottom() + vec2(10.0, -10.0), Align2::LEFT_CENTER, bars, FontId::proportional(11.5), DIM);
         self.section_band(
             ui,
@@ -793,5 +835,33 @@ pub fn wave_picture(
         let pk = s.peak(from.min(to), from.abs_diff(to).max(1)) * c.volume * c.volume * faded(px as f32);
         let h = pk.min(1.0) * (body.height() - 3.0) / 2.0;
         p.vline(px as f32 + 0.5, mid - h..=mid + h + 0.5, Stroke::new(1.0, color));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_copied_clip_finds_its_pattern_or_is_left_out() {
+        let mut p = Project::demo(); // Beat, Bass and chords, Melody
+        let of = |p: &Project, pattern: usize| {
+            let c = Copied::Pattern(Clip::new(pattern, 0, 0, BAR));
+            (c.clone(), c.about(p))
+        };
+        let (chords, melody) = (of(&p, 1), of(&p, 2));
+        let at = |c: Option<Copied>| c.map(|c| if let Copied::Pattern(c) = c { c.pattern } else { 99 });
+        assert_eq!(at(melody.0.clone().still(&melody.1, &mut p)), Some(2));
+        p.remove_pattern(1);
+        assert_eq!(at(melody.0.still(&melody.1, &mut p)), Some(1), "it has another number now");
+        assert_eq!(at(chords.0.still(&chords.1, &mut p)), None, "it is gone");
+        let late = Copied::Pattern(Clip::new(0, 0, MAX_TICK + BAR, BAR));
+        assert!(late.still("Beat", &mut p).is_none());
+        // A curve of a track that was removed.
+        let i = p.add_curve(Owner::Channel(6).target("volume"), 0.5);
+        let c = Copied::Curve(p.curves[i].clone());
+        let about = c.about(&p);
+        p.remove_channel(6);
+        assert!(c.still(&about, &mut p).is_none());
     }
 }

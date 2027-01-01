@@ -19,13 +19,14 @@ impl Section {
     pub fn new(name: impl Into<String>, bars: u32) -> Section {
         Section { name: name.into(), bars, icon: String::new(), color: None }
     }
-    pub fn len(&self) -> u32 {
-        self.bars * BAR
+    pub fn len(&self, meter: Meter) -> u32 {
+        self.bars * meter.bar()
     }
 }
 
 /// Sections are this long until someone sets them.
 pub const USUAL: u32 = 8;
+/// Short of what fits in the longest song when its bars are longer than four beats.
 const MAX_BARS: u32 = MAX_TICK / BAR;
 
 #[derive(Clone, PartialEq, Debug)]
@@ -176,7 +177,7 @@ impl Project {
     /// The song's sections, with usual ones for any part of the song that has none.
     pub fn all_sections(&self) -> Vec<Section> {
         let mut all = self.sections.clone();
-        let mut left = (self.song_len() / BAR).saturating_sub(all.iter().map(|s| s.bars).sum());
+        let mut left = (self.song_len() / self.meter.bar()).saturating_sub(all.iter().map(|s| s.bars).sum());
         let empty = self.clips.is_empty() && self.audio.is_empty();
         if all.is_empty() && empty {
             left = USUAL;
@@ -208,7 +209,7 @@ impl Project {
         let mut at = 0;
         let mut parts: Vec<(Section, Music)> = vec![];
         for s in old {
-            let len = s.len();
+            let len = s.len(self.meter);
             parts.push((s, song.within(at..at + len)));
             at += len;
         }
@@ -233,7 +234,7 @@ impl Project {
                     return Err(format!("A song can have {MAX_BARS} bars."));
                 }
                 if bars != s.bars {
-                    *m = m.resized(s.len(), bars * BAR);
+                    *m = m.resized(s.len(self.meter), bars * self.meter.bar());
                     s.bars = bars;
                 }
             }
@@ -259,7 +260,7 @@ impl Project {
         self.sections.clear();
         for (s, m) in parts {
             new.add(m, at);
-            at += s.len();
+            at += s.len(self.meter);
             self.sections.push(s);
         }
         new.add(rest, at);

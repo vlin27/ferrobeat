@@ -28,7 +28,8 @@ pub struct Balance {
 /// A curve that is to be drawn once an insert was heard.
 pub struct Tone {
     insert: usize,
-    slot: u32,
+    /// Its EqFilter, or none when one is to be added.
+    slot: Option<u32>,
     bank: usize,
     reply: Sender<mcp::Reply>,
 }
@@ -66,7 +67,7 @@ impl App {
                 Some(styles::find(&name).ok_or_else(|| format!("'{name}' is not a style. get_style lists them."))?)
             }
         };
-        let end = self.project.song_len() as f64 / BAR as f64;
+        let end = self.project.song_len() as f64 / self.project.meter.bar() as f64;
         let (mut from, mut to) = styles::busiest(&self.project);
         if let Some(b) = tools::number(a, "bar", 0.0, 1999.0)? {
             (from, to) = (b, b + 16.0);
@@ -129,7 +130,7 @@ impl App {
             _ => Some(tools::index(a, "like", INSERTS).map_err(|_| "'like' is 'natural', 'flat' or the number of an insert.")?),
         };
         let flat = like == "flat";
-        let end = self.project.song_len() as f64 / BAR as f64;
+        let end = self.project.song_len() as f64 / self.project.meter.bar() as f64;
         let (mut from, mut to) = styles::busiest(&self.project);
         if let Some(b) = tools::number(a, "bar", 0.0, 1999.0)? {
             (from, to) = (b, b + 8.0);
@@ -147,17 +148,14 @@ impl App {
             all.find(|s| want.is_none_or(|id| s.id == id)).map(|s| s.id)
         };
         let slot = match found(&self.project) {
-            Some(id) => id,
+            Some(id) => Some(id),
             None if want.is_some() => return Err("There is no EqFilter in that slot.".into()),
             None if self.project.inserts[insert].fx.len() >= MAX_SLOTS => return Err(format!("An insert holds {MAX_SLOTS} effects at most.")),
-            None => {
-                self.project.inserts[insert].effect(FxKind::EqFilter).on = true;
-                found(&self.project).ok_or("The effect could not be added.")?
-            }
+            None => None, // added once there is a curve for it
         };
         // Without the drawn curve that is there now, or the second time would undo the first.
         let song = self.compile_as(None, |p| {
-            for s in p.inserts[insert].fx.iter_mut().filter(|s| s.id == slot) {
+            for s in p.inserts[insert].fx.iter_mut().filter(|s| Some(s.id) == slot) {
                 if let Effect::EqFilter(x) = &mut s.effect {
                     x.base = Default::default();
                     x.banks.clear();
@@ -167,10 +165,11 @@ impl App {
         self.balancing = true;
         self.say("AI: listening to the tone...");
         let rate = self.export_rate();
+        let bar = self.project.meter.bar() as f64;
         let tone = Box::new(Tone { insert, slot, bank, reply: c.reply.clone() });
         let (tx, ctx) = (self.tx.clone(), self.ctx.clone());
         std::thread::spawn(move || {
-            let r = engine::render_part(song, true, rate, Some((from * BAR as f64, to * BAR as f64)), true);
+            let r = engine::render_part(song, true, rate, Some((from * bar, to * bar)), true);
             let of = |i: usize| crate::listen::thirds(if i == 0 { &r.master } else { &r.taps.inserts[i] }, rate as f32);
             let heard = of(insert);
             let curve = if heard.iter().flatten().count() == 0 {
@@ -192,7 +191,7 @@ impl App {
         tools::no_strangers(a, &["insert", "bar", "bars", "lowest"])?;
         let insert = tools::index(a, "insert", INSERTS)?;
         let lowest = tools::arg(a, "lowest")?.unwrap_or(crate::voice::Lowest::Middle);
-        let end = self.project.song_len() as f64 / BAR as f64;
+        let end = self.project.song_len() as f64 / self.project.meter.bar() as f64;
         let from = tools::number(a, "bar", 0.0, 1999.0)?.unwrap_or(0.0);
         let to = (from + tools::number(a, "bars", 0.25, 128.0)?.unwrap_or(16.0)).min(end);
         if from >= to {
@@ -201,16 +200,17 @@ impl App {
         let song = self.compile_as(None, |p| p.inserts[insert].fx.retain(|s| !matches!(s.effect, Effect::Voice(_))));
         let tempo = crate::auto::Tempo::new(&self.project);
         self.say("AI: writing down a melody...");
-        let (rate, reply, ctx) = (self.export_rate(), c.reply.clone(), self.ctx.clone());
+        let bar = self.project.meter.bar() as f64;
+        let (rate, reply, ctx, tx) = (self.export_rate(), c.reply.clone(), self.ctx.clone(), self.tx.clone());
         std::thread::spawn(move || {
-            let r = engine::render_part(song, true, rate, Some((from * BAR as f64, to * BAR as f64)), true);
+            let r = engine::render_part(song, true, rate, Some((from * bar, to * bar)), true);
             let sound = if insert == 0 { &r.master } else { &r.taps.inserts[insert] };
-            let start = tempo.secs(from * BAR as f64);
+            let start = tempo.secs(from * bar);
             let step = |secs: f64| (tempo.tick(start + secs) / STEP as f64 * 100.0).round() / 100.0;
             let notes: Vec<_> = crate::dsp::voice::melody(sound, rate as f32, lowest).iter().map(|n| {
                 let at = step(n.at);
                 let round = |v: f64| (v * 100.0).round() / 100.0;
-                json!({"step": round((at - from * 16.0).max(0.0)), "length": round(step(n.at + n.long) - at), "key": n.key, "velocity": round(n.vel as f64), "off_by": n.fine.round()})
+                json!({"step": round((at - from * bar / STEP as f64).max(0.0)), "length": round(step(n.at + n.long) - at), "key": n.key, "velocity": round(n.vel as f64), "off_by": n.fine.round()})
             }).collect();
             let _ = reply.send(if notes.is_empty() {
                 Err("No single notes were heard there. Give a 'bar' where one voice sings alone, or try another 'lowest'.".into())
@@ -218,23 +218,33 @@ impl App {
                 Ok(json!({"notes": notes, "first_bar": from,
                     "about": "off_by is how far each note is out of tune, in hundredths of a half note. Leave it out for write_notes."}))
             });
+            let _ = tx.send(Job::Measured("AI: listened for a melody. Nothing was changed."));
             ctx.request_repaint();
         });
         Ok(())
     }
     pub fn toned(&mut self, t: Tone, curve: Result<[f32; crate::eqfilter::POINTS], String>) {
         self.balancing = false;
-        let mut slot = self.project.inserts[t.insert].fx.iter_mut().find(|s| s.id == t.slot);
+        let insert = &mut self.project.inserts[t.insert];
+        let id = match t.slot {
+            None if curve.is_ok() && insert.fx.len() < MAX_SLOTS => {
+                let new = insert.effect(FxKind::EqFilter);
+                new.on = true;
+                Some(new.id)
+            }
+            id => id,
+        };
+        let mut slot = insert.fx.iter_mut().find(|s| Some(s.id) == id);
         let r = match (curve, slot.as_mut().map(|s| &mut s.effect)) {
             (Err(e), _) => Err(e),
             (Ok(curve), Some(Effect::EqFilter(x))) => {
                 x.bank_mut(t.bank).redraw(|i| curve[i]);
                 x.sound.draw.bank = t.bank as f32 + 1.0;
                 let list: serde_json::Map<_, _> = (curve.iter().enumerate())
-                    .map(|(i, v)| (format!("{:.0}", crate::eqfilter::point_hz(i as f32)), json!((v * 10.0).round() / 10.0)))
+                    .map(|(i, v)| (format!("{:.0}", crate::eqfilter::point_hz(i as f32)), json!((*v as f64 * 10.0).round() / 10.0)))
                     .collect();
                 Ok(json!({"done": format!("Drew a curve for the tone of {}", self.project.inserts[t.insert].name),
-                    "insert": t.insert, "slot": t.slot, "bank": t.bank + 1, "curve_db_by_hz": list,
+                    "insert": t.insert, "slot": id, "bank": t.bank + 1, "curve_db_by_hz": list,
                     "next": "Listen to it. Set draw.mix below 1 for less of it."}))
             }
             _ => Err("The effect was removed meanwhile.".into()),
@@ -252,12 +262,13 @@ impl App {
         let songs: Vec<_> = at.iter().map(|w| (*w, self.compile_as(None, |p| *p = b.song.clone()))).collect();
         let rate = self.export_rate();
         // Loaded plugins cannot play two parts of the song at once.
+        let bar = self.project.meter.bar() as f64;
         let alone = self.project.plugins().next().is_some();
         let (tx, ctx) = (self.tx.clone(), self.ctx.clone());
         std::thread::spawn(move || {
             let loud = |x: &[[f32; 2]]| crate::listen::loudness(x, rate as f32);
             let hear = |((from, to), song): ((f64, f64), Song)| {
-                let part = Some((from * BAR as f64, to * BAR as f64));
+                let part = Some((from * bar, to * bar));
                 let r = engine::render_part(song, true, rate, part, true);
                 let tracks: Vec<_> = r.taps.inserts.iter().map(|x| loud(x)).collect();
                 (tracks, loud(&r.master), -20.0 * (r.squeeze as f64).log10())
@@ -539,7 +550,7 @@ impl App {
                 }
                 p
             }
-            None if self.new_song => {
+            None if self.new_song.is_on(self.undo.len()) => {
                 return Err("This is a different song from the one in the open file. Give a new 'path' for it.".into());
             }
             None => self.path.clone().ok_or("This song has no file yet. Give a 'path'.")?,
@@ -573,8 +584,11 @@ impl App {
         self.replace(p, Some(path.clone()));
         self.say(format!("AI: opened {}.", path.display()));
         let mut r = json!({"done": format!("Opened {}", path.display())});
-        if !strange.is_empty() {
-            r["warnings"] = json!(strange);
+        let missing = self.missing();
+        let silent = missing.iter().map(|m| format!("{m} cannot be read, so it is silent."));
+        let warnings: Vec<String> = strange.into_iter().chain(silent).collect();
+        if !warnings.is_empty() {
+            r["warnings"] = json!(warnings);
         }
         Ok(r)
     }

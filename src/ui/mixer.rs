@@ -269,6 +269,22 @@ pub fn effect(ui: &mut Ui, owner: Owner, e: &mut Effect, names: &[String]) {
             dials!(ui, f, "delay_secs" "Free time" free, "delay_right" "Right side" times, "delay_stereo" "Bounce" pct,
                 "feedback" "Feedback" pct, "delay_tone" "Tone" pct, "delay_low_cut" "Low cut" hz, "delay_mix" "Mix" pct);
         }
+        Effect::BandDelay(f) => band_echoes(ui, owner, f),
+        Effect::Pitch(f) => {
+            ui.vertical(|ui| {
+                choose(ui, "way", &mut f.shifter_way, ShiftWay::ALL, ShiftWay::label);
+                ui.add_enabled(f.shifter_way == ShiftWay::Smooth, Checkbox::new(&mut f.shifter_keep, "Keep the body"))
+                    .on_hover_text("Keeps the size of the throat or body, so that a voice moved up does not sound like a cartoon");
+            });
+            let half = |v: f32| format!("{v:+.1} st");
+            if dial(ui, owner, f, "shifter_semitones", "Pitch", half).drag_stopped() {
+                f.shifter_semitones = f.shifter_semitones.round();
+            }
+            dials!(ui, f, "shifter_cents" "Fine" |v| format!("{v:+.0} ct"));
+            ui.add_enabled_ui(f.shifter_way == ShiftWay::Smooth, |ui| dial(ui, owner, f, "shifter_formant", "Body size", half));
+            dials!(ui, f, "shifter_mix" "Mix" pct, "shifter_level" "Level" dbs);
+        }
+        Effect::Sub(f) => dials!(ui, f, "sub_amount" "Amount" dbs, "sub_from" "Follow below" hz, "sub_drive" "Warmth" dbs, "sub_keep" "Old bass" dbs),
         Effect::Reverb(f) => dials!(ui, f, "size" "Size" pct, "damp" "Damping" pct, "predelay" "Pre-delay" secs,
             "reverb_repeat" "Repeat" pct, "reverb_early" "First echoes" pct, "reverb_diffusion" "Smoothness" pct,
             "reverb_low_cut" "Low cut" hz, "reverb_high_cut" "High cut" hz, "reverb_width" "Width" pct,
@@ -403,6 +419,69 @@ fn eq_curve(ui: &mut Ui, owner: Owner, f: &mut BandsFx) {
     ui.add_enabled_ui(has_gain(f.band(now).kind), |ui| dial(ui, owner, f, gain, "Gain", dbs));
     dial(ui, owner, f, q, "Narrow", |v| format!("Q {v:.2}"));
     ui.data_mut(|d| d.insert_temp(id, now));
+}
+/// The multiband delay: a bar for each band that is dragged up or down, and the knobs of the chosen one.
+fn band_echoes(ui: &mut Ui, owner: Owner, f: &mut BandDelayFx) {
+    const ROWS: [&str; 4] = ["Time", "Repeats", "Volume", "Left, right"];
+    const PARTS: [&str; ECHO_BANDS] = ["Bass", "150", "300", "600", "1.2k", "2.4k", "4.8k", "9.6k"];
+    let id = ui.scope_id().with("echo band");
+    let (mut now, mut row) = ui.data(|d| d.get_temp::<(usize, usize)>(id)).unwrap_or((0, 0));
+    let (r, g) = ui.vertical(|ui| {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 2.0;
+            for (i, name) in ROWS.iter().enumerate() {
+                ui.selectable_value(&mut row, i, *name);
+            }
+        });
+        ui.allocate_exact_size(vec2(ui.available_width().clamp(200.0, 300.0), 96.0), Sense::click_and_drag())
+    }).inner;
+    let bars = r.with_max_y(r.bottom() - 14.0);
+    let wide = r.width() / ECHO_BANDS as f32;
+    let at = |p: Pos2| (((p.x - r.left()) / wide) as usize).min(ECHO_BANDS - 1);
+    if let Some(q) = g.interact_pointer_pos().filter(|_| g.dragged() || g.clicked()) {
+        now = at(q);
+        if let Some((v, range)) = f.knob(ECHO_NAMES[now][row]) {
+            let t = ((bars.bottom() - q.y) / bars.height()).clamp(0.0, 1.0);
+            let x = range.lo + t * (range.hi - range.lo);
+            // Times fall on half steps. Hold Shift for anything between.
+            *v = if row == 0 && !ui.input(|i| i.modifiers.shift) { (x * 2.0).round() / 2.0 } else { x };
+        }
+    }
+    let p = ui.painter_at(r);
+    p.rect_filled(r, 3.0, BG);
+    for i in 1..4 {
+        p.hline(r.x_range(), bars.bottom() - bars.height() * i as f32 / 4.0, Stroke::new(1.0, LINE));
+    }
+    for (b, name) in PARTS.iter().enumerate() {
+        let x = r.left() + wide * b as f32;
+        if let Some((v, range)) = f.knob(ECHO_NAMES[b][row]) {
+            let y = |v: f32| bars.bottom() - (v - range.lo) / (range.hi - range.lo) * bars.height();
+            let from = if row == 3 { 0.0 } else { range.lo };
+            let bar = Rect::from_two_pos(pos2(x + 3.0, y(from)), pos2(x + wide - 3.0, y(*v)));
+            p.rect_filled(bar.expand2(vec2(0.0, 1.0)), 2.0, if b == now { ACCENT } else { RAISED });
+        }
+        p.text(pos2(x + wide / 2.0, r.bottom()), Align2::CENTER_BOTTOM, name, FontId::proportional(9.5), DIM);
+    }
+    g.on_hover_text("Each bar is a part of the sound, from bass to treble. Drag it up or down, or draw across them all.\nTimes fall on half steps. Hold Shift for anything between");
+    ui.add_space(6.0);
+    let [steps_, feedback, level, pan] = ECHO_NAMES[now];
+    let part = if now == 0 { "Bass band".into() } else { format!("From {} Hz", PARTS[now]) };
+    section(ui, &part, |ui| {
+        ui.push_id(now, |ui| {
+            dial(ui, owner, f, steps_, "Time", steps);
+            dial(ui, owner, f, feedback, "Repeats", pct);
+            dial(ui, owner, f, level, "Volume", dbs);
+            dial(ui, owner, f, pan, "Left, right", |v| format!("{:+.0}", v * 100.0));
+        });
+    });
+    section(ui, "All bands", |ui| {
+        dial(ui, owner, f, "banddelay_stretch", "Stretch", times);
+        dial(ui, owner, f, "banddelay_feedback", "Repeats", pct);
+        dial(ui, owner, f, "banddelay_mix", "Echoes", pct);
+        dial(ui, owner, f, "banddelay_dry", "Original", pct);
+        ui.checkbox(&mut f.banddelay_bounce, "Bounce");
+    });
+    ui.data_mut(|d| d.insert_temp(id, (now, row)));
 }
 fn has_gain(k: Band) -> bool {
     matches!(k, Band::Bell | Band::LowShelf | Band::HighShelf)
