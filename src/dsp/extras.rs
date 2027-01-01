@@ -101,7 +101,7 @@ impl Many {
 }
 
 /// How many frames later the sound comes out of the smooth and of the sharp way.
-pub const SMOOTH_LATE: usize = (SPAN + WIDE) / 2 + HOP;
+pub const SMOOTH_LATE: usize = (SPAN + WIDE) / 2 + 64;
 pub const SHARP_LATE: usize = 1024;
 /// The most frames that are looked at together, and the most that are laid down together.
 const SPAN: usize = 4096;
@@ -125,6 +125,8 @@ pub struct Shifter {
     mono: Vec<f32>,
     /// How many frames have come in.
     n: usize,
+    /// The middle of the last piece.
+    centre: i64,
     curve: Vec<f32>,
     turns: Vec<(f32, f32)>,
     re: Vec<f32>,
@@ -154,6 +156,7 @@ impl Shifter {
             past: vec![[0.0; 2]; KEEP],
             mono: vec![0.0; KEEP],
             n: 0,
+            centre: 0,
             curve: (0..half + 2)
                 .map(|i| {
                     let x = i as f64 / FINE as f64 * std::f64::consts::PI;
@@ -226,7 +229,9 @@ impl Shifter {
             let original = self.past[self.n.wrapping_sub(1 + late) & (KEEP - 1)];
             let y = match fx.shifter_way {
                 ShiftWay::Smooth => {
-                    if self.n % HOP == 0 {
+                    // Long pieces overlap enough when there are half as many.
+                    let hop = if by <= 1.0 { HOP * 2 } else { HOP };
+                    if self.n.is_multiple_of(hop) {
                         self.piece(by, fx, rate);
                     }
                     let o = self.n.wrapping_sub(1 + late) & (KEEP - 1);
@@ -275,9 +280,10 @@ impl Shifter {
             self.before.fill(f32::MAX);
             self.ready = true;
         } else {
-            self.follow(by);
+            self.follow(by, (centre - self.centre) as f32);
             std::mem::swap(&mut self.turned, &mut self.next);
         }
+        self.centre = centre;
         self.before.copy_from_slice(&self.power);
         std::mem::swap(&mut self.old, &mut self.new);
         self.colour(by, fx, rate);
@@ -305,8 +311,8 @@ impl Shifter {
         }
     }
 
-    /// How far each tone has to be turned to go on from the last piece.
-    fn follow(&mut self, by: f32) {
+    /// How far each tone has to be turned to go on from the last piece, so many frames ago.
+    fn follow(&mut self, by: f32, ago: f32) {
         let p = &self.power;
         let (mut start, mut k) = (0, 2);
         let mut last: Option<usize> = None;
@@ -331,7 +337,7 @@ impl Shifter {
                     // The top of the peak says about which tone it is, and the angle since the last piece exactly.
                     let (l, m, h) = ((p[a - 1] + 1e-30).ln(), (p[a] + 1e-30).ln(), (p[a + 1] + 1e-30).ln());
                     let top = a as f32 + (0.5 * (l - h) / (l - 2.0 * m + h).min(-1e-6)).clamp(-0.5, 0.5);
-                    let about = top / by * (HOP as f32 / SIZE as f32);
+                    let about = top / by * (ago / SIZE as f32);
                     let angle = im.atan2(re) / TAU;
                     let went = angle + (about - angle).round();
                     // Something new begins with its own angle, which keeps hits sharp.
@@ -370,8 +376,16 @@ impl Shifter {
         };
         for i in 0..BINS {
             let from = i as f32 * k;
-            self.smooth[i] = if from >= (BINS - 1) as f32 { 0.0 } else { (around(from as usize) / around(i)).sqrt().clamp(0.0, 16.0) };
+            self.smooth[i] = if from >= (BINS - 1) as f32 { 0.0 } else { (around(from as usize) / around(i)).sqrt().min(16.0) };
         }
+        // It stays as loud as it was.
+        let (mut old, mut new) = (1e-9f32, 1e-9f32);
+        for (g, p) in self.smooth.iter().zip(&self.power) {
+            old += p;
+            new += p * g * g;
+        }
+        let even = (old / new).sqrt().min(4.0);
+        self.smooth.iter_mut().for_each(|g| *g *= even);
     }
 
     /// One frame of the sharp way.
@@ -428,12 +442,12 @@ pub struct Below {
     wave: f32,
     side: f32,
     clean: [Svf; 2],
-    dry: [[Svf; 2]; 2],
+    dry: Biquad,
 }
 impl Below {
     pub fn run(&mut self, buf: &mut [[f32; 2]], fx: &SubFx, rate: f32) -> bool {
         let (top, bottom) = (svf_g(fx.sub_from, rate), svf_g(30.0, rate));
-        let keep = db(fx.sub_keep);
+        self.dry.set(Band::LowShelf, fx.sub_from * 1.3, fx.sub_keep, 0.8, rate);
         let (amount, drive) = (if fx.sub_amount <= -60.0 { 0.0 } else { db(fx.sub_amount) }, db(fx.sub_drive));
         if self.wave == 0.0 {
             (self.wave, self.side) = (rate / 60.0, 1.0);
@@ -459,11 +473,9 @@ impl Below {
             if fx.sub_drive > 0.0 {
                 low = (low * drive).tanh() / drive.sqrt();
             }
-            for (v, d) in f.iter_mut().zip(&mut self.dry) {
+            for (c, v) in f.iter_mut().enumerate() {
                 if fx.sub_keep != 0.0 {
-                    // The bass that is there, parted so that the rest stays as it is.
-                    let bass = d[0].run(*v, top, K).0;
-                    *v += bass * (keep - 1.0);
+                    *v = self.dry.run(*v, c);
                 }
                 *v += low * amount;
             }
@@ -633,7 +645,8 @@ mod tests {
             for round in 0..8 {
                 let (mut p, mut e) = (FxState::new(1, kind, RATE), Effect::new(kind));
                 for (i, part) in x.chunks(997).enumerate() {
-                    for (k, range) in names.iter().filter_map(|n| e.knob(n)) {
+                    for n in &names {
+                        let Some((k, range)) = e.knob(n) else { continue };
                         let u = (r.next() * 0.7 + 0.5).clamp(0.0, 1.0);
                         if r.next() > 0.0 {
                             *k = range.lo + (range.hi - range.lo) * u;
