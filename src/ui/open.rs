@@ -108,6 +108,8 @@ impl App {
     /// The plugin that is open in a window of its own.
     pub fn plugin_window(&mut self, ctx: &Context) {
         let mut open = true;
+        // Beside the names of the tracks, so that the next plugin can be opened from there.
+        let place = pos2(if self.browser.open { 424.0 } else { 210.0 }, 110.0);
         match apart(ctx) {
             Some(Apart::Effect(insert, slot)) => {
                 let names: Vec<String> =
@@ -119,6 +121,7 @@ impl App {
                 let title = format!("{} on {}", kind.label(), names[insert].split_once("  ").map_or("", |n| n.1));
                 Window::new(title)
                     .id(Id::unique(("effect window", kind.large())))
+                    .default_pos(place)
                     .open(&mut open)
                     .default_size(size)
                     .min_width(330.0)
@@ -140,6 +143,7 @@ impl App {
                 let size = if large { vec2(760.0, 560.0) } else { vec2(520.0, 420.0) };
                 Window::new(title)
                     .id(Id::unique(("instrument window", large)))
+                    .default_pos(place)
                     .open(&mut open)
                     .default_size(size)
                     .min_width(360.0)
