@@ -123,15 +123,6 @@ fn lay_cards(ui: &mut Ui, weights: &[f32], high: f32, fill: &dyn Fn(usize) -> Co
     }
     ui.allocate_rect(Rect::from_min_size(from, vec2(room, tall)), Sense::hover());
 }
-pub fn card_of(ui: &mut Ui, title_text: &str, add: impl FnOnce(&mut Ui)) {
-    let mut add = Some(add);
-    ui.push_id(title_text, |ui| cards(ui, &[1.0], |ui, _| {
-        title(ui, title_text);
-        if let Some(f) = add.take() {
-            f(ui);
-        }
-    }));
-}
 pub fn title(ui: &mut Ui, text: &str) {
     ui.label(RichText::new(text).font(bold(13.0)));
 }
@@ -243,8 +234,25 @@ fn ends(i: usize, n: usize) -> CornerRadius {
     CornerRadius { nw: l, sw: l, ne: r, se: r }
 }
 
-/// The tabs at the left, and what concerns the whole plugin at the right.
+/// The tabs at the left, and what concerns the whole plugin at the right, or below where there is no room for both.
 pub fn tabs<T: Copy + PartialEq>(ui: &mut Ui, now: &mut T, all: &[(T, &str, &str)], right: impl FnOnce(&mut Ui)) {
+    let id = ui.scope_id().with("beside the tabs");
+    let wide = ui.data(|d| d.get_temp::<f32>(id)).unwrap_or(0.0);
+    let mut right = Some(right);
+    let mut end = |ui: &mut Ui| {
+        let r = ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            ui.spacing_mut().item_spacing.x = 10.0;
+            if let Some(f) = right.take() {
+                f(ui);
+            }
+            ui.min_rect().width()
+        }).inner;
+        if (r - wide).abs() > 0.5 {
+            ui.data_mut(|d| d.insert_temp(id, r));
+            ui.ctx().request_discard("size of a row");
+        }
+    };
+    let mut below = false;
     ui.horizontal(|ui| {
         ui.set_min_height(32.0);
         ui.spacing_mut().item_spacing.x = 4.0;
@@ -255,11 +263,18 @@ pub fn tabs<T: Copy + PartialEq>(ui: &mut Ui, now: &mut T, all: &[(T, &str, &str
                 *now = *t;
             }
         }
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            ui.spacing_mut().item_spacing.x = 10.0;
-            right(ui);
-        });
+        // Words that can be shortened never ask for more than there is.
+        below = ui.available_width() < wide.min(560.0) && wide > 300.0;
+        if !below {
+            end(ui);
+        }
     });
+    if below {
+        ui.horizontal(|ui| {
+            ui.set_min_height(32.0);
+            end(ui);
+        });
+    }
 }
 const CHARACTER: &str = "The kind of maths behind the sound. The knobs stay where they are and it stays about as loud.\nClean is exact, Warm is round like a valve amplifier, Vintage holds loud parts back and drifts like old machines, Aggressive is hard and bright";
 /// The character of the whole plugin, for the right end of the tabs. Says which was picked.

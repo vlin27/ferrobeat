@@ -200,8 +200,10 @@ impl App {
         face::page(ui, ("drums", tab as u8), false, |ui| {
             if matches!(tab, Tab::Main | Tab::Drum | Tab::Pad | Tab::Samples) {
                 // The pads at the left, and what is picked beside them.
-                let high = face::tall(ui, if tab == Tab::Main { 330.0 } else { 190.0 });
                 let wide = ui.available_width();
+                // In a small window the knobs of the pad need a second row.
+                let more = if wide * 0.525 < 570.0 { 96.0 } else { 0.0 };
+                let high = face::tall(ui, if tab == Tab::Main { 330.0 + more } else { 190.0 });
                 let side = if tab == Tab::Main { wide * 0.475 } else { (wide * 0.34).min(high * 2.0) };
                 let r = face::places(ui, high, &[side, 0.0]);
                 face::picture_ends(ui, r[0].bottom());
@@ -214,7 +216,7 @@ impl App {
                     let at = (ch, i);
                     match tab {
                         Tab::Main => {
-                            let (top, low) = r[1].split_top_bottom_at_y(r[1].bottom() - 154.0);
+                            let (top, low) = r[1].split_top_bottom_at_y(r[1].bottom() - 154.0 - more);
                             wave(ui, top, i, &mut p, samples, &mut ask);
                             quick(ui, low.with_min_y(low.top() + 8.0), at, &mut p);
                         }

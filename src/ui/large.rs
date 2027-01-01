@@ -105,12 +105,6 @@ pub fn look_id(owner: Owner) -> Id {
 impl App {
     /// The large plugin that is open in a window of its own.
     pub fn plugin_window(&mut self, ctx: &Context) {
-        // SHIM
-        if let Ok(v) = std::env::var("FB_OPEN") && ctx.data(|d| d.get_temp::<bool>(Id::unique("shim"))).is_none() {
-            ctx.data_mut(|d| d.insert_temp(Id::unique("shim"), true));
-            let n: usize = v.parse().unwrap();
-            if n < 10 { self.channel = n; set_apart(ctx, Some(Apart::Instrument)); } else { set_apart(ctx, Some(Apart::Effect(1, n as u32 - 9))); }
-        }
         match face::apart(ctx) {
             Some(Apart::Effect(insert, slot)) => {
                 let names: Vec<String> = self.project.inserts.iter().enumerate().map(|(i, x)| format!("{i}  {}", x.name)).collect();
@@ -180,5 +174,3 @@ pub fn level_db(v: f32) -> String {
 pub fn signed_pct(v: f32) -> String {
     if v.abs() < 0.005 { "0%".into() } else { format!("{:+.0}%", v * 100.0) }
 }
-// SHIM
-pub fn window_button(_: &mut Ui, _: Owner) {}

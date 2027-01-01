@@ -180,7 +180,6 @@ fn main(ui: &mut Ui, owner: Owner, x: &mut Distortion, look: &mut Look, about: &
     }
     face::swing(&p, r, mid, tall, &face::reach(&dry, columns), INK.gamma_multiply(0.2));
     face::swing(&p, r, mid, tall, &face::reach(&wet, columns), INK);
-    note(&p, r.min + vec2(14.0, 8.0), Align2::LEFT_TOP, about);
     let t = &mut x.sound.drive[look.stage].threshold;
     let resp = resp.on_hover_cursor(CursorIcon::ResizeVertical).on_hover_text("A bass note after all stages, and pale behind it as it was. Drag the lines: the sound of this stage cannot go over them");
     if let Some(q) = resp.interact_pointer_pos().filter(|_| resp.dragged()) {
@@ -190,6 +189,9 @@ fn main(ui: &mut Ui, owner: Owner, x: &mut Distortion, look: &mut Look, about: &
     for y in [mid - y, mid + y] {
         p.hline(r.x_range(), y, Stroke::new(2.5, TEXT));
     }
+    // Below the line where they would cross.
+    let top = if mid - y < r.top() + 28.0 { (mid - y + 6.0).max(r.top() + 8.0) } else { r.top() + 8.0 };
+    note(&p, pos2(r.left() + 14.0, top), Align2::LEFT_TOP, about);
     face::tag(&p, pos2(r.right() - 12.0, mid - y + 5.0), Align2::RIGHT_TOP, format!("Threshold {}", dbs(*t)));
     face::trim(&p, r);
 
