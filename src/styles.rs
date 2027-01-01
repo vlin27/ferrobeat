@@ -1225,6 +1225,8 @@ pub fn start(p: &mut Project, a: &Value, own: &[Preset]) -> Result<Value, String
     let natural: u32 = form.iter().map(|s| s.1).sum();
     let minutes = tools::number(a, "minutes", 0.25, 15.0)?;
     let factor = minutes.map_or(1.0, |v| v * bpm / 4.0 / natural as f64);
+    // A section ends where a round of chords does, such as the six bars of a blues.
+    let unit = if cycle % 6 == 0 { cycle } else { 4 };
     let mut clips: Vec<Value> = vec![];
     let mut put = |pattern: usize, lane: usize, bar: u32, bars: u32, skip: u32| {
         if bars > 0 {
@@ -1249,7 +1251,7 @@ pub fn start(p: &mut Project, a: &Value, own: &[Preset]) -> Result<Value, String
     let here = |v: &str| v.split(' ').filter(|p| melodic.contains_key(p)).collect::<Vec<_>>().join(" ");
     let empty = String::new();
     for (n, (name, bars, drum, on, late)) in form.iter().enumerate() {
-        let bars = ((*bars as f64 * factor / 4.0).round() as u32 * 4).max(4);
+        let bars = ((*bars as f64 * factor / unit as f64).round() as u32 * unit).max(unit);
         let full = drum == "full";
         let next = form.get(n + 1).map_or(&empty, |s| &s.2);
         match drum.as_str() {
@@ -1647,6 +1649,33 @@ mod tests {
         let r = tools::edit(&mut q, "start_song", &json!({"style": "dnb"}), &[]).unwrap();
         assert!(r.unwrap_err().contains("ask them first"));
         assert!(p == q, "a failed start changes nothing");
+    }
+
+    #[test]
+    fn a_blues_section_holds_whole_rounds_of_chords() {
+        for minutes in [1.5, 2.0, 3.0, 4.0] {
+            for kind in ["Slow blues", "Chicago shuffle"] {
+                let (_, r) = make(json!({"style": "Blues", "kind": kind, "minutes": minutes, "seed": 5}));
+                assert_eq!(r["round_of_chords_bars"], json!(6));
+                for s in r["sections"].as_array().unwrap() {
+                    assert_eq!(s["bars"].as_u64().unwrap() % 6, 0, "{kind}, {minutes}: {s}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn jazz_and_blues_keep_to_a_speed_a_band_can_play() {
+        // Both count at half speed, where 150 would be 300 beats a minute. Kinds with a plain beat may be faster.
+        for (style, kinds) in [
+            ("Jazz", &["Bebop", "Swing trio", "Jazz ballad", "Big band swing"][..]),
+            ("Blues", &["Slow blues", "Rock and roll beat"]),
+        ] {
+            for kind in kinds {
+                let (p, _) = make(json!({"style": style, "kind": kind, "seed": 2}));
+                assert!((20.0..=150.0).contains(&p.bpm), "{kind}: {}", p.bpm);
+            }
+        }
     }
 
     #[test]
