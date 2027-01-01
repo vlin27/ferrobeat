@@ -2281,7 +2281,7 @@ fn sounds(a: &Value, own: &[Preset]) -> Result<Value, String> {
         drums.entry(d.group.clone()).or_insert_with(|| json!({}))[&d.name] = json!(d.about);
     }
     let beats: Map<_, _> = crate::drumkits::beats().iter().map(|b| (b.name.clone(), json!(b.about))).collect();
-    Ok(json!({"genre_sounds": {"about": "Each of these has about 25 sounds of its own. Ask for them with 'genre'", "genres": crate::genre_sounds::genres()}, "presets": groups, "kits": kits, "drums": drums, "beats": beats, "bass_patterns": riffs, "synth_patterns": synth_riffs, "synth_gates": gates, "strings_keys_patterns": strums, "made_recordings": crate::made::list(), "sampler_paths": paths, "chords": chords, "scales": scales}))
+    Ok(json!({"genre_sounds": {"about": "Each of these has about 48 sounds of its own. Ask for them with 'genre'", "genres": crate::genre_sounds::genres()}, "presets": groups, "kits": kits, "drums": drums, "beats": beats, "bass_patterns": riffs, "synth_patterns": synth_riffs, "synth_gates": gates, "strings_keys_patterns": strums, "made_recordings": crate::made::list(), "sampler_paths": paths, "chords": chords, "scales": scales}))
 }
 
 #[cfg(test)]
