@@ -12,13 +12,84 @@ use std::sync::Arc;
 
 pub const PPQ: u32 = 96;
 pub const STEP: u32 = PPQ / 4;
+/// A bar of 4/4. What a bar of the open song is comes from its `Meter`.
 pub const BAR: u32 = PPQ * 4;
 pub const INSERTS: usize = 33; // 0 is the master
 pub const LANES: usize = 24;
 pub const STEP_KEY: u8 = 60;
 pub const MAX_CHANNELS: usize = 128;
-pub const FORMAT_VERSION: u32 = 14;
+pub const FORMAT_VERSION: u32 = 15;
 pub const MAX_TICK: u32 = BAR * 2000;
+
+/// The time signature: how many notes of which length make a bar.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct Meter {
+    beats: u32,
+    unit: u32,
+}
+impl Default for Meter {
+    fn default() -> Self {
+        Meter { beats: 4, unit: 4 }
+    }
+}
+impl Meter {
+    /// The ones to pick from a list. Any other can be typed or asked for.
+    pub const USUAL: [(u32, u32); 10] =
+        [(4, 4), (3, 4), (6, 8), (2, 4), (5, 4), (7, 4), (5, 8), (7, 8), (9, 8), (12, 8)];
+    pub fn new(beats: u32, unit: u32) -> Option<Meter> {
+        // A pattern has room for 256 steps, so this leaves four bars of the longest.
+        let fits = (1..=32).contains(&beats) && [2, 4, 8, 16].contains(&unit) && beats * 16 / unit <= 64;
+        fits.then_some(Meter { beats, unit })
+    }
+    pub fn beats(self) -> u32 {
+        self.beats
+    }
+    pub fn unit(self) -> u32 {
+        self.unit
+    }
+    /// Ticks in a bar.
+    pub fn bar(self) -> u32 {
+        self.beats * self.count()
+    }
+    pub fn steps(self) -> u32 {
+        self.bar() / STEP
+    }
+    /// Ticks in one of the notes that are counted.
+    pub fn count(self) -> u32 {
+        BAR / self.unit
+    }
+    /// Ticks in what is felt as a beat. 6/8 is counted in eighths but felt as two groups of three.
+    pub fn beat(self) -> u32 {
+        if self.unit >= 8 && self.beats > 3 && self.beats.is_multiple_of(3) { self.count() * 3 } else { self.count() }
+    }
+    /// How many steps a pattern needs so that it holds `ticks` and ends on a bar line, as far as it can grow.
+    pub fn whole(self, ticks: u32) -> u32 {
+        (ticks.div_ceil(self.bar()).max(1) * self.steps()).min(PATTERN_STEPS)
+    }
+}
+impl std::fmt::Display for Meter {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        write!(f, "{}/{}", self.beats, self.unit)
+    }
+}
+impl From<Meter> for String {
+    fn from(m: Meter) -> String {
+        m.to_string()
+    }
+}
+impl TryFrom<String> for Meter {
+    type Error = String;
+    fn try_from(s: String) -> Result<Meter, String> {
+        let parts = s.split_once('/').and_then(|(a, b)| Some((a.trim().parse().ok()?, b.trim().parse().ok()?)));
+        parts.and_then(|(a, b)| Meter::new(a, b)).ok_or_else(|| {
+            format!("'{s}' is not a time signature such as 3/4 or 7/8. The second number is 2, 4, 8 or 16, and a bar has 64 steps at most.")
+        })
+    }
+}
+
+/// The longest pattern.
+pub const PATTERN_STEPS: u32 = 256;
 
 /// A plugin's own settings, as the plugin wrote them. Shared, so copies of a project stay cheap.
 #[derive(Clone, PartialEq, Debug, Default)]
@@ -262,6 +333,9 @@ impl Clip {
         Clip { pattern, lane, start, len, offset: 0 }
     }
 }
+fn is_usual(m: &Meter) -> bool {
+    *m == Meter::default()
+}
 fn is_zero(v: &u32) -> bool {
     *v == 0
 }
@@ -439,6 +513,8 @@ pub struct Project {
     pub version: u32,
     pub bpm: f32,
     pub swing: f32,
+    #[serde(default, skip_serializing_if = "is_usual")]
+    pub meter: Meter,
     pub channels: Vec<Channel>,
     pub patterns: Vec<Pattern>,
     pub clips: Vec<Clip>,
@@ -502,6 +578,7 @@ impl Project {
             version: FORMAT_VERSION,
             bpm: 120.0,
             swing: 0.0,
+            meter: Meter::default(),
             channels: vec![],
             patterns: vec![Pattern::new("Pattern 1".into(), 0)],
             clips: vec![],
@@ -615,8 +692,32 @@ impl Project {
 
     pub fn add_pattern(&mut self) -> usize {
         let n = self.patterns.len();
-        self.patterns.push(Pattern::new(format!("Pattern {}", n + 1), self.channels.len()));
+        let new = Pattern::new(format!("Pattern {}", n + 1), self.channels.len());
+        self.patterns.push(Pattern { steps: self.meter.steps(), ..new });
         n
+    }
+
+    /// Counts the song in other bars. Every note stays at its time; only the bar lines move. Sections
+    /// begin and end at the bar lines nearest to where they did, and empty patterns keep their number of bars.
+    pub fn set_meter(&mut self, new: Meter) {
+        let old = std::mem::replace(&mut self.meter, new);
+        if old == new {
+            return;
+        }
+        let near = |bars: u32| ((bars * old.bar()) as f64 / new.bar() as f64).round() as u32;
+        let (mut from, mut at) = (0, 0);
+        for s in &mut self.sections {
+            from += s.bars;
+            s.bars = near(from).saturating_sub(at).max(1);
+            at += s.bars;
+        }
+        self.tame_sections();
+        let placed: std::collections::HashSet<usize> = self.clips.iter().map(|c| c.pattern).collect();
+        for (i, p) in self.patterns.iter_mut().enumerate() {
+            if !placed.contains(&i) && p.notes.iter().all(|n| n.is_empty()) && p.steps.is_multiple_of(old.steps()) {
+                p.steps = (p.steps / old.steps() * new.steps()).min(PATTERN_STEPS);
+            }
+        }
     }
 
     pub fn remove_pattern(&mut self, i: usize) {
@@ -660,7 +761,8 @@ impl Project {
     pub fn song_len(&self) -> u32 {
         let audio = self.audio.iter().map(|c| c.start + c.len);
         let end = self.clips.iter().map(|c| c.start + c.len).chain(audio).max().unwrap_or(0);
-        end.div_ceil(BAR).max(1) * BAR
+        let bar = self.meter.bar();
+        end.div_ceil(bar).max(1) * bar
     }
 
     /// Makes a project loaded from disk safe to play: every index in range, every number finite.
@@ -722,7 +824,7 @@ impl Project {
             self.add_pattern();
         }
         for p in &mut self.patterns {
-            p.steps = p.steps.clamp(1, 256);
+            p.steps = p.steps.clamp(1, PATTERN_STEPS);
             p.notes.resize(self.channels.len(), vec![]);
             for n in p.notes.iter_mut().flatten() {
                 n.start = n.start.min(MAX_TICK);
@@ -897,6 +999,58 @@ impl Project {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bars_follow_the_time_signature() {
+        let m = |s: &str| Meter::try_from(s.to_string());
+        for (s, bar, beat) in [("4/4", 16, 4), ("3/4", 12, 4), ("6/8", 12, 6), ("7/8", 14, 2), ("12/8", 24, 6), ("2/2", 16, 8), ("5/16", 5, 1)] {
+            let x = m(s).unwrap();
+            assert_eq!((x.steps(), x.beat() / STEP, x.to_string().as_str()), (bar, beat, s));
+        }
+        assert_eq!(m(" 7 / 8 ").unwrap(), m("7/8").unwrap());
+        for bad in ["", "3", "0/4", "3/0", "3/5", "-3/4", "33/16", "32/4", "3/4/4", "99999999999/4"] {
+            assert!(m(bad).is_err(), "{bad}");
+        }
+        assert!(Meter::USUAL.iter().all(|m| Meter::new(m.0, m.1).is_some()));
+    }
+
+    #[test]
+    fn older_songs_are_in_four_four_and_stay_as_they_were_written() {
+        let p = Project::demo();
+        let text = serde_json::to_string(&p).unwrap();
+        assert!(!text.contains("meter"));
+        assert_eq!(serde_json::from_str::<Project>(&text).unwrap().meter, Meter::default());
+        let mut p = p;
+        p.set_meter(Meter::new(7, 8).unwrap());
+        let text = serde_json::to_string(&p).unwrap();
+        assert!(text.contains(r#""meter":"7/8""#));
+        assert_eq!(serde_json::from_str::<Project>(&text).unwrap(), p);
+        assert!(serde_json::from_str::<Project>(&text.replace("7/8", "7/0")).is_err());
+    }
+
+    #[test]
+    fn a_new_time_signature_moves_bar_lines_and_no_notes() {
+        let mut p = Project::demo();
+        let empty = p.add_pattern();
+        p.patterns[empty].steps = 32;
+        let named = |n: &str, b| crate::sections::Section::new(n, b);
+        p.sections = vec![named("A", 4), named("B", 4), named("C", 4)];
+        let was = p.clone();
+        p.set_meter(Meter::new(3, 4).unwrap());
+        assert_eq!((&p.clips, &p.patterns[..empty]), (&was.clips, &was.patterns[..empty]));
+        // Two bars of 16 steps become two of 12.
+        assert_eq!(p.patterns[empty].steps, 24);
+        // 12 bars of 4 beats are 16 bars of 3, and the sections still begin near beats 16 and 32.
+        assert_eq!((p.song_len(), p.sections.iter().map(|s| s.bars).collect::<Vec<_>>()), (was.song_len(), vec![5, 6, 5]));
+        let n = p.add_pattern();
+        assert_eq!(p.patterns[n].steps, 12);
+        p.set_meter(Meter::default());
+        assert_eq!(p.sections, was.sections);
+        // A song ends at the end of a bar.
+        p.set_meter(Meter::new(7, 8).unwrap());
+        assert_eq!(p.song_len() % (14 * STEP), 0);
+        assert!(p.song_len() >= was.song_len());
+    }
 
     #[test]
     fn colors_of_older_songs_become_the_new_ones() {

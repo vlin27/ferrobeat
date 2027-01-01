@@ -230,15 +230,27 @@ impl App {
         };
     }
 
-    pub fn new_track(&mut self, name: &str, instrument: Instrument) {
-        let at = self.shared.pos() as u32 / BAR;
-        match self.project.add_track(name, instrument, at) {
+    /// False, with a message, when the song is full. Then nothing was added, and the chosen channel is an older one.
+    pub fn new_track(&mut self, name: &str, instrument: Instrument) -> bool {
+        let at = self.shared.pos() as u32 / self.project.meter.bar();
+        let new = self.project.add_track(name, instrument, at);
+        self.show_new(new)
+    }
+    /// A track that plays a ready-made sound.
+    pub fn new_sound(&mut self, p: &crate::presets::Preset) -> bool {
+        let at = self.shared.pos() as u32 / self.project.meter.bar();
+        let new = self.project.add_sound_track(p, at);
+        self.show_new(new)
+    }
+    fn show_new(&mut self, new: Option<(usize, usize, usize)>) -> bool {
+        match new {
             Some((lane, channel, pattern)) => {
                 (self.channel, self.pattern) = (channel, pattern);
                 self.pick_track(lane);
             }
             None => self.fail("This song has as many tracks as it can hold."),
         }
+        new.is_some()
     }
 
     /// A track with a channel for each drum of a kit.
@@ -262,8 +274,7 @@ impl App {
     pub fn track_menu(&mut self, ui: &mut Ui, title: &str) {
         ui.menu_button(title, |ui| {
             if let Some(p) = App::sound_menu(ui) {
-                self.new_track(&p.name, p.instrument.clone());
-                p.put_on(&mut self.project.channels[self.channel]);
+                self.new_sound(&p);
             }
             ui.separator();
             ui.menu_button("Drum kit", |ui| {
@@ -282,8 +293,9 @@ impl App {
             });
             ui.menu_button("Sampler", |ui| {
                 if ui.button("Empty sampler").on_hover_text("To record or load a sound into").clicked() {
-                    self.new_track("Sampler", Instrument::SuperSampler(Box::default()));
-                    self.editor = Editor::Sampler;
+                    if self.new_track("Sampler", Instrument::SuperSampler(Box::default())) {
+                        self.editor = Editor::Sampler;
+                    }
                 }
                 self.grab_song_menu(ui);
             });
@@ -295,7 +307,7 @@ impl App {
                         if ui.button(&self.project.channels[c].name).clicked()
                             && let Some(lane) = self.project.next_lane()
                         {
-                            let at = self.shared.pos() as u32 / BAR;
+                            let at = self.shared.pos() as u32 / self.project.meter.bar();
                             self.project.place_channel(c, lane, at);
                             self.pick_track(lane);
                         }
@@ -341,9 +353,9 @@ impl App {
             if ui.button("Add section").clicked() {
                 let at = self.project.all_sections().len();
                 let c = Change::Add { at, name: "New section".into(), bars: crate::sections::USUAL };
-                let start = self.project.all_sections().iter().map(|s| s.len()).sum::<u32>();
+                let start = self.project.all_sections().iter().map(|s| s.len(self.project.meter)).sum::<u32>();
                 self.section_change(c);
-                self.playlist.view.x = (start as f32 - (BAR * 4) as f32).max(0.0);
+                self.playlist.view.x = (start as f32 - (self.project.meter.bar() * 4) as f32).max(0.0);
             }
             ui.menu_button("Add curve", |ui| {
                 ui.label(RichText::new("Change over the song").color(DIM));
@@ -428,13 +440,14 @@ impl App {
         let mut start = 0;
         let mut drag = self.playlist.section.take();
         let pos = ui.input(|i| i.pointer.interact_pos());
+        let meter = self.project.meter;
         for (i, s) in all.iter().enumerate() {
             let bars = match drag {
                 Some(SectionDrag::Length { at, bars }) if at == i => bars,
                 _ => s.bars,
             };
-            let b = Rect::from_min_max(pos2(x_of(start), r.top()), pos2(x_of(start + bars * BAR), r.bottom()));
-            let here = (start..start + s.len()).contains(&now);
+            let b = Rect::from_min_max(pos2(x_of(start), r.top()), pos2(x_of(start + bars * meter.bar()), r.bottom()));
+            let here = (start..start + s.len(meter)).contains(&now);
             let color = s.color.map(col);
             let seen = b.intersect(r);
             if seen.width() > 1.0 {
@@ -455,7 +468,7 @@ impl App {
                     ui.ctx().set_cursor_icon(CursorIcon::ResizeHorizontal);
                 }
                 if let (true, Some(q)) = (end.dragged() || end.drag_stopped(), pos) {
-                    let bars = (((q.x - x_of(start)) / zx / BAR as f32).round().max(1.0)) as u32;
+                    let bars = (((q.x - x_of(start)) / zx / meter.bar() as f32).round().max(1.0)) as u32;
                     drag = Some(SectionDrag::Length { at: i, bars });
                     if end.drag_stopped() {
                         drag = None;
@@ -471,7 +484,7 @@ impl App {
                 if let (true, Some(q)) = (resp.dragged() || resp.drag_stopped(), pos) {
                     let mut edge = 0;
                     let to = all.iter().take_while(|s| {
-                        edge += s.len();
+                        edge += s.len(meter);
                         x_of(edge) < q.x
                     });
                     let to = to.count().min(all.len() - 1);
@@ -531,7 +544,7 @@ impl App {
                 );
                 resp.on_hover_text("Click to go there, drag to move it, right-click to change it");
             }
-            start += bars * BAR;
+            start += bars * meter.bar();
         }
         self.playlist.section = drag;
         if let Some(c) = change {

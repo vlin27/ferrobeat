@@ -71,7 +71,7 @@ impl Grab {
     /// The ticks to render, or None to go on until it is silent.
     pub fn part(&self, p: &Project) -> Option<(f64, f64)> {
         match &self.from {
-            Part::Song(from, bars) => Some((from * BAR as f64, (from + bars) * BAR as f64)),
+            Part::Song(from, bars) => Some((from * p.meter.bar() as f64, (from + bars) * p.meter.bar() as f64)),
             Part::Pattern(_) if self.tail => None,
             Part::Pattern(i) => Some((0.0, p.patterns[*i].len() as f64)),
             Part::Keys(..) => None,

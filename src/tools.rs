@@ -27,7 +27,7 @@ You cannot hear: measure with listen, and say so. \
 The song on screen may be the person's own work: replace it only when they want a new song. Every edit is one undo step (Ctrl+Z). Save, open, export and change the app's settings only when asked. Recording is left to them. \
 Usual path: get_skill, questions, start_song with style, kind, words and brief, then write_notes and set_mixer by hand, then listen. \
 apply_recipe turns the right knobs for a word such as darker or punchy. get_sounds lists every sound and setting. batch makes many edits one undo step. \
-Channels, patterns, inserts and clips count from 0. 16 steps are one bar.";
+Channels, patterns, inserts and clips count from 0. A step is a sixteenth note: 16 are one bar in 4/4, 12 in 3/4.";
 
 fn tool(name: &str, about: &str, props: Value, required: &[&str]) -> Value {
     let read = name.starts_with("get_") || name == "listen" || name == "find_samples";
@@ -192,8 +192,9 @@ pub fn list() -> Value {
         ),
         tool(
             "set_song",
-            "Change tempo or swing.",
-            json!({"bpm": {"type": "number", "minimum": 20, "maximum": 400}, "swing": {"type": "number", "minimum": 0, "maximum": 1, "description": "Delays every second step. 0.2 is light, 0.5 heavy, 0.67 full triplets"}}),
+            "Change tempo, swing or time signature.",
+            json!({"bpm": {"type": "number", "minimum": 20, "maximum": 400}, "swing": {"type": "number", "minimum": 0, "maximum": 1, "description": "Delays every second step. 0.2 is light, 0.5 heavy, 0.67 full triplets"},
+                "time_signature": {"type": "string", "description": "Such as 3/4, 6/8 or 7/8. Set it before writing anything: bars are counted in it everywhere, notes that exist keep their place in time, and a bar has its steps_per_bar steps. One for the whole song. start_song, grooves and ready-made beats are in 4/4, so for another one write the music by hand"}}),
             &[]
         ),
         tool(
@@ -314,7 +315,7 @@ pub fn list() -> Value {
                 "snap": {"type": "boolean", "description": "super_sampler: move each cut to the nearest silent point of the wave, against clicks. Default true"},
                 "order": {"type": "string", "enum": ["Same", "Reverse", "Shuffle"], "description": "super_sampler, with into_pattern: the order of the slices. Default Same"},
                 "parts": {"type": "integer", "minimum": 1, "maximum": 64},
-                "every": {"type": "number", "minimum": 0.25, "maximum": 256, "description": "Steps of the recording's own tempo. 4 is a beat, 16 a bar"},
+                "every": {"type": "number", "minimum": 0.25, "maximum": 256, "description": "Steps of the recording's own tempo. 4 is a beat, 16 a bar of 4/4"},
                 "at": {"type": "array", "items": {"type": "number", "minimum": 0}, "description": "Seconds of the file where slices begin"},
                 "sensitivity": {"type": "number", "minimum": 0, "maximum": 1, "description": "For hits: how faint they may be. Default 0.5"},
                 "into_pattern": {"type": "integer", "minimum": 0, "description": "Also write notes there that play the slices in their old order"},
@@ -402,6 +403,7 @@ pub fn list() -> Value {
              So does Stereo, for place, width and volume: {\"Stereo\": {\"wide.width\": 1.4, \"wide.centre_below\": 120}}. \
              So does Loudness, for compressors, gate, punch, clipper, limiter and a loudness to reach: {\"Loudness\": {\"comp.threshold\": -24, \"comp.ratio\": 4}}. \
              So does Voice, for singing: tuning, harmony, robot voices: {\"Voice\": {\"tune.on\": true, \"tune.key\": \"A\", \"tune.scale\": \"Minor\"}}. \
+             Small ones worth knowing, each with its switch: shifter_on and shifter_semitones move the pitch of anything, chords too; banddelay_on and banddelay_steps1 to 8 give each band from bass to treble echoes of its own; sub_on and sub_amount add an octave below a bass or kick. \
              For sidechain ducking, set duck_on and duck_from to the kick's insert, or key_from and comp.key in Loudness. For a loud finished song, put Loudness last on the master with a preset for finished songs and the volume of insert 0 at 1, or a Limiter.",
             json!({"insert": int, "name": text, "volume": {"type": "number", "minimum": 0, "maximum": 1.25, "description": "Fader. 1 leaves it as it is. A change in dB is 40*log10(new/old): multiply by 0.89 for 2 dB quieter, 0.84 for 3, 0.71 for 6"}, "pan": num, "mute": flag, "solo": flag, "fx": object, "effects": {"type": "array", "items": effect},
                 "output": {"type": "integer", "minimum": 0, "description": "Where it goes: 0 for the master, or another insert to group them"},
@@ -540,9 +542,9 @@ pub fn list() -> Value {
         tool("redo", "Redo what was undone.", json!({}), &[]),
         tool(
             "export",
-            "Write the song to a new file: .wav, .flac, .mid for the notes, or .fbeat for a copy of the project. Never overwrites a file.",
+            "Write the song to a new file: .wav, .flac, .mp3 (320 kbps, small enough to send), .mid for the notes, or .fbeat for a copy of the project. Never overwrites a file.",
             json!({"path": {"type": "string", "description": "A full path. Its ending decides the format"},
-                "tracks": {"type": "boolean", "description": "Write each mixer insert to its own file as well, named after the path. Only .wav and .flac"}}),
+                "tracks": {"type": "boolean", "description": "Write each mixer insert to its own file as well, named after the path. Only .wav, .flac and .mp3"}}),
             &["path"]
         ),
     ])
@@ -578,7 +580,11 @@ pub fn need<T: DeserializeOwned>(a: &Value, k: &str) -> Result<T, String> {
 }
 pub fn index(a: &Value, k: &str, len: usize) -> Result<usize, String> {
     let i: usize = need(a, k)?;
-    if i < len { Ok(i) } else { Err(format!("There is no {k} {i}. They run from 0 to {}.", len.saturating_sub(1))) }
+    match len {
+        0 => Err(format!("There is no {k} {i}: the song has none yet.")),
+        _ if i < len => Ok(i),
+        _ => Err(format!("There is no {k} {i}. They run from 0 to {}.", len - 1)),
+    }
 }
 pub fn number(a: &Value, k: &str, lo: f64, hi: f64) -> Result<Option<f64>, String> {
     match arg::<f64>(a, k)? {
@@ -595,6 +601,38 @@ pub fn no_strangers(a: &Value, known: &[&str]) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// Takes out what was given as null. Some assistants name every argument and leave those they don't use empty.
+pub fn without_nulls(a: &Value) -> Value {
+    let mut a = a.clone();
+    if let Some(m) = a.as_object_mut() {
+        m.retain(|_, v| !v.is_null());
+    }
+    a
+}
+/// Refuses names that a tool does not have. Without this a misspelled one would be ignored and the call still say that it worked.
+pub fn check_names(tool: &str, a: &Value) -> Result<(), String> {
+    let known = known_names(tool).ok_or_else(|| format!("There is no tool '{tool}'."))?;
+    let given = match a {
+        Value::Null => return Ok(()),
+        Value::Object(m) => m,
+        _ => return Err("The arguments must be an object, such as {\"channel\": 0}.".into()),
+    };
+    match given.keys().find(|k| !known.contains(k)) {
+        Some(k) if known.is_empty() => Err(format!("'{k}' is not known here. {tool} takes nothing.")),
+        Some(k) => Err(format!("'{k}' is not known here. Use: {}", known.join(", "))),
+        None => Ok(()),
+    }
+}
+/// What a tool can be given.
+fn known_names(tool: &str) -> Option<&'static Vec<String>> {
+    static KNOWN: std::sync::LazyLock<std::collections::HashMap<String, Vec<String>>> = std::sync::LazyLock::new(|| {
+        let all = list();
+        let names = |t: &Value| t["inputSchema"]["properties"].as_object().map_or(vec![], |p| p.keys().cloned().collect());
+        all.as_array().into_iter().flatten().map(|t| (t["name"].as_str().unwrap_or("").to_string(), names(t))).collect()
+    });
+    KNOWN.get(tool)
 }
 
 /// Changes only the named fields, and refuses names that do not exist.
@@ -713,7 +751,7 @@ fn turn_large<T: Settings>(
             let to = fx(t, k).ok_or_else(|| strange(k))?;
             chain(to, &list)?;
             if let Some(s) = to.iter().find(|s| !crate::bass::fits(s.effect.kind())) {
-                return Err(format!("{:?} works in the mixer only. Use set_insert.", s.effect.kind()));
+                return Err(format!("{:?} works in the mixer only. Use set_mixer.", s.effect.kind()));
             }
         } else if let Some((x, r)) = t.knob(k) {
             let new = v.as_f64().ok_or_else(|| format!("'{k}' must be a number"))?;
@@ -816,10 +854,10 @@ fn change_audio(p: &Project, c: &mut AudioClip, a: &Value) -> Result<(), String>
         return Err("'tape' and 'file_bpm' both decide the speed, so use one of them.".into());
     }
     if let Some(b) = number(a, "bar", 0.0, 1999.0)? {
-        c.start = (b * BAR as f64).round() as u32;
+        c.start = (b * p.meter.bar() as f64).round() as u32;
     }
     if let Some(b) = number(a, "bars", 0.0625, 2000.0)? {
-        c.len = ((b * BAR as f64).ceil() as u32).clamp(STEP, MAX_TICK);
+        c.len = ((b * p.meter.bar() as f64).ceil() as u32).clamp(STEP, MAX_TICK);
     }
     if a.get("lane").is_some() {
         c.lane = index(a, "lane", LANES)?;
@@ -973,7 +1011,7 @@ pub fn describe(p: &Project) -> Value {
             json!({"pattern": i, "name": x.name, "steps": x.steps, "notes_by_channel": used})
         })
         .collect();
-    let bar = |t: u32| t as f64 / BAR as f64;
+    let bar = |t: u32| t as f64 / p.meter.bar() as f64;
     let clips: Vec<_> = p
         .clips
         .iter()
@@ -1033,7 +1071,7 @@ pub fn describe(p: &Project) -> Value {
             differs(v, json!({"mute": false, "hidden": false}))
         })
         .collect();
-    json!({"sections": sections(p), "tracks": tracks, "audio_clips": audio, "automation": automation, "bpm": p.bpm, "swing": p.swing, "song_bars": bar(p.song_len()), "channels": channels, "patterns": patterns, "clips": clips, "mixer": mixer})
+    json!({"sections": sections(p), "tracks": tracks, "audio_clips": audio, "automation": automation, "bpm": p.bpm, "swing": p.swing, "time_signature": p.meter, "steps_per_bar": p.meter.steps(), "song_bars": bar(p.song_len()), "channels": channels, "patterns": patterns, "clips": clips, "mixer": mixer})
 }
 
 fn pattern_notes(p: &Project, i: usize) -> Value {
@@ -1087,8 +1125,9 @@ fn tidy(mut v: Value) -> Value {
 /// Runs a tool that only needs the song. `None` means the tool is not one of these.
 /// On an error the song is left exactly as it was.
 pub fn edit(song: &mut Project, name: &str, a: &Value, own: &[Preset]) -> Option<Result<Value, String>> {
-    let mut p = song.clone();
-    let mut r = run(&mut p, name, a, own).transpose()?;
+    known_names(name)?;
+    let (a, mut p) = (&without_nulls(a), song.clone());
+    let mut r = check_names(name, a).and_then(|_| run(&mut p, name, a, own)).transpose()?;
     if let Ok(v) = &mut r {
         p.sanitize();
         // What a setting was and is, so that the person can be told.
@@ -1165,14 +1204,16 @@ pub fn run(p: &mut Project, name: &str, a: &Value, own: &[Preset]) -> Result<Opt
         "get_song" => Ok(Some(describe(p))),
         "get_pattern" => Ok(Some(pattern_notes(p, index(a, "pattern", p.patterns.len())?))),
         "set_song" => {
-            no_strangers(a, &["bpm", "swing"])?;
+            no_strangers(a, &["bpm", "swing", "time_signature"])?;
+            let meter = arg::<String>(a, "time_signature")?.map(Meter::try_from).transpose()?;
             if let Some(v) = number(a, "bpm", 20.0, 400.0)? {
                 p.bpm = v as f32;
             }
             if let Some(v) = number(a, "swing", 0.0, 1.0)? {
                 p.swing = v as f32;
             }
-            ok(format!("{} BPM, swing {}", p.bpm, p.swing))
+            p.set_meter(meter.unwrap_or(p.meter));
+            ok(format!("{} BPM, swing {}, {} with {} steps in a bar", p.bpm, p.swing, p.meter, p.meter.steps()))
         }
         "get_sounds" => Ok(Some(sounds(a, own)?)),
         "get_style" => Ok(Some(crate::styles::guide(a, own)?)),
@@ -1195,7 +1236,8 @@ pub fn run(p: &mut Project, name: &str, a: &Value, own: &[Preset]) -> Result<Opt
                 if t == "batch" {
                     return Err(fail("A batch cannot hold another".into()));
                 }
-                let args = c.get("args").cloned().unwrap_or_else(|| json!({}));
+                let args = c.get("args").map_or(json!({}), without_nulls);
+                check_names(&t, &args).map_err(fail)?;
                 let r = run(p, &t, &args, own).map_err(fail)?;
                 p.sanitize();
                 out.push(r.ok_or_else(|| fail("It cannot run in a batch".into()))?);
@@ -1207,6 +1249,9 @@ pub fn run(p: &mut Project, name: &str, a: &Value, own: &[Preset]) -> Result<Opt
             let known = || presets::kits().iter().map(|k| k.name).collect::<Vec<_>>().join(", ");
             let kit = presets::kits().into_iter().find(|k| k.name.eq_ignore_ascii_case(&name));
             let kit = kit.ok_or_else(|| format!("There is no kit '{name}'. Use: {}", known()))?;
+            if p.channels.len() + kit.parts.len() > MAX_CHANNELS {
+                return Err(format!("The kit has {} channels, and the limit is {MAX_CHANNELS} in a song.", kit.parts.len()));
+            }
             let made: Vec<_> = (p.add_kit(kit))
                 .map(|i| json!({"channel": i, "name": p.channels[i].name, "insert": p.channels[i].insert}))
                 .collect();
@@ -1262,7 +1307,7 @@ pub fn run(p: &mut Project, name: &str, a: &Value, own: &[Preset]) -> Result<Opt
             let mut patch = a.as_object().cloned().unwrap_or_default();
             ["kind", "path", "clip"].iter().for_each(|k| drop(patch.remove(*k)));
             set_channel(p, i, patch, own)?;
-            Ok(Some(json!({"channel": i, "insert": p.channels[i].insert})))
+            Ok(Some(json!({"done": format!("Added {}", p.channels[i].name), "channel": i, "insert": p.channels[i].insert})))
         }
         "set_channel" => {
             let i = index(a, "channel", p.channels.len())?;
@@ -1517,7 +1562,7 @@ pub fn run(p: &mut Project, name: &str, a: &Value, own: &[Preset]) -> Result<Opt
             if let Some(s) = number(a, "steps", 1.0, 256.0)? {
                 p.patterns[i].steps = s as u32;
             }
-            Ok(Some(json!({"pattern": i})))
+            Ok(Some(json!({"done": format!("Added the pattern {}", p.patterns[i].name), "pattern": i})))
         }
         "set_pattern" => {
             let i = index(a, "pattern", p.patterns.len())?;
@@ -1592,7 +1637,7 @@ pub fn run(p: &mut Project, name: &str, a: &Value, own: &[Preset]) -> Result<Opt
             }
             let count = new.len();
             pat.notes[ch].extend(new);
-            grow(pat, ch);
+            grow(pat, ch, p.meter);
             ok(format!("Wrote {count} notes for {} in {} ({} steps)", p.channels[ch].name, pat.name, pat.steps))
         }
         "change_notes" => {
@@ -1660,7 +1705,7 @@ pub fn run(p: &mut Project, name: &str, a: &Value, own: &[Preset]) -> Result<Opt
             let pat = &mut p.patterns[i];
             let picked: Vec<bool> = pat.notes[ch].iter().map(|n| n.start >= from && n.start < to).collect();
             let r = t.apply(&mut pat.notes[ch], |n| picked[n]);
-            grow(pat, ch);
+            grow(pat, ch, p.meter);
             ok(format!("{name}: {} notes of {}", r.len(), p.channels[ch].name))
         }
         "write_clips" => {
@@ -1671,7 +1716,7 @@ pub fn run(p: &mut Project, name: &str, a: &Value, own: &[Preset]) -> Result<Opt
                 let pattern = index(&c, "pattern", p.patterns.len())?;
                 let bars = number(&c, "bars", 0.0625, 2000.0)?;
                 let lane = index(&c, "lane", LANES)?;
-                let len = bars.map_or(p.patterns[pattern].len(), |b| (b * BAR as f64).round() as u32);
+                let len = bars.map_or(p.patterns[pattern].len(), |b| (b * p.meter.bar() as f64).round() as u32);
                 let places: Vec<f64> = match c.get("bar") {
                     Some(Value::Array(_)) => need(&c, "bar")?,
                     Some(_) => vec![need(&c, "bar")?],
@@ -1681,7 +1726,7 @@ pub fn run(p: &mut Project, name: &str, a: &Value, own: &[Preset]) -> Result<Opt
                     if !(0.0..2000.0).contains(&b) {
                         return Err("'bar' must be from 0 to 1999".into());
                     }
-                    let start = (b * BAR as f64).round() as u32;
+                    let start = (b * p.meter.bar() as f64).round() as u32;
                     new.push(Clip { offset: skip % p.patterns[pattern].len(), ..Clip::new(pattern, lane, start, len) });
                 }
             }
@@ -1756,7 +1801,8 @@ pub fn run(p: &mut Project, name: &str, a: &Value, own: &[Preset]) -> Result<Opt
                 p.clips.remove(i);
                 return ok("Removed the clip. Later clips move down by one".into());
             }
-            let ticks = |v: f64| (v * BAR as f64).round() as u32;
+            let bar = p.meter.bar();
+            let ticks = |v: f64| (v * bar as f64).round() as u32;
             let mut c = p.clips[i].clone();
             if a.get("pattern").is_some() {
                 c.pattern = index(a, "pattern", p.patterns.len())?;
@@ -1840,9 +1886,9 @@ pub fn run(p: &mut Project, name: &str, a: &Value, own: &[Preset]) -> Result<Opt
             if a.get("lane").is_none() {
                 c.lane = p.free_lane(c.start, c.len);
             }
-            let (lane, bars) = (c.lane, c.len as f64 / BAR as f64);
+            let (lane, bars) = (c.lane, c.len as f64 / p.meter.bar() as f64);
             p.audio.push(c);
-            Ok(Some(json!({"clip": p.audio.len() - 1, "lane": lane, "bars": bars})))
+            Ok(Some(json!({"done": format!("Placed {} on the playlist", p.audio[p.audio.len() - 1].name), "clip": p.audio.len() - 1, "lane": lane, "bars": bars})))
         }
         "set_audio_clip" => {
             no_strangers(a, &[&["clip"], AUDIO_CLIP].concat())?;
@@ -1893,6 +1939,7 @@ pub fn run(p: &mut Project, name: &str, a: &Value, own: &[Preset]) -> Result<Opt
                 None if name == "tempo" => Target::Tempo,
                 None => return Err("Give either 'channel' or 'insert'. Only 'tempo' needs neither.".into()),
             };
+            let long = p.meter.bar();
             let s = auto::setting(p, &target).ok_or_else(|| format!("'{name}' cannot be automated there."))?;
             let mut points = vec![];
             for q in need::<Vec<Value>>(a, "points")? {
@@ -1900,7 +1947,7 @@ pub fn run(p: &mut Project, name: &str, a: &Value, own: &[Preset]) -> Result<Opt
                 let v =
                     number(&q, "value", s.range.lo as f64, s.range.hi as f64)?.ok_or("Every point needs a 'value'")?;
                 let bar = number(&q, "bar", 0.0, 1999.0)?.ok_or("Every point needs a 'bar'")?;
-                let tick = (bar * BAR as f64).round() as u32;
+                let tick = (bar * long as f64).round() as u32;
                 points.push(Point { tick, value: s.range.height(v as f32), hold: arg(&q, "hold")?.unwrap_or(false) });
             }
             points.sort_by_key(|q| q.tick);
@@ -2136,7 +2183,7 @@ pub fn grab(p: &Project, a: &Value) -> Result<Grab, String> {
         }
         (None, Some(_), None) => Part::Pattern(index(a, "pattern", p.patterns.len())?),
         (None, None, Some(b)) => {
-            let end = p.song_len() as f64 / BAR as f64;
+            let end = p.song_len() as f64 / p.meter.bar() as f64;
             if b >= end {
                 return Err(format!("The song ends at bar {end}."));
             }
@@ -2169,10 +2216,10 @@ pub fn parse_root(v: Option<&Value>) -> Result<u8, String> {
 }
 
 /// Grows a pattern to whole bars rather than silently dropping notes past its end.
-fn grow(pat: &mut Pattern, ch: usize) {
+fn grow(pat: &mut Pattern, ch: usize, meter: Meter) {
     let last = pat.notes[ch].iter().map(|n| n.start + 1).max().unwrap_or(0);
     if last > pat.len() {
-        pat.steps = (last.div_ceil(BAR) * 16).min(256);
+        pat.steps = meter.whole(last);
     }
 }
 
@@ -2290,6 +2337,37 @@ mod tests {
 
     fn call(p: &mut Project, name: &str, a: Value) -> Result<Value, String> {
         edit(p, name, &a, &[]).expect("known tool")
+    }
+
+    #[test]
+    fn bars_are_counted_in_the_time_signature() {
+        let mut p = Project::empty();
+        let r = call(&mut p, "set_song", json!({"time_signature": "7/8", "bpm": 130})).unwrap();
+        assert!(r["done"].as_str().unwrap().contains("7/8 with 14 steps"), "{r}");
+        let bar = 14 * STEP;
+        assert_eq!(p.patterns[0].steps, 14);
+        assert_eq!(call(&mut p, "add_pattern", json!({"name": "Beat"})).unwrap()["pattern"], 1);
+        assert_eq!(p.patterns[1].steps, 14);
+        // A note past the end makes the pattern longer by a whole bar.
+        call(&mut p, "write_notes", json!({"pattern": 1, "channel": 0, "notes": [{"step": 0}, {"step": 14}]})).unwrap();
+        assert_eq!(p.patterns[1].steps, 28);
+        call(&mut p, "write_clips", json!({"clips": [{"pattern": 1, "lane": 0, "bar": [0, 2]}, {"pattern": 0, "lane": 1, "bar": 3, "bars": 2}]})).unwrap();
+        assert_eq!(p.clips, [Clip::new(1, 0, 0, 2 * bar), Clip::new(1, 0, 2 * bar, 2 * bar), Clip::new(0, 1, 3 * bar, 2 * bar)]);
+        call(&mut p, "set_sections", json!({"sections": [{"name": "A", "bars": 2}, {"name": "B", "bars": 3}]})).unwrap();
+        call(&mut p, "change_section", json!({"action": "move", "section": 1, "to": 0})).unwrap();
+        assert!(p.clips.iter().all(|c| c.start % bar == 0));
+        let v = describe(&p);
+        assert_eq!((&v["time_signature"], &v["steps_per_bar"], &v["song_bars"]), (&json!("7/8"), &json!(14), &json!(5.0)));
+        let before = p.clone();
+        for bad in ["7/9", "seven", "0/8"] {
+            assert!(call(&mut p, "set_song", json!({"bpm": 99, "time_signature": bad})).is_err());
+        }
+        assert_eq!(p, before);
+        // Another setting leaves it alone, and a new song starts over.
+        call(&mut p, "set_song", json!({"swing": 0.1})).unwrap();
+        assert_eq!(p.meter.to_string(), "7/8");
+        call(&mut p, "clear_song", json!({})).unwrap();
+        assert_eq!(p.meter, Meter::default());
     }
 
     #[test]
@@ -2469,6 +2547,31 @@ mod tests {
         {
             assert!(call(&mut p, "set_track", bad).is_err());
         }
+    }
+
+    #[test]
+    fn a_misspelled_name_is_never_ignored() {
+        let mut p = Project::demo();
+        let before = p.clone();
+        for (tool, a) in [
+            ("set_pattern", json!({"pattern": 0, "length": 32})),
+            ("remove_channel", json!({"channel": 0, "name": "Snare"})),
+            ("write_clips", json!({"clips": [], "replace_all": true})),
+            ("batch", json!({"calls": [{"tool": "set_pattern", "args": {"pattern": 0, "length": 32}}]})),
+        ] {
+            let e = call(&mut p, tool, a).unwrap_err();
+            assert!(e.contains("is not known here"), "{tool}: {e}");
+        }
+        assert!(call(&mut p, "clear_song", json!("now")).unwrap_err().contains("must be an object"));
+        assert!(call(&mut p, "batch", json!({"calls": [{"tool": "nope"}]})).unwrap_err().contains("There is no tool 'nope'"));
+        assert_eq!(p, before);
+        assert!(call(&mut Project::empty(), "set_mixer", json!({"insert": 99})).is_err());
+        let mut none = p.clone();
+        none.channels.clear();
+        assert!(call(&mut none, "remove_channel", json!({"channel": 0})).unwrap_err().contains("none yet"));
+        // Left empty is the same as left out.
+        call(&mut p, "add_pattern", json!({"name": "New", "steps": 32, "copy_of": null})).unwrap();
+        assert_eq!(p.patterns.last().unwrap().steps, 32);
     }
 
     #[test]

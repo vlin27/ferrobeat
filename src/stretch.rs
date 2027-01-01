@@ -356,7 +356,7 @@ impl Project {
         pat.notes[channel] = (marks.windows(2).enumerate())
             .map(|(i, w)| Note::new(w[0], (w[1] - w[0]).max(1), STEP_KEY + i as u8, 0.8))
             .collect();
-        pat.steps = pat.steps.max((marks[marks.len() - 1].saturating_sub(STEP).div_ceil(BAR) * 16).clamp(16, 256));
+        pat.steps = pat.steps.max(self.meter.whole(marks[marks.len() - 1].saturating_sub(STEP)));
     }
 }
 

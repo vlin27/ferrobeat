@@ -20,7 +20,7 @@ Build for Windows from Linux with `mingw-w64` installed:
     rustup target add x86_64-pc-windows-gnu
     cargo build --release --target x86_64-pc-windows-gnu
 
-Export without opening the window: `ferrobeat --render song.fbeat out.wav`
+Export without opening the window: `ferrobeat --render song.fbeat out.wav` (or `.flac`, `.mp3`)
 
 Measure how hard a song is on the processor: `ferrobeat --bench song.fbeat`
 
@@ -81,6 +81,7 @@ Press F1 in the app for the shortcuts.
 
 **Writing**
 
+- Time signatures such as 3/4, 6/8 and 7/8, for the whole song
 - Step buttons for drums, patterns of up to 256 steps, swing per channel
 - Notes on a grid with chords, scales, slides, ghost notes, quantize, strum, arpeggio, humanize, chop and more
 - Velocity, pan, fine tuning, filter and release for each note, drawn below the notes
@@ -104,6 +105,8 @@ Press F1 in the app for the shortcuts.
 - Up to 32 effects on each track, in any order, the same one more than once if you like. Drag to reorder
 - Filter, three-band EQ and a seven-band one with a curve to drag, compressor, multiband compressor, transient shaper,
   limiter, soft clipper, drive, bit crusher, chorus, phaser, tremolo, delay, reverb, width and ducking (sidechain)
+- Pitch shifter that takes whole chords and mixes, with a size for the throat or body and a sharp way for drums; octave
+  below for bass and kicks; and a multiband delay, where eight bands from bass to treble each have echoes of their own
 - EQ and filters, one effect for all shaping of tone: eight exact bands, a tone curve drawn by hand with eight versions to
   blend between, eight filters in a row or side by side with distortion, comb and vowel sounds, and movements, drawn
   patterns, a follower, macro knobs and a pad that turn any of it. With a Character switch, 27 ready-made sounds, a view
@@ -129,7 +132,7 @@ Press F1 in the app for the shortcuts.
 
 **Files**
 
-- Export to 24-bit WAV or FLAC, with every track in a file of its own if you like. MIDI file import and export
+- Export to 24-bit WAV, FLAC or 320 kbps MP3, with every track in a file of its own if you like. MIDI file import and export
 
 ## Let an AI assistant edit the song
 
@@ -190,7 +193,7 @@ The type is [Hanken Grotesk](https://github.com/marcologous/hanken-grotesk), und
 
 ## Not there yet
 
-VST2 and CLAP plugins, ASIO, MP3 export, time signatures other than 4/4. Pan, fine tuning, filter and release for each
+VST2 and CLAP plugins, ASIO, a time signature that changes within a song. Pan, fine tuning, filter and release for each
 note only reach the built-in instruments, not VST3 ones. VST3 effects always come after the built-in ones on a track.
 
 ## How the code is laid out
@@ -204,6 +207,7 @@ note only reach the built-in instruments, not VST3 ones. VST3 effects always com
 | `src/measured.rs` | What was measured on the real instruments: `struck.bin`, `held.bin` |
 | `src/notes.rs` | Chords, scales and tools that change notes |
 | `src/dsp.rs` | Voices and effects |
+| `src/dsp/extras.rs` | Multiband delay, pitch shifter and octave below |
 | `src/eqfilter.rs`, `src/dsp/eqfilter.rs` | EQ and filters: its settings, and its sound |
 | `src/distortion.rs`, `src/dsp/distortion.rs` | Distortion |
 | `src/movement.rs`, `src/movement.json`, `src/dsp/movement.rs` | Movement, and its drawn patterns |

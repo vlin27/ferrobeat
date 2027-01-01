@@ -3,7 +3,6 @@
 
 use super::widgets::*;
 use super::*;
-use crate::sections::Section;
 use std::ops::Range;
 
 /// A setting as a line to slide along. True when it changed.
@@ -45,8 +44,8 @@ impl App {
     /// Where a section begins and ends.
     fn span(&self, i: usize) -> Range<u32> {
         let all = self.project.all_sections();
-        let start = all.iter().take(i).map(Section::len).sum::<u32>();
-        start..start + all.get(i).map_or(0, Section::len)
+        let start = all.iter().take(i).map(|s| s.len(self.project.meter)).sum::<u32>();
+        start..start + all.get(i).map_or(0, |s| s.len(self.project.meter))
     }
     fn has_part(&self, lane: usize, w: &Range<u32>) -> bool {
         let over = |start: u32, len: u32| start < w.end && start + len > w.start;
@@ -151,15 +150,15 @@ impl App {
         let target = all[self.over].1.clone();
         let Some(s) = auto::setting(&mut self.project, &target) else { return };
         let still = s.range.height(*s.value);
-        let sections = self.project.all_sections();
+        let (sections, meter) = (self.project.all_sections(), self.project.meter);
         let curve = self.project.curves.iter().find(|c| c.target == target);
         let (mut at, mut values, mut spots) = (0, vec![], vec![]);
         for s in &sections {
-            let mid = at + s.len() / 2;
+            let mid = at + s.len(meter) / 2;
             let now = curve.filter(|c| c.start <= mid).map(|c| c.at((mid - c.start).min(c.len) as f64));
             values.push(now.unwrap_or(still));
             spots.push((at, mid));
-            at += s.len();
+            at += s.len(meter);
         }
         let mut slides = curve.is_some_and(|c| c.points.iter().any(|p| !p.hold));
         let mut changed = false;

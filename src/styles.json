@@ -1046,7 +1046,7 @@
    "name": "Rock",
    "also": ["rock", "indie", "punk", "metal", "alternative", "grunge", "band"],
    "about": "Live-sounding drums, guitars and bass",
-   "bpm": [90, 120, 160],
+   "bpm": [80, 120, 160],
    "swing": [0, 0.05],
    "progressions": ["minor_pop", "major_pop", "major_groove"],
    "bars_per_chord": 1,
@@ -1072,7 +1072,7 @@
     {"Snare": "----X-xxX-xx----", "Tom": "------------x-xx"},
     {"Tom": "--------xxxxxxxx", "Snare": "----X-xx--------"}
    ],
-   "levels": {"Snare": -16.5, "chords": -18.5, "bass": -18.5, "lead": -20.5}
+   "levels": {"Snare": -16.5, "chords": -18.5, "bass": -18.5, "lead": -20.5, "Tambourine": -29, "China cymbal": -29, "Open hat": -27}
   },
   {
    "name": "Hardstyle",
@@ -1491,26 +1491,47 @@
    "also": ["jazz", "jazzy", "saxophone", "swing", "bebop", "big band", "jazz trio", "cool jazz", "swing jazz", "jazz club", "smooth jazz"],
    "about": "Walking bass, swinging ride cymbal and rich, moving chords",
    "bpm": [54, 68, 96],
-   "swing": [0.55, 0.67],
+   "swing": [0.67, 0.85],
    "progressions": ["major_jazz", "minor_jazz"],
    "bars_per_chord": 1,
    "scales": ["major", "dorian"],
    "kit": "Jazz drums",
    "beats": [
-    {"Ride": "x-xxx-xxx-xxx-xx", "Pedal hat": "--x---x---x---x-", "Kick": "o-------o-------"},
-    {"Ride": "x-xxx-xxx-x-x-xx", "Pedal hat": "--x---x---x---x-", "Kick": "o-----o---o-----", "Ghost snare": "---o-----o----o-"},
+    {"Ride": "x-xxx-xxx-xxx-xx", "Pedal hat": "--x---x---x---x-", "Kick": "o-o-o-o-o-o-o-o-"},
+    {"Ride": "x-xxx-xxx-x-x-xx", "Pedal hat": "--x---x---x---x-", "Kick": "o-o-o-o-o-o-o-o-", "Ghost snare": "-o---o---o---o-o"},
     {"Ride": "x-xxx-xxx-xxx-xx", "Pedal hat": "--x---x---x---x-", "Snare": "-----x-----o---x"}
    ],
    "light": ["Ride", "Pedal hat"],
    "forms": ["jazz"],
-   "loudness": -17,
-   "tips": "The tempo here is half of the usual count, unless the song type says otherwise: 68 is felt as 136, so that the swing falls on the right notes. The bass plays one new note on each felt beat.",
+   "loudness": -16,
+   "tips": "The tempo here is half of the usual count, unless the song type says otherwise: 68 is felt as 136, so that the swing falls on the right notes. The bass plays one new note on each felt beat. Swing depends on speed: 0.67 is exactly long-short in thirds, slower tunes swing harder (up to 1), very fast ones are nearly even. The kick is felt more than heard.",
    "parts": {
-    "bass": {"sounds": ["Upright bass"], "rows": ["1=3=5=a=1=5=3=a=", "1=5=8=5=1=3=5=a="], "low": 28, "fx": {"threshold": -20, "ratio": 2, "comp_attack": 0.02, "makeup": 2}},
-    "chords": {"sounds": ["Grand piano", "Jazz guitar", "Suitcase piano"], "rows": ["---x=-----x=----", "x=-----x=-------", "-x=---x-----x=--"], "center": 64, "strum": 0.05, "fx": {"threshold": -20, "ratio": 2, "comp_attack": 0.02, "makeup": 2}},
-    "strings": {"sounds": ["Sax section", "Flugelhorn"], "rows": ["X=====----------"], "center": 66, "fx": {"threshold": -20, "ratio": 2, "comp_attack": 0.02, "makeup": 2}},
+    "bass": {
+     "sounds": ["Upright bass"],
+     "rows": ["1=3=5=a=1=5=3=a=", "1=5=8=5=1=3=5=a="],
+     "low": 28,
+     "fx": {"threshold": -20, "ratio": 2, "comp_attack": 0.03, "makeup": 2}
+    },
+    "chords": {
+     "sounds": ["Grand piano", "Jazz guitar", "Suitcase piano"],
+     "rows": ["---x=-----x=----", "x=-----x=-------", "-x=---x-----x=--"],
+     "center": 64,
+     "strum": 0.05,
+     "fx": {"threshold": -20, "ratio": 2, "comp_attack": 0.03, "makeup": 2}
+    },
+    "strings": {
+     "sounds": ["Sax section", "Flugelhorn"],
+     "rows": ["X=====----------"],
+     "center": 66,
+     "fx": {"threshold": -20, "ratio": 2, "comp_attack": 0.03, "makeup": 2}
+    },
     "pluck": {"sounds": ["Vibraphone"], "rows": ["----3-2-1-------"], "center": 74},
-    "lead": {"sounds": ["Tenor sax", "Trumpet", "Jazz mute trumpet", "Vibraphone"], "rows": ["x-xx=-x=x-x=----x-x-xx=-x=====--", "--x=x-xx=-x=x===--xx=-x-x===----"], "center": 70, "fx": {"threshold": -20, "ratio": 2, "comp_attack": 0.02, "makeup": 2}}
+    "lead": {
+     "sounds": ["Tenor sax", "Trumpet", "Jazz mute trumpet", "Vibraphone"],
+     "rows": ["x-xx=-x=x-x=----x-x-xx=-x=====--", "--x=x-xx=-x=x===--xx=-x-x===----"],
+     "center": 70,
+     "fx": {"threshold": -20, "ratio": 2, "comp_attack": 0.03, "makeup": 2}
+    }
    },
    "fills": [
     {"Snare": "--x--xx-x-xx-xX-", "Ride": "x-xxx-xxx-------"},
@@ -1536,7 +1557,7 @@
    "light": ["Hat", "Ride"],
    "forms": ["twelve_bar"],
    "loudness": -13,
-   "tips": "The tempo here is half of the usual count, unless the song type says otherwise: 58 is felt as 116, so that the shuffle falls right. Keep sections at 12 bars. Melodies use the blues scale.",
+   "tips": "The tempo here is half of the usual count, unless the song type says otherwise: 58 is felt as 116, so that the shuffle falls right. Keep sections at 12 bars. Melodies use the blues scale. In the ninth and tenth bar, as a band counts them, the chords are V and then IV: move the second half of the V chord down to IV by hand.",
    "parts": {
     "bass": {"sounds": ["Upright bass", "Finger bass"], "rows": ["1=3=5=7=8=7=5=3=", "1-11-15-55-15-55"], "low": 28, "mono": true, "fx": {"threshold": -20, "ratio": 2, "comp_attack": 0.02, "makeup": 2}},
     "chords": {"sounds": ["Crunch guitar", "Upright piano", "Organ"], "rows": ["x-xxx-xxx-xxx-xx", "--x---x---x---x-"], "center": 57, "fx": {"threshold": -20, "ratio": 2, "comp_attack": 0.02, "makeup": 2}},
@@ -1564,13 +1585,13 @@
    "add": {"Shaker": "Shaker", "Rim": "Side stick"},
    "beats": [
     {"Kick": "X-------X-------", "Snare": "----X-------X---", "Hat": "x-x-x-x-x-x-x-x-"},
-    {"Kick": "X-------X-------", "Snare": "ooooXoooooooXooo"},
+    {"Kick": "X---X---X---X---", "Snare": "ooXoooXoooXoooXoooXoooXooXXoooXo"},
     {"Kick": "X-------X-X-----", "Rim": "----X-------X---", "Shaker": "xoxoxoxoxoxoxoxo"}
    ],
    "light": ["Hat", "Shaker"],
    "forms": ["song"],
    "loudness": -13,
-   "tips": "The bass plays the root on beat 1 and the fifth on beat 3. Train beat: soft snare on every step, loud on 2 and 4.",
+   "tips": "The bass plays the root on beat 1 and the fifth on beat 3. Train beat: soft snare on every step, loud on every off-beat, with a kick on every beat.",
    "parts": {
     "bass": {"sounds": ["Upright bass", "Finger bass"], "rows": ["1=====--5=====--", "1===--1=5===--n="], "low": 28, "mono": true, "fx": {"threshold": -20, "ratio": 2, "comp_attack": 0.02, "makeup": 2}},
     "chords": {"sounds": ["Steel guitar", "Nylon guitar", "Twelve-string guitar"], "rows": ["x---x-xx-xx-x-x-", "X---x-x---xxx-x-"], "center": 60, "strum": 0.12, "fx": {"threshold": -20, "ratio": 2, "comp_attack": 0.02, "makeup": 2}},
@@ -1825,12 +1846,12 @@
     {"Djembe low": "X-------X-------", "Djembe slap": "--x---x-----x---", "Tabla high": "o-o-o-o-o-o-o-o-"},
     {"Djembe low": "X-----x-X-------", "Djembe slap": "--x-x-----x-x-x-", "Tabla high": "xoxxoxxoxoxxoxxo"}
    ],
-   "light": ["Tabla high"],
+   "light": ["Tabla high", "Hand claps"],
    "forms": ["drift", "song"],
    "loudness": -12,
    "tips": "One melody with ornaments over a drone, not chord changes. Pick the instruments of one place and stay there.",
    "parts": {
-    "bass": {"sounds": ["Sub bass", "Cello"], "rows": ["1=======1=======", "1=====--1=1====="], "low": 29, "mono": true, "fx": {"threshold": -20, "ratio": 2, "comp_attack": 0.02, "makeup": 2}},
+    "bass": {"sounds": ["Sub bass", "Upright bass"], "rows": ["1=======1=======", "1=====--1=1====="], "low": 29, "mono": true, "fx": {"threshold": -20, "ratio": 4, "comp_attack": 0.003, "makeup": 4}},
     "chords": {"sounds": ["Oud", "Nylon guitar", "Koto"], "rows": ["x---x-x---x-x---", "x-----x-x-------"], "center": 60, "power": true, "fx": {"threshold": -20, "ratio": 2, "comp_attack": 0.02, "makeup": 2}},
     "pad": {"sounds": ["Tanpura", "Low string drone", "Warm pad"], "rows": ["X==============="], "center": 55, "power": true},
     "strings": {"sounds": ["Strings", "Harmonium"], "rows": ["X=======x======="], "center": 64, "power": true, "fx": {"threshold": -20, "ratio": 2, "comp_attack": 0.02, "makeup": 2}},
@@ -1839,7 +1860,17 @@
    },
    "without": ["effects"],
    "duck": [],
-   "levels": {"Djembe low": -19, "Djembe slap": -22, "Tabla high": -27, "lead": -18.5, "pad": -26, "chords": -22}
+   "levels": {
+    "Djembe low": -19,
+    "Djembe slap": -22,
+    "Tabla high": -27,
+    "lead": -18.5,
+    "pad": -26,
+    "chords": -22,
+    "Cajon": -19,
+    "Cajon slap": -24,
+    "Hand claps": -23
+   }
   }
  ]
 }

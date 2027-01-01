@@ -12,6 +12,29 @@ enum Act {
     Duplicate(usize),
 }
 
+/// How the steps show where beats and bars are.
+#[derive(Clone, Copy)]
+struct Shade {
+    beat: u32,
+    bar: u32,
+}
+impl Shade {
+    fn of(m: Meter) -> Shade {
+        Shade { beat: (m.beat() / STEP).max(1), bar: m.steps() }
+    }
+    /// The shade changes with every beat, and begins anew with every bar.
+    fn light(self, s: u32) -> bool {
+        (s % self.bar / self.beat).is_multiple_of(2)
+    }
+    /// In a bar with an odd number of beats, such as 3/4, two beats of one shade meet, so a line parts them.
+    fn line(self, p: &Painter, s: u32, q: Rect) {
+        let odd = !self.bar.div_ceil(self.beat).is_multiple_of(2);
+        if odd && s > 0 && s.is_multiple_of(self.bar) {
+            p.vline(q.left() - 1.5, q.y_range(), Stroke::new(1.5, ACCENT));
+        }
+    }
+}
+
 impl App {
     /// The steps of the track's channels, or of all of them.
     pub fn steps(&mut self, ui: &mut Ui) {
@@ -120,6 +143,7 @@ impl App {
         });
 
         let color = col(self.project.channels[i].color);
+        let shade = Shade::of(self.project.meter);
         let pat = &mut self.project.patterns[self.pattern];
         let steps = pat.steps;
         let len = pat.len();
@@ -140,10 +164,11 @@ impl App {
                 if !ui.is_rect_visible(q) {
                     continue;
                 }
-                let base = if (s / 4) % 2 == 0 { CAP } else { RAISED };
+                let base = if shade.light(s) { CAP } else { RAISED };
                 let on = notes.iter().find(|n| n.start == s * STEP);
                 let fill = on.map_or(base, |n| base.lerp_to_gamma(color, 0.45 + 0.55 * n.vel));
                 p.rect_filled(q, 3.0, fill);
+                shade.line(&p, s, q);
                 if play == Some(s) {
                     p.rect_stroke(q, 3.0, Stroke::new(1.5, Color32::WHITE), StrokeKind::Inside);
                 }
@@ -203,6 +228,7 @@ impl App {
             .collect();
         let color = col(self.project.channels[ch].color);
         let play = (self.playing && !self.song_mode).then(|| (self.shared.pos() / STEP as f64) as u32);
+        let shade = Shade::of(self.project.meter);
         let mut hit = None;
         for (i, name, key) in pads {
             ui.push_id(i, |ui| {
@@ -225,9 +251,10 @@ impl App {
                     let p = ui.painter_at(rect);
                     for s in 0..steps {
                         let q = Rect::from_min_size(rect.min + vec2(s as f32 * CELL, 1.0), vec2(CELL - 3.0, 18.0));
-                        let base = if (s / 4) % 2 == 0 { CAP } else { RAISED };
+                        let base = if shade.light(s) { CAP } else { RAISED };
                         let on = notes.iter().filter(|n| within(n, s)).map(|n| n.vel).fold(None, |a: Option<f32>, v| Some(a.unwrap_or(0.0).max(v)));
                         p.rect_filled(q, 3.0, on.map_or(base, |v| base.lerp_to_gamma(color, 0.45 + 0.55 * v)));
+                        shade.line(&p, s, q);
                         let many = notes.iter().filter(|n| within(n, s)).count();
                         if many > 1 {
                             p.text(q.center(), Align2::CENTER_CENTER, many.to_string(), FontId::proportional(11.0), INK);

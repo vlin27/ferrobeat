@@ -1232,6 +1232,8 @@ pub fn start(p: &mut Project, a: &Value, own: &[Preset]) -> Result<Value, String
     let natural: u32 = form.iter().map(|s| s.1).sum();
     let minutes = tools::number(a, "minutes", 0.25, 15.0)?;
     let factor = minutes.map_or(1.0, |v| v * bpm / 4.0 / natural as f64);
+    // A section ends where a round of chords does, such as the six bars of a blues.
+    let unit = if cycle % 6 == 0 { cycle } else { 4 };
     let mut clips: Vec<Value> = vec![];
     let mut put = |pattern: usize, lane: usize, bar: u32, bars: u32, skip: u32| {
         if bars > 0 {
@@ -1256,7 +1258,7 @@ pub fn start(p: &mut Project, a: &Value, own: &[Preset]) -> Result<Value, String
     let here = |v: &str| v.split(' ').filter(|p| melodic.contains_key(p)).collect::<Vec<_>>().join(" ");
     let empty = String::new();
     for (n, (name, bars, drum, on, late)) in form.iter().enumerate() {
-        let bars = ((*bars as f64 * factor / 4.0).round() as u32 * 4).max(4);
+        let bars = ((*bars as f64 * factor / unit as f64).round() as u32 * unit).max(unit);
         let full = drum == "full";
         let next = form.get(n + 1).map_or(&empty, |s| &s.2);
         match drum.as_str() {
@@ -1409,10 +1411,11 @@ pub fn start(p: &mut Project, a: &Value, own: &[Preset]) -> Result<Value, String
 
 /// The bars to measure for a balance: the 8 where the most is going on.
 pub fn busiest(p: &Project) -> (f64, f64) {
-    let end = p.song_len().div_ceil(BAR);
+    let bar = p.meter.bar();
+    let end = p.song_len().div_ceil(bar);
     let long = end.min(8);
     let playing = |from: u32| {
-        let (a, b) = (from * BAR, (from + long) * BAR);
+        let (a, b) = (from * bar, (from + long) * bar);
         let shared = |start: u32, len: u32| (start + len).min(b).saturating_sub(start.max(a)) as u64;
         let mut sum = 0;
         for c in &p.clips {
@@ -1426,7 +1429,6 @@ pub fn busiest(p: &Project) -> (f64, f64) {
 
 /// The beats in which each insert plays something, over the whole song.
 fn beats_played(p: &Project) -> Vec<BTreeSet<u32>> {
-    const BEAT: u32 = BAR / 4;
     let mut on = vec![BTreeSet::new(); INSERTS];
     for c in &p.clips {
         let pat = &p.patterns[c.pattern];
@@ -1438,8 +1440,8 @@ fn beats_played(p: &Project) -> Vec<BTreeSet<u32>> {
                 let mut at = (c.start + n.start) as i64 - c.offset as i64;
                 while at < end as i64 {
                     if at >= c.start as i64 {
-                        let from = at as u32 / BEAT;
-                        let to = if drum { from } else { ((at as u32 + n.len).min(end) - 1) / BEAT };
+                        let from = at as u32 / PPQ;
+                        let to = if drum { from } else { ((at as u32 + n.len).min(end) - 1) / PPQ };
                         on[p.channels[ch].insert].extend(from..=to.max(from));
                     }
                     at += pat.len() as i64;
@@ -1448,7 +1450,7 @@ fn beats_played(p: &Project) -> Vec<BTreeSet<u32>> {
         }
     }
     for c in &p.audio {
-        on[c.insert].extend(c.start / BEAT..(c.start + c.len).div_ceil(BEAT));
+        on[c.insert].extend(c.start / PPQ..(c.start + c.len).div_ceil(PPQ));
     }
     on
 }
@@ -1458,8 +1460,9 @@ fn beats_played(p: &Project) -> Vec<BTreeSet<u32>> {
 /// stretch would otherwise seem far too quiet.
 pub fn stretches(p: &Project, main: (f64, f64), inserts: &[usize]) -> (Vec<(f64, f64)>, BTreeMap<usize, usize>) {
     let on = beats_played(p);
-    let count = |i: usize, (a, b): (f64, f64)| on[i].range((a * 4.0) as u32..(b * 4.0).ceil() as u32).count();
-    let end = p.song_len().div_ceil(BAR);
+    let beats = p.meter.bar() as f64 / PPQ as f64;
+    let count = |i: usize, (a, b): (f64, f64)| on[i].range((a * beats) as u32..(b * beats).ceil() as u32).count();
+    let end = p.song_len().div_ceil(p.meter.bar());
     let all: Vec<(f64, f64)> = (0..end).step_by(4).map(|b| (b as f64, (b + 8).min(end) as f64)).collect();
     let best: BTreeMap<usize, usize> =
         inserts.iter().map(|i| (*i, all.iter().map(|w| count(*i, *w)).max().unwrap_or(0))).collect();
@@ -1653,6 +1656,33 @@ mod tests {
         let r = tools::edit(&mut q, "start_song", &json!({"style": "dnb"}), &[]).unwrap();
         assert!(r.unwrap_err().contains("ask them first"));
         assert!(p == q, "a failed start changes nothing");
+    }
+
+    #[test]
+    fn a_blues_section_holds_whole_rounds_of_chords() {
+        for minutes in [1.5, 2.0, 3.0, 4.0] {
+            for kind in ["Slow blues", "Chicago shuffle"] {
+                let (_, r) = make(json!({"style": "Blues", "kind": kind, "minutes": minutes, "seed": 5}));
+                assert_eq!(r["round_of_chords_bars"], json!(6));
+                for s in r["sections"].as_array().unwrap() {
+                    assert_eq!(s["bars"].as_u64().unwrap() % 6, 0, "{kind}, {minutes}: {s}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn jazz_and_blues_keep_to_a_speed_a_band_can_play() {
+        // Both count at half speed, where 150 would be 300 beats a minute. Kinds with a plain beat may be faster.
+        for (style, kinds) in [
+            ("Jazz", &["Bebop", "Swing trio", "Jazz ballad", "Big band swing"][..]),
+            ("Blues", &["Slow blues", "Rock and roll beat"]),
+        ] {
+            for kind in kinds {
+                let (p, _) = make(json!({"style": style, "kind": kind, "seed": 2}));
+                assert!((20.0..=150.0).contains(&p.bpm), "{kind}: {}", p.bpm);
+            }
+        }
     }
 
     #[test]

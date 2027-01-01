@@ -213,6 +213,9 @@ impl App {
                         && (f.name.eq_ignore_ascii_case(&name) || format!("{} ({})", f.name, f.vendor) == name)
                 };
                 let Some(f) = self.plug.found.iter().find(same).cloned() else {
+                    if self.plug.scanning {
+                        return Err("Still looking for plugins. Try again in a few seconds.".into());
+                    }
                     let what = if insert.is_some() { "effect" } else { "instrument" };
                     return Err(format!("There is no {what} plugin called '{name}'. get_plugins lists them."));
                 };
@@ -242,8 +245,13 @@ impl App {
                 if !named(id) {
                     return Err("That plugin is not in the song. get_song shows their ids.".into());
                 }
+                let (remove, on) = (tools::arg::<bool>(a, "remove")?.unwrap_or(false), tools::arg::<bool>(a, "on")?);
+                let plays = |c: &Channel| matches!(&c.instrument, Instrument::Plugin(p) if p.id == id);
+                if let Some(c) = self.project.channels.iter().position(plays).filter(|_| remove || on.is_some() || a.get("position").is_some()) {
+                    return Err(format!("That plugin is the instrument of channel {c}, and 'remove', 'on' and 'position' are for effects. Use remove_channel, or 'mute' in set_channel."));
+                }
                 self.pull_states(); // so that undo has something exact to go back to
-                if a.get("remove").and_then(|v| v.as_bool()) == Some(true) {
+                if remove {
                     self.project.inserts.iter_mut().for_each(|i| i.plugins.retain(|s| s.plugin.id != id));
                     return Ok(json!({"done": "Removed the plugin"}));
                 }
@@ -255,13 +263,13 @@ impl App {
                         }
                     }
                 }
-                if let Some(on) = a.get("on").and_then(|v| v.as_bool()) {
+                if let Some(on) = on {
                     let slots = self.project.inserts.iter_mut().flat_map(|i| &mut i.plugins);
                     slots.filter(|s| s.plugin.id == id).for_each(|s| s.on = on);
                 }
                 let Some(Ok(l)) = self.plug.live.get(&id) else { return Err("That plugin is not loaded.".into()) };
                 let mut moves = vec![];
-                for (k, v) in a.get("settings").and_then(|s| s.as_object()).into_iter().flatten() {
+                for (k, v) in &tools::arg::<serde_json::Map<String, serde_json::Value>>(a, "settings")?.unwrap_or_default() {
                     let p = l.params.iter().find(|p| p.name.eq_ignore_ascii_case(k));
                     let p = p.ok_or_else(|| format!("{} has no setting '{k}'.", l.name))?;
                     let v = v.as_f64().filter(|v| (0.0..=1.0).contains(v));

@@ -99,7 +99,7 @@ impl App {
         }
         self.curve.shown = self.curve.shown.min(self.project.curves.len() - 1);
         let names: Vec<String> = (self.project.curves.iter())
-            .map(|c| format!("{}, bar {}", self.project.target_name(&c.target), c.start / BAR + 1))
+            .map(|c| format!("{}, bar {}", self.project.target_name(&c.target), c.start / self.project.meter.bar() + 1))
             .collect();
         ComboBox::from_id_salt("curve").width(230.0).selected_text(&names[self.curve.shown]).show_ui(ui, |ui| {
             for (i, n) in names.iter().enumerate() {
@@ -135,13 +135,14 @@ impl App {
             let t = label(self, v);
             p.text(pos2(area.left() - 6.0, y_of(v)), Align2::RIGHT_CENTER, t, FontId::proportional(11.0), DIM);
         }
-        let every = [PPQ, BAR, BAR * 4, BAR * 16].into_iter().find(|u| *u as f32 * zx > 26.0).unwrap_or(BAR * 64);
+        let (beat, bar) = (self.project.meter.beat(), self.project.meter.bar());
+        let every = [beat, bar, bar * 4, bar * 16].into_iter().find(|u| *u as f32 * zx > 26.0).unwrap_or(bar * 64);
         for t in (start.next_multiple_of(every)..=start + len).step_by(every as usize) {
             let x = x_of(t - start);
-            p.vline(x, area.y_range(), Stroke::new(1.0, if t % BAR == 0 { LINE_BAR } else { LINE }));
-            if t % BAR == 0 {
+            p.vline(x, area.y_range(), Stroke::new(1.0, if t % bar == 0 { LINE_BAR } else { LINE }));
+            if t % bar == 0 {
                 let at = pos2(x, area.top() - 6.0);
-                p.text(at, Align2::CENTER_BOTTOM, t / BAR + 1, FontId::proportional(11.0), DIM);
+                p.text(at, Align2::CENTER_BOTTOM, t / bar + 1, FontId::proportional(11.0), DIM);
             }
         }
 
