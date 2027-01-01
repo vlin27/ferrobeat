@@ -308,4 +308,27 @@ mod tests {
             assert!(top(&x) > 0.01 && top(&x) < FULL * 2.5, "{}: {}", p.name, top(&x));
         }
     }
+
+    /// `GENRES="Techno;Jazz" OUT=folder cargo test --release genre_sounds -- --ignored` writes them one after another.
+    #[test]
+    #[ignore = "writes files to listen to"]
+    fn write_samples() {
+        let (want, out) = (std::env::var("GENRES").unwrap(), std::env::var("OUT").unwrap());
+        let made = sounds();
+        for g in FILE.iter().filter(|g| want.split(';').any(|w| w == g.name)) {
+            let kit = made.iter().find(|p| p.name == format!("{} kit", g.name)).unwrap();
+            let Instrument::Drums(d) = &kit.instrument else { unreachable!() };
+            let beat = crate::drumkits::beat("Straight line").unwrap();
+            let mut x = play(&kit.instrument, beat.notes(&d.pads, 32), 32);
+            for w in g.drums.iter().chain(&g.sounds) {
+                let all = hear(w, &made.iter().find(|p| p.name == w.name).unwrap().instrument);
+                let n = all.len().min(if w.kind == "drums" { 20000 } else { 120000 });
+                x.extend(all[..n].iter().enumerate().map(|(i, f)| f.map(|v| v * ((n - i) as f32 / 4800.0).min(1.0))));
+            }
+            let up = 0.9 / top(&x);
+            x.iter_mut().flatten().for_each(|v| *v *= up);
+            let file = format!("{out}/{}.wav", g.name);
+            crate::files::write_wav(std::path::Path::new(&file), &x, 48000).unwrap();
+        }
+    }
 }
