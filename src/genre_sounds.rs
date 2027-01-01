@@ -167,9 +167,11 @@ mod tests {
         match w.role.as_str() {
             _ if w.kind == "drums" => play(ins, vec![n(0, 1, 60, 1.0)], 16),
             "bass" => play(ins, vec![n(0, 8, 33, 0.8), n(8, 4, 36, 0.8), n(12, 2, 36, 1.0), n(14, 2, 31, 0.6)], 16),
-            "chords" | "pad" | "arp" => {
-                play(ins, vec![n(0, 14, 57, 0.8), n(0, 14, 60, 0.8), n(0, 14, 64, 0.8), n(16, 3, 60, 1.0), n(20, 3, 64, 0.6)], 24)
-            }
+            "chords" | "pad" | "arp" => play(
+                ins,
+                vec![n(0, 14, 57, 0.8), n(0, 14, 60, 0.8), n(0, 14, 64, 0.8), n(16, 3, 60, 1.0), n(20, 3, 64, 0.6)],
+                24,
+            ),
             "fx" => play(ins, vec![n(0, 28, 60, 0.9)], 32),
             _ => play(ins, vec![n(0, 10, 69, 0.8), n(12, 2, 72, 1.0), n(14, 2, 67, 0.6), n(16, 6, 64, 0.8)], 24),
         }
@@ -257,7 +259,8 @@ mod tests {
     #[test]
     fn the_sounds_are_equally_loud_clean_and_all_different() {
         let made = sounds();
-        let all: Vec<(&Genre, &Written)> = FILE.iter().flat_map(|g| g.drums.iter().chain(&g.sounds).map(move |w| (g, w))).collect();
+        let all: Vec<(&Genre, &Written)> =
+            FILE.iter().flat_map(|g| g.drums.iter().chain(&g.sounds).map(move |w| (g, w))).collect();
         let one = |(g, w): &(&'static Genre, &'static Written)| {
             let p = made.iter().find(|p| p.name == w.name).unwrap();
             let x = hear(w, &p.instrument);
@@ -274,7 +277,8 @@ mod tests {
                 }
                 done
             };
-            let runs: Vec<_> = (0..std::thread::available_parallelism().map_or(2, |n| n.get())).map(|_| t.spawn(work)).collect();
+            let runs: Vec<_> =
+                (0..std::thread::available_parallelism().map_or(2, |n| n.get())).map(|_| t.spawn(work)).collect();
             runs.into_iter().flat_map(|r| r.join().unwrap()).collect::<Vec<_>>()
         });
         let (mut wrong, mut close) = (vec![], vec![]);
