@@ -164,10 +164,10 @@ fn bench(project: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// `ferrobeat --render song.fbeat out.wav` exports without opening a window.
+/// `ferrobeat --render song.fbeat out.wav` exports without opening a window. Also to .flac and .mp3.
 fn render(project: &Path, out: &Path) -> Result<(), String> {
     let (song, _plugins) = ready(project)?;
-    files::write_wav(out, &engine::render(song, true, 48000), 48000)
+    files::write_audio(out, &engine::render(song, true, 48000), 48000)
 }
 
 fn main() -> eframe::Result {
@@ -188,7 +188,7 @@ fn main() -> eframe::Result {
     if args.first().is_some_and(|a| a.as_os_str() == "--render") {
         let r = match &args[1..] {
             [p, o] => render(p, o),
-            _ => Err("Usage: ferrobeat --render song.fbeat out.wav".into()),
+            _ => Err("Usage: ferrobeat --render song.fbeat out.wav, or out.flac or out.mp3".into()),
         };
         if let Err(e) = r {
             eprintln!("{e}");

@@ -301,7 +301,8 @@ impl App {
             Copied::Audio(c) => c.start + c.len,
         };
         let from = v.iter_mut().map(|c| *c.start()).min().unwrap_or(0);
-        let shift = (v.iter().map(end).max().unwrap_or(0) - from).div_ceil(BAR) * BAR;
+        let bar = self.project.meter.bar();
+        let shift = (v.iter().map(end).max().unwrap_or(0) - from).div_ceil(bar) * bar;
         // A curve is never doubled over itself, because only the later one would count.
         v.iter_mut().for_each(|c| *c.start() += shift);
         self.playlist.selection = v.iter().map(|c| c.clone().paste(&mut self.project)).collect();
@@ -319,7 +320,7 @@ impl App {
         }
         let rows = self.track_rows();
         let whole = rows.last().map_or(0.0, |r| r.top + r.high);
-        let song_x = (song + BAR * 8) as f32;
+        let song_x = (song + self.project.meter.bar() * 8) as f32;
         self.playlist.view.scroll(ui, &r, grid.left(), song_x, whole - grid.height(), (0.01, 2.0));
         let (vx, vy, zx) = (self.playlist.view.x, self.playlist.view.y, self.playlist.view.zx);
         let x_of = |t: f32| grid.left() + (t - vx) * zx;
@@ -357,7 +358,7 @@ impl App {
         });
         let alt = mods.alt;
         // Clips line up on beats at the finest, unless Alt is held.
-        let snap = if alt { STEP } else { self.snap.max(PPQ) } as f32;
+        let snap = if alt { STEP } else { self.snap.max(self.project.meter.beat()) } as f32;
         let hit = |project: &Project, p: Pos2| {
             Item::find(project, |lane, start, end| {
                 lane == lane_at(p.y) && (x_of(start as f32)..x_of(end as f32)).contains(&p.x)
@@ -436,7 +437,7 @@ impl App {
                 {
                     self.playlist.track = lane_at(p.y);
                     self.pick_pattern(lane_at(p.y), pattern);
-                    let coarse = snap.max(BAR as f32);
+                    let coarse = snap.max(self.project.meter.bar() as f32);
                     let step = if alt { snap } else { coarse };
                     let start = ((tick_at(p.x) / step).floor() * step) as u32;
                     let len = self.project.patterns[self.pattern].len();
@@ -496,7 +497,8 @@ impl App {
                     }
                 }
                 Drag::Seek => {
-                    let t = ((tick_at(p.x) / PPQ as f32).round() * PPQ as f32).clamp(0.0, song as f32 - 1.0);
+                    let beat = self.project.meter.beat() as f32;
+                    let t = ((tick_at(p.x) / beat).round() * beat).clamp(0.0, song as f32 - 1.0);
                     self.set_song_mode(true);
                     self.send(Cmd::Seek(t as f64));
                 }
@@ -526,13 +528,14 @@ impl App {
         let p = ui.painter_at(full);
         p.rect_filled(full, 0.0, BG);
         let g = ui.painter_at(grid);
-        grid_lines(&g, grid, vx, zx, PPQ);
+        let meter = self.project.meter;
+        grid_lines(&g, grid, vx, zx, meter.beat(), meter);
         for r in &rows {
             let y = grid.top() + r.top - vy + r.high - 0.5;
             g.hline(grid.x_range(), y, Stroke::new(1.0, EDGE));
         }
         let ruler = ui.painter_at(Rect::from_min_max(pos2(grid.left(), full.top() + SECTIONS), grid.right_top()));
-        ruler_labels(&ruler, full.top() + SECTIONS, vx, zx, grid);
+        ruler_labels(&ruler, full.top() + SECTIONS, vx, zx, grid, meter);
         let looks: Vec<Color32> = (0..LANES).map(|l| col(self.project.lane_look(l).color)).collect();
         for c in &self.project.clips {
             let pat = &self.project.patterns[c.pattern];
@@ -668,7 +671,7 @@ impl App {
 
         let corner = Rect::from_min_max(full.min, grid.left_top());
         p.rect_filled(corner, 0.0, BAR_FILL);
-        let bars = format!("{} bars", song / BAR);
+        let bars = format!("{} bars", song / meter.bar());
         p.text(corner.left_bottom() + vec2(10.0, -10.0), Align2::LEFT_CENTER, bars, FontId::proportional(11.5), DIM);
         self.section_band(
             ui,

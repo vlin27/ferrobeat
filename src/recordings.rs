@@ -285,7 +285,7 @@ pub fn write_slices(p: &mut Project, channel: usize, pattern: usize, rec: usize,
         at += long;
     }
     let pat = &mut p.patterns[pattern];
-    pat.steps = pat.steps.max((tick(whole).saturating_sub(STEP).div_ceil(BAR) * 16).clamp(16, 256));
+    pat.steps = pat.steps.max(p.meter.whole(tick(whole).saturating_sub(STEP)));
     notes.retain(|n| n.start < pat.len());
     pat.notes[channel] = notes;
     Ok(n)

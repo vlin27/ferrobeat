@@ -53,6 +53,7 @@ pub fn import(p: &mut Project, bytes: &[u8]) -> Result<usize, String> {
     };
     let scale = |t: u64| (t as f64 * PPQ as f64 / (ppq.as_int().max(1)) as f64).round().min(MAX_TICK as f64) as u32;
     let mut tempos: Vec<(u32, f32)> = vec![];
+    let mut meter = None;
     // One part for each track and MIDI channel, and for each kind of drum.
     let mut parts: BTreeMap<(usize, u8, u8), (String, Option<DrumKind>, Vec<Note>)> = BTreeMap::new();
     for (ti, track) in smf.tracks.iter().enumerate() {
@@ -96,6 +97,12 @@ pub fn import(p: &mut Project, bytes: &[u8]) -> Result<usize, String> {
                         });
                     }
                 }
+                TrackEventKind::Meta(MetaMessage::TimeSignature(n, d, ..)) => {
+                    // Only the first counts, since a song here has one.
+                    if let (None, Some(m)) = (meter, 1u32.checked_shl(d as u32).and_then(|d| Meter::new(n as u32, d))) {
+                        meter = Some(m);
+                    }
+                }
                 _ => {}
             }
         }
@@ -105,6 +112,9 @@ pub fn import(p: &mut Project, bytes: &[u8]) -> Result<usize, String> {
     }
     if p.channels.len() + parts.len() > MAX_CHANNELS {
         return Err(format!("That would go over the limit of {MAX_CHANNELS} channels."));
+    }
+    if let Some(m) = meter {
+        p.set_meter(m);
     }
     tempos.sort_by_key(|t| t.0);
     if let Some(&(_, b)) = tempos.first() {
@@ -117,27 +127,28 @@ pub fn import(p: &mut Project, bytes: &[u8]) -> Result<usize, String> {
         let height = |v: f32| s.as_ref().map_or(0.0, |s| s.range.height(v));
         tempos.iter().map(|&(tick, v)| Point { tick, value: height(v), hold: true }).collect::<Vec<_>>()
     });
-    const LONG: u32 = BAR * 16;
+    let bar = p.meter.bar();
+    let most = (PATTERN_STEPS / p.meter.steps()).min(16) * bar;
     let count = parts.len();
     let end = parts.values().flat_map(|x| &x.2).map(|n| n.start + 1).max().unwrap_or(1);
-    let lane = p.free_lane(0, end.div_ceil(BAR) * BAR);
+    let lane = p.free_lane(0, end.div_ceil(bar) * bar);
     let mut channels = vec![];
     for (name, kind, notes) in parts.into_values() {
         let ins = kind.map_or_else(|| Instrument::Synth(Synth::default()), |k| Instrument::Drum(Drum::new(k)));
         channels.push((p.add_channel(&name, ins), notes));
     }
-    for (i, from) in (0..end).step_by(LONG as usize).enumerate() {
-        let bars = (end - from).min(LONG).div_ceil(BAR);
+    for (i, from) in (0..end).step_by(most as usize).enumerate() {
+        let bars = (end - from).min(most).div_ceil(bar);
         let at = p.add_pattern();
         let pat = &mut p.patterns[at];
         pat.name = format!("MIDI {}", i + 1);
-        pat.steps = bars * 16;
+        pat.steps = bars * bar / STEP;
         for (ch, notes) in &channels {
-            let here = notes.iter().filter(|n| (from..from + LONG).contains(&n.start));
+            let here = notes.iter().filter(|n| (from..from + most).contains(&n.start));
             pat.notes[*ch] = here.map(|n| Note { start: n.start - from, ..*n }).collect();
         }
         if pat.notes.iter().any(|n| !n.is_empty()) {
-            p.clips.push(Clip::new(at, lane, from, bars * BAR));
+            p.clips.push(Clip::new(at, lane, from, bars * bar));
         } else {
             p.remove_pattern(at);
         }
@@ -163,6 +174,9 @@ pub fn export(p: &Project) -> Result<Vec<u8>, String> {
     // The format has no gliding tempo, so follow a curve in small steps.
     let tempo = Tempo::new(p);
     let (mut first, mut at, mut last) = (vec![], 0, 0);
+    // The third number is how often a metronome clicks, in 24ths of a beat of 4/4.
+    let click = (p.meter.beat() * 24 / PPQ) as u8;
+    first.push(meta(MetaMessage::TimeSignature(p.meter.beats() as u8, p.meter.unit().ilog2() as u8, click, 8)));
     for t in (0..=if tempo.changes() { p.song_len() } else { 0 }).step_by(STEP as usize / 2) {
         let us = (60e6 / tempo.bpm(t as f64)).round() as u32;
         if us != last {
@@ -257,6 +271,16 @@ mod tests {
 
     #[test]
     fn long_files_split_and_bad_ones_are_refused() {
+        let mut p = Project::empty();
+        p.set_meter(Meter::new(7, 8).unwrap());
+        p.patterns[0].notes[0].push(Note::new(13 * STEP, STEP, STEP_KEY, 0.8));
+        p.clips.extend([0, 20].map(|b| Clip::new(0, 0, b * p.meter.bar(), p.meter.bar())));
+        let mut q = Project::empty();
+        import(&mut q, &export(&p).unwrap()).unwrap();
+        assert_eq!(q.meter, p.meter);
+        // Each part is whole bars of seven eighths.
+        assert!(q.clips.len() == 2 && q.clips.iter().all(|c| c.start % q.meter.bar() == 0 && c.len % q.meter.bar() == 0));
+
         let mut p = Project::empty();
         p.patterns[0].notes[0].push(Note::new(0, STEP, STEP_KEY, 0.8));
         for bar in [0, 40] {
