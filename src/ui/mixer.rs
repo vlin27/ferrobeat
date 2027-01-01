@@ -443,14 +443,15 @@ fn band_echoes(ui: &mut Ui, owner: Owner, f: &mut BandDelayFx) {
     const PARTS: [&str; ECHO_BANDS] = ["Bass", "150", "300", "600", "1.2k", "2.4k", "4.8k", "9.6k"];
     let id = ui.scope_id().with("echo band");
     let (mut now, mut row) = ui.data(|d| d.get_temp::<(usize, usize)>(id)).unwrap_or((0, 0));
-    ui.vertical(|ui| {
-        ui.label(RichText::new("The bars show").color(DIM));
-        for (i, name) in ROWS.iter().enumerate() {
-            ui.selectable_value(&mut row, i, *name);
-        }
-    });
-    ui.add_space(6.0);
-    let (r, g) = ui.allocate_exact_size(vec2(300.0, 104.0), Sense::click_and_drag());
+    let (r, g) = ui.vertical(|ui| {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 2.0;
+            for (i, name) in ROWS.iter().enumerate() {
+                ui.selectable_value(&mut row, i, *name);
+            }
+        });
+        ui.allocate_exact_size(vec2(ui.available_width().clamp(200.0, 300.0), 96.0), Sense::click_and_drag())
+    }).inner;
     let bars = r.with_max_y(r.bottom() - 14.0);
     let wide = r.width() / ECHO_BANDS as f32;
     let at = |p: Pos2| (((p.x - r.left()) / wide) as usize).min(ECHO_BANDS - 1);

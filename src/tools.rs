@@ -400,7 +400,7 @@ pub fn list() -> Value {
              So does Stereo, for place, width and volume: {\"Stereo\": {\"wide.width\": 1.4, \"wide.centre_below\": 120}}. \
              So does Loudness, for compressors, gate, punch, clipper, limiter and a loudness to reach: {\"Loudness\": {\"comp.threshold\": -24, \"comp.ratio\": 4}}. \
              So does Voice, for singing: tuning, harmony, robot voices: {\"Voice\": {\"tune.on\": true, \"tune.key\": \"A\", \"tune.scale\": \"Minor\"}}. \
-             Small ones worth knowing: shifter_semitones moves the pitch of anything, chords too; banddelay_steps1 to 8 give each band from bass to treble echoes of its own; sub_amount adds an octave below a bass or kick. \
+             Small ones worth knowing, each with its switch: shifter_on and shifter_semitones move the pitch of anything, chords too; banddelay_on and banddelay_steps1 to 8 give each band from bass to treble echoes of its own; sub_on and sub_amount add an octave below a bass or kick. \
              For sidechain ducking, set duck_on and duck_from to the kick's insert, or key_from and comp.key in Loudness. For a loud finished song, put Loudness last on the master with a preset for finished songs and the volume of insert 0 at 1, or a Limiter.",
             json!({"insert": int, "name": text, "volume": {"type": "number", "minimum": 0, "maximum": 1.25, "description": "Fader. 1 leaves it as it is. A change in dB is 40*log10(new/old): multiply by 0.89 for 2 dB quieter, 0.84 for 3, 0.71 for 6"}, "pan": num, "mute": flag, "solo": flag, "fx": object, "effects": {"type": "array", "items": effect},
                 "output": {"type": "integer", "minimum": 0, "description": "Where it goes: 0 for the master, or another insert to group them"},
