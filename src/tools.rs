@@ -605,12 +605,7 @@ pub fn without_nulls(a: &Value) -> Value {
 }
 /// Refuses names that a tool does not have. Without this a misspelled one would be ignored and the call still say that it worked.
 pub fn check_names(tool: &str, a: &Value) -> Result<(), String> {
-    static KNOWN: std::sync::LazyLock<std::collections::HashMap<String, Vec<String>>> = std::sync::LazyLock::new(|| {
-        let all = list();
-        let names = |t: &Value| t["inputSchema"]["properties"].as_object().map_or(vec![], |p| p.keys().cloned().collect());
-        all.as_array().into_iter().flatten().map(|t| (t["name"].as_str().unwrap_or("").to_string(), names(t))).collect()
-    });
-    let known = KNOWN.get(tool).ok_or_else(|| format!("There is no tool '{tool}'."))?;
+    let known = known_names(tool).ok_or_else(|| format!("There is no tool '{tool}'."))?;
     let given = match a {
         Value::Null => return Ok(()),
         Value::Object(m) => m,
@@ -621,6 +616,15 @@ pub fn check_names(tool: &str, a: &Value) -> Result<(), String> {
         Some(k) => Err(format!("'{k}' is not known here. Use: {}", known.join(", "))),
         None => Ok(()),
     }
+}
+/// What a tool can be given.
+fn known_names(tool: &str) -> Option<&'static Vec<String>> {
+    static KNOWN: std::sync::LazyLock<std::collections::HashMap<String, Vec<String>>> = std::sync::LazyLock::new(|| {
+        let all = list();
+        let names = |t: &Value| t["inputSchema"]["properties"].as_object().map_or(vec![], |p| p.keys().cloned().collect());
+        all.as_array().into_iter().flatten().map(|t| (t["name"].as_str().unwrap_or("").to_string(), names(t))).collect()
+    });
+    KNOWN.get(tool)
 }
 
 /// Changes only the named fields, and refuses names that do not exist.
@@ -1113,6 +1117,7 @@ fn tidy(mut v: Value) -> Value {
 /// Runs a tool that only needs the song. `None` means the tool is not one of these.
 /// On an error the song is left exactly as it was.
 pub fn edit(song: &mut Project, name: &str, a: &Value, own: &[Preset]) -> Option<Result<Value, String>> {
+    known_names(name)?;
     let (a, mut p) = (&without_nulls(a), song.clone());
     let mut r = check_names(name, a).and_then(|_| run(&mut p, name, a, own)).transpose()?;
     if let Ok(v) = &mut r {
@@ -1289,7 +1294,7 @@ pub fn run(p: &mut Project, name: &str, a: &Value, own: &[Preset]) -> Result<Opt
             let mut patch = a.as_object().cloned().unwrap_or_default();
             ["kind", "path", "clip"].iter().for_each(|k| drop(patch.remove(*k)));
             set_channel(p, i, patch, own)?;
-            Ok(Some(json!({"channel": i, "insert": p.channels[i].insert})))
+            Ok(Some(json!({"done": format!("Added {}", p.channels[i].name), "channel": i, "insert": p.channels[i].insert})))
         }
         "set_channel" => {
             let i = index(a, "channel", p.channels.len())?;
@@ -1544,7 +1549,7 @@ pub fn run(p: &mut Project, name: &str, a: &Value, own: &[Preset]) -> Result<Opt
             if let Some(s) = number(a, "steps", 1.0, 256.0)? {
                 p.patterns[i].steps = s as u32;
             }
-            Ok(Some(json!({"pattern": i})))
+            Ok(Some(json!({"done": format!("Added the pattern {}", p.patterns[i].name), "pattern": i})))
         }
         "set_pattern" => {
             let i = index(a, "pattern", p.patterns.len())?;
@@ -1869,7 +1874,7 @@ pub fn run(p: &mut Project, name: &str, a: &Value, own: &[Preset]) -> Result<Opt
             }
             let (lane, bars) = (c.lane, c.len as f64 / BAR as f64);
             p.audio.push(c);
-            Ok(Some(json!({"clip": p.audio.len() - 1, "lane": lane, "bars": bars})))
+            Ok(Some(json!({"done": format!("Placed {} on the playlist", p.audio[p.audio.len() - 1].name), "clip": p.audio.len() - 1, "lane": lane, "bars": bars})))
         }
         "set_audio_clip" => {
             no_strangers(a, &[&["clip"], AUDIO_CLIP].concat())?;

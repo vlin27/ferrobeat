@@ -81,6 +81,8 @@ pub struct State {
     drag: Option<Drag>,
     pub selection: BTreeSet<usize>,
     clipboard: Vec<Note>,
+    /// The channel and pattern the copied notes were last in.
+    copied_from: (usize, usize),
     last_len: u32,
     /// Channel and pattern last shown, to scroll to the notes when they change.
     pub shown: Option<(usize, usize)>,
@@ -102,6 +104,7 @@ impl Default for State {
             drag: None,
             selection: BTreeSet::new(),
             clipboard: vec![],
+            copied_from: (0, 0),
             last_len: STEP,
             shown: None,
             pending_off: None,
@@ -366,7 +369,9 @@ impl App {
             match d {
                 Drag::Move { orig, tick, key, sound: s } => {
                     let min_t = orig.iter().map(|o| o.1.start).min().unwrap_or(0) as f32;
-                    let dt = q(tick_at(p.x) - *tick).max(-min_t) as i64;
+                    let max_t = orig.iter().map(|o| o.1.start).max().unwrap_or(0) as f32;
+                    // The notes keep their distances, so the last one stops them all at the end.
+                    let dt = q(tick_at(p.x) - *tick).min((MAX - 1) as f32 - max_t).max(-min_t) as i64;
                     let (lo, hi) =
                         orig.iter().fold((127, 0), |a, o| (a.0.min(o.1.key as i32), a.1.max(o.1.key as i32)));
                     let dk = (key_at(p.y) - *key).clamp(-lo, 127 - hi);
@@ -462,11 +467,13 @@ impl App {
             if ui.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::A)) {
                 *sel = (0..notes.len()).collect();
             }
+            let mut full_up = false;
             // The windowing layer turns Ctrl+C, X and V into these events.
             for e in ui.input(|i| i.events.clone()) {
                 match e {
                     Event::Copy | Event::Cut if !sel.is_empty() => {
                         self.piano.clipboard = sel.iter().map(|i| notes[*i]).collect();
+                        self.piano.copied_from = (ch, self.pattern);
                         // The clipboard needs some text, or the system sends no paste event later.
                         ui.ctx().copy_text(format!("{} notes", sel.len()));
                         if matches!(e, Event::Cut) {
@@ -479,23 +486,26 @@ impl App {
                         }
                     }
                     Event::Paste(_) if !self.piano.clipboard.is_empty() => {
-                        // Paste straight after the copied block, on a bar line.
-                        let from = self.piano.clipboard.iter().map(|n| n.start).min().unwrap_or(0);
-                        let end = self.piano.clipboard.iter().map(|n| n.start + n.len).max().unwrap_or(0);
-                        let shift = (end - from / BAR * BAR).div_ceil(BAR) * BAR;
+                        // Straight after the copied block, on a bar line. At the same place in another track or pattern.
+                        let same = std::mem::replace(&mut self.piano.copied_from, (ch, self.pattern)) == (ch, self.pattern);
                         let base = notes.len();
-                        for n in &mut self.piano.clipboard {
-                            n.start += shift;
-                            notes.push(*n);
+                        match paste(&self.piano.clipboard, same) {
+                            Some(new) => {
+                                notes.extend(&new);
+                                self.piano.clipboard = new;
+                            }
+                            None => full_up = true,
                         }
                         *sel = (base..notes.len()).collect();
                     }
                     _ => {}
                 }
             }
+            if full_up {
+                self.status = ("There is no room for these notes: a pattern holds 16 bars at most.".into(), true);
+            }
         }
         // Notes past the end grow the pattern to the next whole bar once the mouse is up.
-        const MAX: u32 = 256 * STEP;
         for n in &mut notes {
             n.start = n.start.min(MAX - 1);
         }
@@ -669,6 +679,19 @@ impl App {
     }
 }
 
+/// The longest a pattern can be.
+const MAX: u32 = 256 * STEP;
+
+/// Copied notes at the place where they are pasted: right after themselves, or where they were in another part.
+/// None when they don't fit.
+fn paste(copied: &[Note], after: bool) -> Option<Vec<Note>> {
+    let from = copied.iter().map(|n| n.start).min().unwrap_or(0);
+    let end = copied.iter().map(|n| n.start + n.len).max().unwrap_or(0);
+    let shift = if after { (end - from / BAR * BAR).div_ceil(BAR) * BAR } else { 0 };
+    let new: Vec<Note> = copied.iter().map(|n| Note { start: n.start + shift, ..*n }).collect();
+    new.iter().all(|n| n.start < MAX).then_some(new)
+}
+
 pub fn grid_lines(p: &Painter, r: Rect, vx: f32, zx: f32, snap: u32) {
     // Drop to a coarser grid when lines would be closer than a few pixels.
     let unit = [snap, STEP, PPQ, BAR, BAR * 4]
@@ -700,5 +723,21 @@ pub fn ruler_labels(p: &Painter, top: f32, vx: f32, zx: f32, r: Rect) {
         p.text(pos2(x + 4.0, top + 3.0), Align2::LEFT_TOP, b + 1, FontId::proportional(12.0), DIM);
         p.vline(x, top..=r.top(), Stroke::new(1.0, LINE_BAR));
         b += every;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pasted_notes_keep_their_places() {
+        let starts = |v: Option<Vec<Note>>| v.map(|v| v.iter().map(|n| n.start / STEP).collect::<Vec<_>>());
+        let notes = [Note::new(2 * STEP, STEP, 60, 0.8), Note::new(9 * STEP, STEP, 64, 0.8)];
+        assert_eq!(starts(paste(&notes, true)), Some(vec![18, 25]));
+        assert_eq!(starts(paste(&notes, false)), Some(vec![2, 9]));
+        // Notes that don't fit used to end up on top of each other at the end.
+        let late = notes.map(|n| Note { start: n.start + 15 * BAR, ..n });
+        assert_eq!(starts(paste(&late, true)), None);
     }
 }

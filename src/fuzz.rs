@@ -66,13 +66,13 @@ fn value(d: &mut Dice, schema: &Value, name: &str) -> Value {
             "scale" => json!(d.of(&["Minor", "major", "nope"])),
             "hits" => json!(d.of(&["x...x...", "xxxx", "x-X-4-o.", "", "é", "x.X.9"])),
             "style" => json!(d.of(&["house", "trap", "dark liquid", "nope"])),
+            "setting" if d.below(3) > 0 => json!("volume"),
             "setting" => json!(d.of(&["volume", "pan", "tempo", "cutoff", "pitch", "send_1", "send_99", "reverb_mix", "é"])),
             "preset" => json!(d.of(crate::presets::all()).name),
-            "kit" => json!(d.of(crate::presets::kits()).name),
+            "kit" => json!(crate::presets::kits()[d.below(5)].name),
             "recipe" | "recipes" | "word" | "words" => json!(d.of(&["darker", "punchy", "wide", "sad", "rainy"])),
             "change" => json!(d.of(&["quantize", "transpose", "legato", "strum", "humanize", "arp_up", "chop", "reverse", "stretch", "ramp"])),
             "action" => json!(d.of(&["add", "rename", "resize", "move", "copy", "remove"])),
-            "setting" if d.below(3) > 0 => json!("volume"),
             "color" => json!(d.of(&["#ffffff", "#é1234", "red", "#+12345"])),
             "path" | "paths" => json!(std::env::var("WAV").unwrap_or("/nowhere/x.wav".into())),
             _ => json!(d.of(&["Kick", "", "é ü 🥁", "a/b"])),
@@ -134,7 +134,10 @@ fn odd_calls() {
     let seeds: u64 = std::env::var("FUZZ").ok().and_then(|s| s.parse().ok()).unwrap_or(4);
     let first: u64 = std::env::var("SEED").ok().and_then(|s| s.parse().ok()).unwrap_or(1);
     let all = tools::list();
-    let all: Vec<&Value> = all.as_array().unwrap().iter().filter(|t| t["name"] != "get_sounds" && t["name"] != "get_skill").collect();
+    let all: Vec<&Value> = all.as_array().unwrap().iter().filter(|t| {
+        let own = tools::edit(&mut Project::demo(), t["name"].as_str().unwrap(), &json!({}), &[]).is_some_and(|r| r.is_err());
+        own || ["get_song", "set_song", "set_mixer"].iter().any(|n| t["name"] == *n)
+    }).collect();
     let many = std::thread::available_parallelism().map_or(2, |n| n.get()) as u64;
     let found = std::sync::Mutex::new(std::collections::BTreeMap::<String, String>::new());
     let okay = std::sync::Mutex::new(std::collections::BTreeMap::<String, (usize, usize)>::new());
@@ -310,6 +313,7 @@ fn settings_at_their_ends() {
             });
         }
     });
+    eprintln!("{} songs", jobs.len());
     let f = found.lock().unwrap();
     f.iter().for_each(|s| eprintln!("== {s}"));
     assert!(f.is_empty(), "{} of {}", f.len(), jobs.len());

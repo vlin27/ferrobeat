@@ -239,7 +239,7 @@ impl App {
                 x.bank_mut(t.bank).redraw(|i| curve[i]);
                 x.sound.draw.bank = t.bank as f32 + 1.0;
                 let list: serde_json::Map<_, _> = (curve.iter().enumerate())
-                    .map(|(i, v)| (format!("{:.0}", crate::eqfilter::point_hz(i as f32)), json!((v * 10.0).round() / 10.0)))
+                    .map(|(i, v)| (format!("{:.0}", crate::eqfilter::point_hz(i as f32)), json!((*v as f64 * 10.0).round() / 10.0)))
                     .collect();
                 Ok(json!({"done": format!("Drew a curve for the tone of {}", self.project.inserts[t.insert].name),
                     "insert": t.insert, "slot": id, "bank": t.bank + 1, "curve_db_by_hz": list,

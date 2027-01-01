@@ -660,6 +660,7 @@ impl App {
             if self.project != self.base {
                 self.commit();
                 self.piano.selection.clear();
+                self.playlist.let_go();
                 self.clamp();
                 let what = r.as_ref().ok().and_then(|v| v["done"].as_str()).unwrap_or(&c.tool).to_string();
                 self.say(format!("AI: {what}. Ctrl+Z undoes it."));
@@ -893,6 +894,7 @@ impl App {
             to.push(before);
             self.base = self.project.clone();
             self.piano.selection.clear();
+            self.playlist.let_go();
             self.clamp();
         }
     }
@@ -1164,6 +1166,9 @@ impl App {
         if ctx.egui_wants_keyboard_input() {
             self.release_held();
             return;
+        }
+        if (self.show_help || self.show_audio || self.show_ai) && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
+            (self.show_help, self.show_audio, self.show_ai) = (false, false, false);
         }
         // Undo in the middle of a drag would pull the dragged item out from under the mouse.
         if ctx.input(|i| i.pointer.any_down()) {
@@ -1518,6 +1523,7 @@ impl App {
                         self.recovered = None;
                         self.replace(p, None);
                         self.plug.touched = true;
+                        self.say("Brought your song back. Save it to keep it.");
                     }
                     let r = ui.button("Bring it back with plugins off");
                     if r.on_hover_text("Use this if a plugin caused the crash. You can load each one again later.")
@@ -1527,6 +1533,7 @@ impl App {
                         self.replace(held, None);
                         self.hold_plugins();
                         self.plug.touched = true;
+                        self.say("Brought your song back with its plugins off. Save it to keep it.");
                     }
                     if ui.button("Discard it").clicked() {
                         self.recovered = None;
