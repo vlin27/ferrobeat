@@ -7,7 +7,7 @@ use super::*;
 use crate::moves::Drawn;
 
 pub fn roomy(ui: &Ui) -> bool {
-    ui.max_rect().width() > 700.0
+    ui.max_rect().width() > 1000.0
 }
 /// Groups next to each other if there is room, or below each other.
 pub fn flow(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
@@ -28,15 +28,25 @@ pub fn flow(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
 pub fn section(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui)) {
     if roomy(ui) {
         {
-        Frame::new().fill(PANEL).corner_radius(ROUND).inner_margin(8.0).show(ui, |ui| {
+        // Moves to the next row when it did not fit in this much room the last time.
+        let id = ui.scope_id().with(title);
+        let last = ui.data(|d| d.get_temp::<f32>(id)).unwrap_or_else(|| {
+            ui.ctx().request_discard("size of a section");
+            350.0
+        });
+        if ui.available_size_before_wrap().x < last && ui.cursor().left() > ui.max_rect().left() + 1.0 {
+            ui.end_row();
+        }
+        let r = Frame::new().fill(PANEL).corner_radius(ROUND).inner_margin(8.0).show(ui, |ui| {
             ui.vertical(|ui| {
                 ui.label(RichText::new(title).font(bold(13.0)));
                 ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 4.0;
+                    ui.spacing_mut().item_spacing.x = 10.0;
                     add(ui);
                 });
             });
         });
+        ui.data_mut(|d| d.insert_temp(id, r.response.rect.width()));
         return;
     }
     }

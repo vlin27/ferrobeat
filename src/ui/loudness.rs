@@ -295,7 +295,7 @@ fn picture(ui: &mut Ui, r: Rect, x: &mut Loudness, tab: Tab, now: &Seen, about: 
     let s = r.with_min_y(r0.bottom() + 6.0);
     let p = ui.painter_at(s);
     p.rect_filled(s, ROUND, EDGE);
-    let down: Vec<Pos2> = now.steps.iter().enumerate().map(|(i, v)| pos2(at(i), s.top() + (-v[2] * 2.6).clamp(0.0, s.height()))).collect();
+    let down: Vec<Pos2> = now.steps.iter().enumerate().map(|(i, v)| pos2(at(i), s.top() + (-v[2] * 1.8).clamp(0.0, s.height()))).collect();
     face::fill_to(&p, &down, |_| s.top(), fill);
     let most = now.steps.iter().fold(0.0f32, |m, v| m.min(v[2]));
     p.text(s.left_bottom() + vec2(14.0, -7.0), Align2::LEFT_BOTTOM, "How much is turned down", FontId::proportional(13.0), DIM);
