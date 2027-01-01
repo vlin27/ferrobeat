@@ -103,32 +103,6 @@ pub fn look_id(owner: Owner) -> Id {
 }
 
 impl App {
-    /// The large plugin that is open in a window of its own.
-    pub fn plugin_window(&mut self, ctx: &Context) {
-        match face::apart(ctx) {
-            Some(Apart::Effect(insert, slot)) => {
-                let names: Vec<String> = self.project.inserts.iter().enumerate().map(|(i, x)| format!("{i}  {}", x.name)).collect();
-                let ins = &mut self.project.inserts[insert];
-                let Some(s) = ins.fx.iter_mut().find(|s| s.id == slot && s.effect.kind().large()) else {
-                    return set_apart(ctx, None);
-                };
-                ctx.data_mut(|d| d.insert_temp(Id::unique("on"), ins.name.clone()));
-                face::window(ctx, Id::unique("effect window"), |ui| {
-                    if !s.on {
-                        ui.set_opacity(0.6);
-                    }
-                    ui.push_id(slot, |ui| mixer::whole(ui, Owner::Effect(insert, slot), &mut s.effect, &names));
-                });
-            }
-            Some(Apart::Instrument) => {
-                if !self.project.channels.get(self.channel).is_some_and(|c| c.instrument.is_large()) {
-                    return set_apart(ctx, None);
-                }
-                face::window(ctx, Id::unique("instrument window"), |ui| self.large(ui));
-            }
-            None => {}
-        }
-    }
     /// The ready-made sounds of this kind of instrument, for the head of its window.
     pub fn ready_sounds(&self) -> (Vec<&'static crate::presets::Preset>, Option<usize>) {
         let c = &self.project.channels[self.channel];

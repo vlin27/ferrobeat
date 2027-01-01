@@ -278,18 +278,7 @@ impl App {
                 }
             });
             ui.menu_button("Empty synth", |ui| {
-                for (name, i) in [
-                    ("Synth", Instrument::SuperSynth(Box::default())),
-                    ("Simple synth", Instrument::Synth(Synth::default())),
-                    ("Bass", Instrument::Bass(Box::default())),
-                    ("Strings, guitar and keys", Instrument::StringsKeys(Box::default())),
-                    ("Drums", Instrument::Drums(Box::default())),
-                    ("FM synth", Instrument::Fm(Fm::default())),
-                    ("Plucked string", Instrument::Pluck(Pluck::default())),
-                    ("Struck or plucked", Instrument::Struck(Struck::default())),
-                    ("Bowed, blown or sung", Instrument::Held(Held::default())),
-                    ("Organ", Instrument::Organ(Organ::default())),
-                ] {
+                for (name, _, i) in open::own_instruments() {
                     if ui.button(name).clicked() {
                         self.new_track(name, i);
                     }
@@ -607,9 +596,33 @@ impl App {
             let (font, c) =
                 if curves { (FontId::proportional(12.0), DIM) } else { (bold(13.0), if mute { DIM } else { TEXT }) };
             let middle = r.top() + row.middle();
-            q.text(pos2(r.left() + 38.0, middle), Align2::LEFT_CENTER, &look.name, font, c);
+            let plugin = self.track_plugin(l).filter(|_| !curves);
+            // The plugin stands under the name, if the row has room for two lines.
+            let two = plugin.is_some() && row.high >= 40.0;
+            let (up, down) = if row.high > 60.0 { (0.0, 20.0) } else { (8.0, 9.0) };
+            let at = middle - if two { up } else { 0.0 };
+            q.text(pos2(r.left() + 38.0, at), Align2::LEFT_CENTER, &look.name, font, c);
             if body.clicked() {
                 self.pick_track(l);
+            }
+            if body.double_clicked() && plugin.is_some() {
+                self.open_track(l);
+            }
+            if let Some(name) = plugin.as_ref().filter(|_| two) {
+                let text = q.layout_no_wrap(name.clone(), FontId::proportional(11.0), TEXT);
+                let wide = (text.size().x + 12.0).min(r.width() - 38.0 - 72.0 + 4.0);
+                let b = Rect::from_min_size(pos2(r.left() + 34.0, middle + down - 8.0), vec2(wide, 16.0));
+                let open = ui.interact(b.intersect(area), r_id(ui, "plugin", l), Sense::click());
+                q.rect_filled(b, 4.0, if open.hovered() { CAP } else { RAISED });
+                q.with_clip_rect(b.shrink2(vec2(4.0, 0.0)).intersect(q.clip_rect())).galley(
+                    pos2(b.left() + 6.0, b.center().y - text.size().y / 2.0),
+                    text,
+                    TEXT,
+                );
+                open.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("Open {name}")));
+                if open.on_hover_text(format!("Open {name}, the plugin that plays this track")).clicked() {
+                    self.open_track(l);
+                }
             }
             // Drag a track over another to take its place.
             if let (true, Some(at)) = (body.dragged(), ui.input(|i| i.pointer.interact_pos())) {
@@ -644,6 +657,12 @@ impl App {
                     if new != old {
                         *self.project.lane_mut(l) = new;
                     }
+                    if let Some(name) = &plugin
+                        && ui.button(format!("Open {name}")).clicked()
+                    {
+                        self.open_track(l);
+                        ui.close();
+                    }
                     ui.horizontal_wrapped(|ui| {
                         ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
                         for (t, d) in [
@@ -662,7 +681,7 @@ impl App {
                 });
             }
             press.on_hover_text("Change the name, icon and color");
-            body.on_hover_text("Click to edit it below, drag to move it, right-click for more");
+            body.on_hover_text("Click to edit it below, double-click to open its plugin, drag to move it, right-click for more");
             if !curves {
                 self.switches(ui, r, row);
             }
@@ -783,6 +802,7 @@ impl App {
         let p = ui.painter_at(area);
         p.rect_filled(area, 0.0, PANEL);
         p.vline(area.left() + 0.5, area.y_range(), Stroke::new(1.0, EDGE));
+        let mut opened = None;
         for row in rows {
             let r = Rect::from_min_size(pos2(area.left(), y + row.top), vec2(area.width(), row.high));
             if r.intersect(area).height() <= 0.0 {
@@ -886,8 +906,8 @@ impl App {
                     p.rect_filled(b, 4.0, if chosen { CAP } else { HOVER });
                 }
                 p.galley(pos2(x + 6.0, mid - text.size().y / 2.0), text, color);
-                if resp.on_hover_text("Click to change its settings below").clicked() {
-                    (self.insert, self.slot) = (main, s.id);
+                if resp.on_hover_text("Click to open it").clicked() {
+                    opened = Some((main, s.id));
                 }
                 x = b.right();
                 if more {
@@ -908,7 +928,7 @@ impl App {
                 })
                 .inner;
             if let Some(id) = new {
-                (self.insert, self.slot) = (main, id);
+                opened = Some((main, id));
             }
             if row.high > 60.0 {
                 let ins = &self.project.inserts[main];
@@ -919,6 +939,9 @@ impl App {
                 }
                 p.text(pos2(r.left() + 10.0, mid + 24.0), Align2::LEFT_CENTER, t, FontId::proportional(11.5), DIM);
             }
+        }
+        if let Some((insert, slot)) = opened {
+            self.open_effect(insert, slot);
         }
     }
 }

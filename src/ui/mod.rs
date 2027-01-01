@@ -17,6 +17,7 @@ mod icons;
 mod large;
 mod mixer;
 mod movement;
+mod open;
 mod moves;
 mod panels;
 mod piano;
