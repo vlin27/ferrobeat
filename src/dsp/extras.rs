@@ -220,7 +220,9 @@ impl Shifter {
         // With nothing to do it is exact, and only as late as always.
         let plain = by == 1.0 && (fx.shifter_formant == 0.0 || fx.shifter_way == ShiftWay::Sharp);
         let late = if fx.shifter_way == ShiftWay::Smooth { SMOOTH_LATE } else { SHARP_LATE };
-        let (wet, dry) = (fx.shifter_mix * db(fx.shifter_level), 1.0 - fx.shifter_mix);
+        // Two different sounds together are as loud as one when their powers add up to it, not their heights.
+        let (wet, dry) = if plain { (fx.shifter_mix, 1.0 - fx.shifter_mix) } else { (fx.shifter_mix * PI / 2.0).sin_cos() };
+        let wet = wet * db(fx.shifter_level);
         for f in buf {
             let i = self.n & (KEEP - 1);
             self.past[i] = *f;
@@ -550,6 +552,13 @@ mod tests {
             let want = 3.0 * 0.1f64.powi(2) / 2.0;
             near(to_db((all / want).sqrt()), 0.0, 0.7, &format!("{st} semitones, everything"));
         }
+    }
+
+    #[test]
+    fn a_harmony_is_as_loud_as_the_sound() {
+        let x = music(3.0);
+        let y = play(&with(FxKind::Pitch, &[("shifter_semitones", 7.0), ("shifter_mix", 0.5)]), &x, false);
+        near(loud(&y[48000..]), loud(&x[48000..]), 1.0, "both together");
     }
 
     #[test]
