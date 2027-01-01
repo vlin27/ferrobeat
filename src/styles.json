@@ -1846,7 +1846,7 @@
     {"Djembe low": "X-------X-------", "Djembe slap": "--x---x-----x---", "Tabla high": "o-o-o-o-o-o-o-o-"},
     {"Djembe low": "X-----x-X-------", "Djembe slap": "--x-x-----x-x-x-", "Tabla high": "xoxxoxxoxoxxoxxo"}
    ],
-   "light": ["Tabla high"],
+   "light": ["Tabla high", "Hand claps"],
    "forms": ["drift", "song"],
    "loudness": -12,
    "tips": "One melody with ornaments over a drone, not chord changes. Pick the instruments of one place and stay there.",

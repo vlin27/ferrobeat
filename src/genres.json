@@ -4744,7 +4744,14 @@
      "name": "Arabic beat",
      "also": ["arabic", "middle eastern", "turkish", "arabic music", "egyptian", "belly dance", "turkish music", "desert"],
      "means": "Oud and flute over a deep and a sharp drum hit",
-     "start": {"bpm": 96, "energy": 0.6, "brightness": 0.5, "scale": "phrygian dominant", "sounds": {"lead": "Ney", "chords": "Oud", "pluck": "Qanun"}},
+     "start": {
+      "bpm": 96,
+      "energy": 0.6,
+      "brightness": 0.5,
+      "scale": "phrygian dominant",
+      "sounds": {"lead": "Ney", "chords": "Oud", "pluck": "Qanun"},
+      "form": "song"
+     },
      "drums": {"Djembe low": "X-------X-------", "Djembe slap": "--X-ooX---ooX-oo"},
      "levels": {"lead": 1},
      "then": "This drum rhythm is called maqsum. For baladi move the first sharp hit to a deep one (deep on steps 1, 3, 9; sharp on 7, 13), for saidi play deep on 1, 7, 9 and sharp on 3, 13. Decorate long notes with a quick note above. Quarter tones need set_channel tuning on single notes. The tempo is a starting point, not sourced."
@@ -4758,7 +4765,8 @@
       "energy": 0.65,
       "brightness": 0.55,
       "scale": "dorian",
-      "sounds": {"lead": "Bansuri", "chords": "Sitar", "pad": "Tanpura", "strings": "Strings"}
+      "sounds": {"lead": "Bansuri", "chords": "Sitar", "pad": "Tanpura", "strings": "Strings"},
+      "form": "song"
      },
      "levels": {"strings": 3},
      "drums": {"Djembe low": "X-x---------X---", "Djembe slap": "----------o-----", "Tabla high": "X---x-o-x---x-x-"},
@@ -4768,7 +4776,15 @@
      "name": "Bhangra beat",
      "also": ["bhangra", "punjabi", "dhol"],
      "means": "Swung, heavy double drum for dancing",
-     "start": {"bpm": 100, "energy": 0.9, "brightness": 0.55, "swing": 0.5, "scale": "minor", "sounds": {"lead": "Harmonium", "chords": "Sitar"}},
+     "start": {
+      "bpm": 100,
+      "energy": 0.9,
+      "brightness": 0.55,
+      "swing": 0.5,
+      "scale": "minor",
+      "sounds": {"lead": "Harmonium", "chords": "Sitar"},
+      "form": "song"
+     },
      "drums": {"Djembe low": "X--x--X-X--x--X-", "Djembe slap": "-xx-xx-x-xx-xx-x"},
      "turn": [{"track": "Djembe low", "fx": {"low": 4}, "why": "Dhol weight"}],
      "levels": {"Djembe low": 3},
@@ -4800,7 +4816,8 @@
       "brightness": 0.55,
       "scale": "phrygian dominant",
       "sounds": {"chords": "Nylon guitar", "lead": "Nylon guitar", "pluck": "Nylon guitar"},
-      "without": ["pad", "strings"]
+      "without": ["pad", "strings"],
+      "form": "song"
      },
      "levels": {"chords": 2},
      "then": "This is a rumba, 100 to 120, with the accents in groups of 3, 3 and 2. Bulerias and solea go round in twelve, with accents on 3, 6, 8, 10 and 12, and need writing by hand.",
@@ -4818,7 +4835,14 @@
      "name": "Tribal drums",
      "also": ["tribal", "african drums", "ritual", "shaman"],
      "means": "Drums and a drone, almost no melody",
-     "start": {"bpm": 104, "energy": 0.8, "brightness": 0.35, "sounds": {"pad": "Didgeridoo"}, "without": ["chords", "strings", "pluck", "lead"]},
+     "start": {
+      "bpm": 104,
+      "energy": 0.8,
+      "brightness": 0.35,
+      "sounds": {"pad": "Didgeridoo"},
+      "without": ["chords", "strings", "pluck", "lead"],
+      "form": "song"
+     },
      "levels": {"Djembe low": 2},
      "then": "Layer three drum rows of different lengths, such as 12, 16 and 10 steps."
     },
