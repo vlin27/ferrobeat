@@ -7,14 +7,22 @@ use crate::bass::Character;
 use crate::effects::Large;
 use crate::moves::{From, MAX_LINKS, Moves, Tie};
 
-/// The large effect that has a window of its own, by insert and slot.
-pub fn apart(ctx: &Context) -> Option<(usize, u32)> {
+/// A plugin that has a window of its own.
+#[derive(Clone, Copy, PartialEq, Default)]
+pub enum Apart {
+    /// By insert and slot.
+    Effect(usize, u32),
+    /// The instrument of the chosen channel.
+    #[default]
+    Instrument,
+}
+pub fn apart(ctx: &Context) -> Option<Apart> {
     ctx.data(|d| d.get_temp(Id::unique("apart")))
 }
-pub fn set_apart(ctx: &Context, to: Option<(usize, u32)>) {
+pub fn set_apart(ctx: &Context, to: Option<Apart>) {
     ctx.data_mut(|d| match to {
         Some(v) => _ = d.insert_temp(Id::unique("apart"), v),
-        None => _ = d.remove_temp::<(usize, u32)>(Id::unique("apart")),
+        None => _ = d.remove_temp::<Apart>(Id::unique("apart")),
     });
 }
 /// Another version of an effect, and whether it is the first that waits here.
@@ -27,10 +35,10 @@ pub fn forget(ctx: &Context) {
 /// Opens the effect in a larger window.
 pub fn window_button(ui: &mut Ui, owner: Owner) {
     if let Owner::Effect(insert, slot) = owner
-        && apart(ui.ctx()) != Some((insert, slot))
+        && apart(ui.ctx()) != Some(Apart::Effect(insert, slot))
         && ui.button("Window").on_hover_text("Opens it in a larger window of its own").clicked()
     {
-        set_apart(ui.ctx(), Some((insert, slot)));
+        set_apart(ui.ctx(), Some(Apart::Effect(insert, slot)));
     }
 }
 
