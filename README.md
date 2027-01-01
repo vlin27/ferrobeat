@@ -46,6 +46,8 @@ Press F1 in the app for the shortcuts.
 - 224 real instruments: pianos, organs, mallets, guitars, basses, strings, brass, woodwinds, choirs, instruments from
   around the world, drums and percussion. All generated as you play, from measurements of real ones. No recordings inside
 - 64 synth sounds and drum machines, and 17 drum kits, from trap and drill to house, amapiano, rock and jazz. Save your own
+- 2,352 more sounds made for genres: 48 for each of the 49 genres, with 14 drums, basses, chords, leads, pads and effects,
+  and a kit of each genre's drums. All generated, none copied from another plugin
 - Pick a family and a sound. The few knobs that matter most come first, and every other setting below them
 - Synth with unison, sub, noise, pitch drop, filter and wobble; FM synth; plucked strings; 14 synthesised drums; sampler
 - Samples have a filter, and an envelope and wobble each for volume, pan, filter and pitch

@@ -396,9 +396,8 @@ fn pads(ui: &mut Ui, d: &mut Drums, picked: &mut usize, wide: f32, high: f32, as
 }
 
 fn ready_menu(ui: &mut Ui, mut use_it: impl FnMut(&Pad)) {
-    let all = drumkits::drums().chunk_by(|a, b| a.group == b.group);
-    for g in all.chain(crate::genre_sounds::drums().chunk_by(|a, b| a.group == b.group)) {
-        ui.menu_button(&g[0].group, |ui| {
+    let mut family = |ui: &mut Ui, title: &str, g: &[drumkits::Ready<Pad>]| {
+        ui.menu_button(title, |ui| {
             for r in g {
                 if ui.button(&r.name).on_hover_text(&r.about).clicked() {
                     use_it(&r.made);
@@ -406,7 +405,17 @@ fn ready_menu(ui: &mut Ui, mut use_it: impl FnMut(&Pad)) {
                 }
             }
         });
+    };
+    for g in drumkits::drums().chunk_by(|a, b| a.group == b.group) {
+        family(ui, &g[0].group, g);
     }
+    ui.menu_button("Drums by genre", |ui| {
+        ScrollArea::vertical().max_height(480.0).show(ui, |ui| {
+            for g in crate::genre_sounds::drums().chunk_by(|a, b| a.group == b.group) {
+                family(ui, g[0].group.trim_start_matches("Genre: "), g);
+            }
+        });
+    });
 }
 
 fn pad_menu(ui: &mut Ui, d: &mut Drums, i: usize) {

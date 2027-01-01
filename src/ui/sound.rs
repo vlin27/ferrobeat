@@ -176,8 +176,8 @@ impl App {
     /// The list of families as menus, for adding a channel.
     pub fn sound_menu(ui: &mut Ui) -> Option<Preset> {
         let mut chosen = None;
-        for g in presets::all().chunk_by(|a, b| a.group == b.group) {
-            ui.menu_button(&g[0].group, |ui| {
+        let mut family = |ui: &mut Ui, title: &str, g: &[Preset]| {
+            ui.menu_button(title, |ui| {
                 ScrollArea::vertical().max_height(480.0).show(ui, |ui| {
                     for p in g {
                         let r = ui.button(&p.name);
@@ -188,7 +188,20 @@ impl App {
                     }
                 });
             });
+        };
+        let (genres, others): (Vec<_>, Vec<_>) =
+            presets::all().chunk_by(|a, b| a.group == b.group).partition(|g| crate::genre_sounds::is_genre(&g[0].group));
+        for g in others {
+            family(ui, &g[0].group, g);
         }
+        // So many that they get a menu of their own.
+        ui.menu_button("Sounds by genre", |ui| {
+            ScrollArea::vertical().max_height(480.0).show(ui, |ui| {
+                for g in genres {
+                    family(ui, g[0].group.trim_start_matches("Genre: "), g);
+                }
+            });
+        });
         chosen
     }
 
