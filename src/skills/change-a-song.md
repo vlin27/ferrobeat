@@ -27,6 +27,10 @@ Change that one setting and nothing else. Say what it was and what it is now.
 | Louder, quieter, left, right | `set_mixer` with volume or pan. From volume a to b is 40*log10(b/a) dB: for 2 dB quieter multiply by 0.89, for 3 dB by 0.84, for 6 dB by 0.71 |
 | Cut the highs, add echo, distortion, room | `set_mixer` with `fx`. `get_sounds` with settings "effects" lists every knob and its range |
 | "High-pass at 300 Hz", "low-pass at 2 kHz" | These are cuts below or above a point. `fx` changes the first filter that is there, which may already do another job. To add one, send the whole chain in `effects` with a new Filter. Look first if `automation` in `get_song` moves a filter on that track, since both together can leave nothing |
+| Stutter, repeat a slice, half speed, tape stop, rewind, chopped volume | `set_mixer` with fx {"Movement": {...}}: `stutter.`, `tape.` and `chop.`. For one moment of the song, leave it on and put `write_automation` on its `mix` |
+| A whole sound or recording higher or lower, a harmony, a deeper or smaller voice | fx with `shifter_semitones`, `shifter_mix`, `shifter_formant`, `shifter_keep`. For notes made in the app, move the notes instead: it is cleaner |
+| Echoes that spread from bass to treble, a hit that falls apart | fx with `banddelay_steps1` (bass) to `banddelay_steps8` (treble). Keep `banddelay_level1` at -60 if the bass gets muddy |
+| A deeper bass or kick | fx with `sub_amount`. It adds a tone an octave below. For a bass that small speakers can play, use Distortion with `lift.on` |
 | Another sound, longer notes, more attack | `set_channel` with `preset` or `settings` |
 | Some notes of a track louder or quieter | `change_notes` for velocity. On a track with a strong compressor that hardly helps: use `write_automation` on its volume for those bars |
 | Other notes, rhythm, chords | `get_pattern`, then `write_notes` or `change_notes` |
