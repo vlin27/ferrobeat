@@ -155,7 +155,7 @@ pub struct App {
     /// The mix is being measured or sampled, and other AI calls wait for it.
     balancing: bool,
     /// The AI has started another song over the one in the open file.
-    new_song: bool,
+    new_song: NewSong,
     /// The file on disk was last written for an AI.
     ai_saved: bool,
     song_mode: bool,
@@ -241,7 +241,7 @@ impl App {
             show_ai: false,
             ai: None,
             balancing: false,
-            new_song: false,
+            new_song: NewSong::default(),
             ai_saved: false,
             song_mode: true,
             playing: false,
@@ -600,9 +600,11 @@ impl App {
     /// Closes the current undo step, if anything changed.
     fn commit(&mut self) {
         if self.project != self.base {
+            self.new_song.edited(self.undo.len());
             self.undo.push(std::mem::replace(&mut self.base, self.project.clone()));
             if self.undo.len() > 200 {
                 self.undo.remove(0);
+                self.new_song.forgot_a_step();
             }
             self.redo.clear();
         }
@@ -659,6 +661,9 @@ impl App {
             let r = self.ai_call(&c.tool, &c.args);
             if self.project != self.base {
                 self.commit();
+                if r.is_ok() && self.path.is_some() && starts_a_song(&c.tool, &c.args) {
+                    self.new_song.started(self.undo.len());
+                }
                 self.piano.selection.clear();
                 self.playlist.let_go();
                 self.clamp();
@@ -734,9 +739,6 @@ impl App {
                 let own = self.settings.presets.clone();
                 let mut r = tools::edit(&mut self.project, tool, a, &own)
                     .unwrap_or_else(|| Err(format!("Unknown tool: {tool}")));
-                let over = |t: Option<&str>| t == Some("clear_song") || t == Some("start_song");
-                let inside = a["calls"].as_array().is_some_and(|c| c.iter().any(|c| over(c["tool"].as_str())));
-                self.new_song |= r.is_ok() && self.path.is_some() && (over(Some(tool)) || inside);
                 if let (Ok(v), "get_song") = (&mut r, tool) {
                     v["playing"] = json!(self.playing);
                     v["pattern_on_screen"] = json!(self.pattern);
@@ -912,7 +914,7 @@ impl App {
         self.base = self.project.clone();
         self.saved = self.project.clone();
         self.path = path;
-        (self.new_song, self.ai_saved) = (false, false);
+        (self.new_song, self.ai_saved) = (NewSong::default(), false);
         self.undo.clear();
         self.redo.clear();
         self.samples.clear();
@@ -955,7 +957,7 @@ impl App {
         self.saved = self.project.clone();
         self.say(format!("Saved {}.", path.display()));
         self.path = Some(path.into());
-        (self.new_song, self.ai_saved) = (false, false);
+        (self.new_song, self.ai_saved) = (NewSong::default(), false);
         Ok(())
     }
     fn save_to(&mut self, path: PathBuf, ctx: &Context) {
@@ -971,10 +973,19 @@ impl App {
             }
         }
     }
+    /// The file this song belongs to. None while it is a new one over the song in the open file.
+    fn own_file(&self) -> Option<PathBuf> {
+        self.path.clone().filter(|_| !self.new_song.is_on(self.undo.len()))
+    }
     fn save(&mut self, ctx: &Context) {
-        match self.path.clone() {
+        match self.own_file() {
             Some(p) => self.save_to(p, ctx),
-            None => self.save_dialog(ctx),
+            None => {
+                if let Some(old) = self.path.as_ref().and_then(|p| p.file_name()) {
+                    self.say(format!("The AI started a new song, so choose a file for it. {} stays as it was.", old.to_string_lossy()));
+                }
+                self.save_dialog(ctx);
+            }
         }
     }
     fn save_dialog(&self, ctx: &Context) {
@@ -1803,9 +1814,65 @@ impl eframe::App for App {
     }
 }
 
+/// True for a tool call that puts another song in the place of the open one.
+fn starts_a_song(tool: &str, a: &serde_json::Value) -> bool {
+    let over = |t: Option<&str>| t == Some("clear_song") || t == Some("start_song");
+    over(Some(tool)) || tool == "batch" && a["calls"].as_array().is_some_and(|c| c.iter().any(|c| over(c["tool"].as_str())))
+}
+
+/// Whether the song on screen is another one than the song in the open file. Holds how many undo steps
+/// there were once it was started, so undoing the start brings the old song and its file together again.
+#[derive(Default)]
+struct NewSong(Option<i64>);
+impl NewSong {
+    fn started(&mut self, steps: usize) {
+        if !self.is_on(steps) {
+            self.0 = Some(steps as i64);
+        }
+    }
+    fn is_on(&self, steps: usize) -> bool {
+        self.0.is_some_and(|n| steps as i64 >= n)
+    }
+    /// An edit to the old song, after the new one was undone, means the new one can't come back.
+    fn edited(&mut self, steps: usize) {
+        if !self.is_on(steps) {
+            self.0 = None;
+        }
+    }
+    /// The oldest undo step was dropped.
+    fn forgot_a_step(&mut self) {
+        self.0 = self.0.map(|n| n - 1);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_new_song_never_takes_the_old_songs_file() {
+        use serde_json::json;
+        assert!(starts_a_song("start_song", &json!({"style": "dnb"})) && starts_a_song("clear_song", &json!({})));
+        assert!(starts_a_song("batch", &json!({"calls": [{"tool": "set_song"}, {"tool": "clear_song"}]})));
+        assert!(!starts_a_song("set_song", &json!({"bpm": 120})));
+        let mut n = NewSong::default();
+        assert!(!n.is_on(0) && !n.is_on(9));
+        // Two edits, and the third step starts another song.
+        n.started(3);
+        assert!(n.is_on(3));
+        n.edited(3);
+        assert!(n.is_on(4), "more edits keep it new");
+        n.started(5);
+        assert!(!n.is_on(2), "undone: the old song is back");
+        assert!(n.is_on(3), "and done again");
+        // Undone, and then the old song was changed.
+        n.edited(2);
+        assert!(!n.is_on(3));
+        // So old that its own undo step is gone.
+        n.started(1);
+        (0..3).for_each(|_| n.forgot_a_step());
+        assert!(n.is_on(0));
+    }
 
     #[test]
     fn exports_are_named_after_the_project() {

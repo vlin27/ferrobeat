@@ -547,7 +547,7 @@ impl App {
                 }
                 p
             }
-            None if self.new_song => {
+            None if self.new_song.is_on(self.undo.len()) => {
                 return Err("This is a different song from the one in the open file. Give a new 'path' for it.".into());
             }
             None => self.path.clone().ok_or("This song has no file yet. Give a 'path'.")?,
