@@ -20,7 +20,7 @@ Build for Windows from Linux with `mingw-w64` installed:
     rustup target add x86_64-pc-windows-gnu
     cargo build --release --target x86_64-pc-windows-gnu
 
-Export without opening the window: `ferrobeat --render song.fbeat out.wav`
+Export without opening the window: `ferrobeat --render song.fbeat out.wav` (or `.flac`, `.mp3`)
 
 Measure how hard a song is on the processor: `ferrobeat --bench song.fbeat`
 
@@ -127,7 +127,7 @@ Press F1 in the app for the shortcuts.
 
 **Files**
 
-- Export to 24-bit WAV or FLAC, with every track in a file of its own if you like. MIDI file import and export
+- Export to 24-bit WAV, FLAC or 320 kbps MP3, with every track in a file of its own if you like. MIDI file import and export
 
 ## Let an AI assistant edit the song
 
@@ -188,7 +188,7 @@ The type is [Hanken Grotesk](https://github.com/marcologous/hanken-grotesk), und
 
 ## Not there yet
 
-VST2 and CLAP plugins, ASIO, MP3 export, time signatures other than 4/4. Pan, fine tuning, filter and release for each
+VST2 and CLAP plugins, ASIO, time signatures other than 4/4. Pan, fine tuning, filter and release for each
 note only reach the built-in instruments, not VST3 ones. VST3 effects always come after the built-in ones on a track.
 
 ## How the code is laid out

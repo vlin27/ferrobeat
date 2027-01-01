@@ -20,6 +20,8 @@ serde_json = "1.0.157"
 base64 = "0.23.1"
 symphonia = { version = "0.6.1", default-features = false, features = ["mp3", "flac", "ogg", "vorbis"] }
 midly = "0.5.3"
+# Apache 2.0, and no part of it comes from LAME, whose LGPL would bind how this app is shared.
+rusty_mp3 = "1.8.1"
 # Pictures as sound. The window library brings this along anyway.
 image = { version = "0.25.10", default-features = false, features = ["png"] }
 sha2 = "0.11.3"

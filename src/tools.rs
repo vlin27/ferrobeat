@@ -538,9 +538,9 @@ pub fn list() -> Value {
         tool("redo", "Redo what was undone.", json!({}), &[]),
         tool(
             "export",
-            "Write the song to a new file: .wav, .flac, .mid for the notes, or .fbeat for a copy of the project. Never overwrites a file.",
+            "Write the song to a new file: .wav, .flac, .mp3 (320 kbps, small enough to send), .mid for the notes, or .fbeat for a copy of the project. Never overwrites a file.",
             json!({"path": {"type": "string", "description": "A full path. Its ending decides the format"},
-                "tracks": {"type": "boolean", "description": "Write each mixer insert to its own file as well, named after the path. Only .wav and .flac"}}),
+                "tracks": {"type": "boolean", "description": "Write each mixer insert to its own file as well, named after the path. Only .wav, .flac and .mp3"}}),
             &["path"]
         ),
     ])

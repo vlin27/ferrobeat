@@ -1,4 +1,4 @@
-//! Project files, sample loading and WAV export.
+//! Project files, sample loading and sound export.
 
 use crate::dsp::Sample;
 use crate::model::*;
@@ -165,6 +165,8 @@ impl Settings {
 pub fn write_audio(path: &Path, frames: &[[f32; 2]], rate: u32) -> Result<(), String> {
     if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("flac")) {
         write_flac(path, frames, rate)
+    } else if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("mp3")) {
+        write_mp3(path, frames, rate)
     } else {
         write_wav(path, frames, rate)
     }
@@ -174,6 +176,42 @@ fn write_flac(path: &Path, frames: &[[f32; 2]], rate: u32) -> Result<(), String>
     let whole = |s: f32| (s.clamp(-1.0, 1.0) * 8_388_607.0) as i32;
     let frames: Vec<[i32; 2]> = frames.iter().map(|f| f.map(whole)).collect();
     std::fs::write(path, crate::flac::encode(&frames, rate)).map_err(|e| format!("Could not export: {e}"))
+}
+
+/// At 320 kbps, the most that MP3 has, so that it is hard to tell from the WAV.
+fn write_mp3(path: &Path, frames: &[[f32; 2]], rate: u32) -> Result<(), String> {
+    // MP3 ends at 48 kHz, and a song with plugins comes at the sound card's rate.
+    let (mut thin, mut rate) = (None, rate);
+    while rate > 48000 && rate.is_multiple_of(2) {
+        thin = Some(halve(thin.as_deref().unwrap_or(frames)));
+        rate /= 2;
+    }
+    let data: Vec<f32> =
+        thin.as_deref().unwrap_or(frames).iter().flatten().map(|s| s.clamp(-1.0, 1.0)).collect();
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
+    let set = rusty_mp3::Mp3EncoderConfig { bitrate_kbps: 320, vbr_quality: None };
+    let r = rusty_mp3::Mp3Encoder::new(set).encode_f32_parallel(&data, 2, rate, threads);
+    let b = r.map_err(|e| format!("Could not export: {e}"))?;
+    std::fs::write(path, b).map_err(|e| format!("Could not export: {e}"))
+}
+
+/// Half the sample rate, without what the lower rate cannot hold.
+fn halve(x: &[[f32; 2]]) -> Vec<[f32; 2]> {
+    const SIDE: i64 = 64;
+    let weight = |k: i64| {
+        let t = k as f32 * std::f32::consts::PI;
+        let sinc = if k == 0 { 0.46 } else { (t * 0.46).sin() / t };
+        let w = t / (SIDE + 1) as f32;
+        sinc * (0.42 + 0.5 * w.cos() + 0.08 * (2.0 * w).cos())
+    };
+    let w: Vec<f32> = (-SIDE..=SIDE).map(weight).collect();
+    let at = |i: i64| usize::try_from(i).ok().and_then(|i| x.get(i)).copied().unwrap_or_default();
+    (0..x.len().div_ceil(2) as i64)
+        .map(|i| {
+            let parts = w.iter().zip(i * 2 - SIDE..).map(|(w, j)| at(j).map(|s| s * w));
+            parts.fold([0.0; 2], |a, b| [a[0] + b[0], a[1] + b[1]])
+        })
+        .collect()
 }
 
 /// Writes the song, and with `tracks` each mixer insert beside it, as "name - 3 Bass.wav".
@@ -242,6 +280,27 @@ mod tests {
         assert_eq!(s.rate, 48000.0);
         assert!((s.frames[0][0] - 0.5).abs() < 1e-5 && (s.frames[1][1] + 1.0).abs() < 1e-5);
         std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn mp3_comes_back_close_and_in_place() {
+        let p = std::env::temp_dir().join(format!("fb-{}.mp3", std::process::id()));
+        for (rate, out) in [(44100, 44100), (48000, 48000), (96000, 48000), (176400, 44100)] {
+            let wave = |hz: f32, i: usize, r: u32| (i as f32 * hz * std::f32::consts::TAU / r as f32).sin() * 0.5;
+            // At the higher rates, a tone that the file cannot hold must go instead of folding down.
+            let high = |i| if rate > 48000 { wave(30000.0, i, rate) * 0.5 } else { 0.0 };
+            let n = rate as usize;
+            let x: Vec<[f32; 2]> = (0..n).map(|i| [wave(440.0, i, rate) + high(i), wave(1000.0, i, rate)]).collect();
+            write_audio(&p, &x, rate).unwrap();
+            let s = load_audio(&p).unwrap();
+            assert_eq!(s.rate, out as f32);
+            // The length is kept, and so is the place in time: this is what a loop needs.
+            assert_eq!(s.frames.len(), out as usize, "at {rate}");
+            let off = |i: usize| (s.frames[i][0] - wave(440.0, i, out)).abs() + (s.frames[i][1] - wave(1000.0, i, out)).abs();
+            let worst = (2000..out as usize - 2000).map(off).fold(0.0, f32::max);
+            assert!(worst < 0.01, "{worst} at {rate}");
+        }
+        std::fs::remove_file(&p).unwrap();
     }
 
     #[test]

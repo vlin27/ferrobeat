@@ -770,8 +770,8 @@ impl App {
     fn ai_export(&mut self, c: &mcp::Call) -> Result<(), String> {
         let path = PathBuf::from(tools::need::<String>(&c.args, "path")?);
         let kind = path.extension().unwrap_or_default().to_string_lossy().to_lowercase();
-        if !path.is_absolute() || !["wav", "flac", "mid", files::EXT].contains(&kind.as_str()) {
-            return Err("Give a full path that ends in .wav, .flac, .mid or .fbeat.".into());
+        if !path.is_absolute() || !["wav", "flac", "mp3", "mid", files::EXT].contains(&kind.as_str()) {
+            return Err("Give a full path that ends in .wav, .flac, .mp3, .mid or .fbeat.".into());
         }
         if path.exists() {
             return Err("That file exists already. Choose a new name.".into());
@@ -1178,6 +1178,10 @@ impl App {
                 }
                 if ui.button("Export song to FLAC...").clicked() {
                     self.export_dialog(&ctx, "flac", true, false);
+                }
+                let r = ui.button("Export song to MP3...");
+                if r.on_hover_text("A much smaller file, at 320 kbps, for phones and for sending").clicked() {
+                    self.export_dialog(&ctx, "mp3", true, false);
                 }
                 let r = ui.button("Export song and every track to WAV...");
                 if r.on_hover_text("One more file for each mixer insert, to finish the mix elsewhere").clicked() {
