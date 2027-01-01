@@ -149,7 +149,7 @@ pub fn list() -> Value {
              Then change what does not fit with the other tools. Undo brings the old song back.",
             json!({"style": {"type": "string", "description": "A genre, or loose words such as 'liquid dnb'"},
                 "kind": {"type": "string", "description": "A song type from the genre's skill, such as Neurofunk"},
-                "words": {"type": "array", "items": text, "description": "Words for the feeling, such as [\"dark\", \"sparse\"]. Three at most. The skill sound-words lists them"},
+                "words": {"type": "array", "items": text, "description": "Words for the feeling, such as [\"dark\", \"sparse\"]. Three at most. The skills mood-words, sound-words, groove-words, era-and-space-words and structure-words list them"},
                 "brief": {"type": "string", "description": "What the person asked for and answered, in a sentence or two. If they told you to just make it, say so"},
                 "key": {"type": "string", "description": "Such as A, F# minor or Bb major"}, "scale": text,
                 "chords": {"type": "array", "items": text, "description": "Your own round of 1 to 8 chords, such as [\"Am9\", \"Fmaj7\", \"Dm7\", \"Em7\"]"},
@@ -167,7 +167,7 @@ pub fn list() -> Value {
         tool(
             "apply_recipe",
             "Turns the right knobs of the open song for a word such as darker, warmer, punchy, wide, too muddy or too cheap, or pulls it towards a song type such as Neurofunk. \
-             Notes stay as they are. Reports every knob before and after. The skill sound-words says what each word does.",
+             Notes stay as they are. Reports every knob before and after. The skills whose names end in -words say what each word does.",
             json!({"recipe": {"type": "string", "description": "The word or song type"},
                 "tracks": {"type": "array", "items": text, "description": "Only these: names from get_song, or drums, music, reverb, master"}}),
             &["recipe"]
