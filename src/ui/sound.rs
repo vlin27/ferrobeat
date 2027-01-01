@@ -191,16 +191,18 @@ impl App {
         };
         let (genres, others): (Vec<_>, Vec<_>) =
             presets::all().chunk_by(|a, b| a.group == b.group).partition(|g| crate::genre_sounds::is_genre(&g[0].group));
-        for g in others {
-            family(ui, &g[0].group, g);
-        }
-        // So many that they get a menu of their own.
+        // So many that they get a menu of their own. It comes first, since the whole list can be taller than the screen.
         ui.menu_button("Sounds by genre", |ui| {
             ScrollArea::vertical().max_height(480.0).show(ui, |ui| {
                 for g in genres {
                     family(ui, g[0].group.trim_start_matches("Genre: "), g);
                 }
             });
+        });
+        ScrollArea::vertical().max_height(560.0).show(ui, |ui| {
+            for g in others {
+                family(ui, &g[0].group, g);
+            }
         });
         chosen
     }
