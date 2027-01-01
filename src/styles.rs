@@ -1651,6 +1651,33 @@ mod tests {
     }
 
     #[test]
+    fn a_blues_section_holds_whole_rounds_of_chords() {
+        for minutes in [1.5, 2.0, 3.0, 4.0] {
+            for kind in ["Slow blues", "Chicago shuffle"] {
+                let (_, r) = make(json!({"style": "Blues", "kind": kind, "minutes": minutes, "seed": 5}));
+                assert_eq!(r["round_of_chords_bars"], json!(6));
+                for s in r["sections"].as_array().unwrap() {
+                    assert_eq!(s["bars"].as_u64().unwrap() % 6, 0, "{kind}, {minutes}: {s}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn jazz_and_blues_keep_to_a_speed_a_band_can_play() {
+        // Both count at half speed, where 150 would be 300 beats a minute. Kinds with a plain beat may be faster.
+        for (style, kinds) in [
+            ("Jazz", &["Bebop", "Swing trio", "Jazz ballad", "Big band swing"][..]),
+            ("Blues", &["Slow blues", "Rock and roll beat"]),
+        ] {
+            for kind in kinds {
+                let (p, _) = make(json!({"style": style, "kind": kind, "seed": 2}));
+                assert!((20.0..=150.0).contains(&p.bpm), "{kind}: {}", p.bpm);
+            }
+        }
+    }
+
+    #[test]
     fn names_say_how_loud_a_track_should_be() {
         assert_eq!(target("Kick", None), Some(-16.5));
         assert_eq!(target("My 808", None), target("bass", None));
