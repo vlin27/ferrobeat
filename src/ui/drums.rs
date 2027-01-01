@@ -396,7 +396,8 @@ fn pads(ui: &mut Ui, d: &mut Drums, picked: &mut usize, wide: f32, high: f32, as
 }
 
 fn ready_menu(ui: &mut Ui, mut use_it: impl FnMut(&Pad)) {
-    for g in drumkits::drums().chunk_by(|a, b| a.group == b.group) {
+    let all = drumkits::drums().chunk_by(|a, b| a.group == b.group);
+    for g in all.chain(crate::genre_sounds::drums().chunk_by(|a, b| a.group == b.group)) {
         ui.menu_button(&g[0].group, |ui| {
             for r in g {
                 if ui.button(&r.name).on_hover_text(&r.about).clicked() {

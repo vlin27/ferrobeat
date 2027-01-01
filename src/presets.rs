@@ -105,6 +105,7 @@ pub fn all() -> &'static [Preset] {
         v.extend(crate::super_samplers::sounds());
         v.extend(crate::drumkits::sounds());
         v.extend(synthetic());
+        v.extend(crate::genre_sounds::sounds());
         v
     })
 }

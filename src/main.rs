@@ -17,6 +17,7 @@ mod engine;
 mod eqfilter;
 mod files;
 mod flac;
+mod genre_sounds;
 mod instruments;
 mod listen;
 mod loudness;

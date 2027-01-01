@@ -130,8 +130,10 @@ pub fn list() -> Value {
         ),
         tool(
             "get_sounds",
-            "Presets, drum kits, chords and scales. With 'settings', every setting of one instrument kind or of the mixer effects instead: default, range and meaning.",
-            json!({"settings": {"type": "string", "enum": KINDS}}),
+            "Presets, drum kits, chords and scales. With 'genre', only the sounds made for that genre, by what they are for: drums, bass, chords, leads, pads and effects. \
+             They work as 'preset' anywhere, and its drums also on a pad of Drums. \
+             With 'settings', every setting of one instrument kind or of the mixer effects instead: default, range and meaning.",
+            json!({"settings": {"type": "string", "enum": KINDS}, "genre": {"type": "string", "description": "A genre from get_style, such as Trap"}}),
             &[]
         ),
         tool(
@@ -2195,7 +2197,11 @@ fn hits(row: &str, steps: u32, key: u8) -> Result<Vec<Note>, String> {
 }
 
 fn sounds(a: &Value, own: &[Preset]) -> Result<Value, String> {
-    no_strangers(a, &["settings"])?;
+    no_strangers(a, &["settings", "genre"])?;
+    if let Some(g) = arg::<String>(a, "genre")? {
+        let of = crate::genre_sounds::of(&g).or_else(|| crate::genre_sounds::of(&crate::styles::find(&g)?.name));
+        return of.ok_or_else(|| format!("There is no genre '{g}'. Use one of: {}", crate::genre_sounds::genres().join(", ")));
+    }
     if let Some(k) = arg::<String>(a, "settings")? {
         return Ok(match k.as_str() {
             "synth" => Synth::describe(),
@@ -2236,7 +2242,8 @@ fn sounds(a: &Value, own: &[Preset]) -> Result<Value, String> {
     }
     let mut groups = Map::new();
     let mine = own.iter().map(|p| Preset { group: "The person's own".into(), ..p.clone() });
-    for s in presets::all().iter().cloned().chain(mine) {
+    // The sounds of the genres are so many that only their genres are named here.
+    for s in presets::all().iter().filter(|p| !crate::genre_sounds::is_genre(&p.group)).cloned().chain(mine) {
         let kind = sound_of(&s.instrument).0;
         let g = groups.entry(s.group).or_insert_with(|| json!({}));
         let keys = s
@@ -2274,7 +2281,7 @@ fn sounds(a: &Value, own: &[Preset]) -> Result<Value, String> {
         drums.entry(d.group.clone()).or_insert_with(|| json!({}))[&d.name] = json!(d.about);
     }
     let beats: Map<_, _> = crate::drumkits::beats().iter().map(|b| (b.name.clone(), json!(b.about))).collect();
-    Ok(json!({"presets": groups, "kits": kits, "drums": drums, "beats": beats, "bass_patterns": riffs, "synth_patterns": synth_riffs, "synth_gates": gates, "strings_keys_patterns": strums, "made_recordings": crate::made::list(), "sampler_paths": paths, "chords": chords, "scales": scales}))
+    Ok(json!({"genre_sounds": {"about": "Each of these has about 25 sounds of its own. Ask for them with 'genre'", "genres": crate::genre_sounds::genres()}, "presets": groups, "kits": kits, "drums": drums, "beats": beats, "bass_patterns": riffs, "synth_patterns": synth_riffs, "synth_gates": gates, "strings_keys_patterns": strums, "made_recordings": crate::made::list(), "sampler_paths": paths, "chords": chords, "scales": scales}))
 }
 
 #[cfg(test)]
