@@ -1239,6 +1239,9 @@ pub fn run(p: &mut Project, name: &str, a: &Value, own: &[Preset]) -> Result<Opt
             let known = || presets::kits().iter().map(|k| k.name).collect::<Vec<_>>().join(", ");
             let kit = presets::kits().into_iter().find(|k| k.name.eq_ignore_ascii_case(&name));
             let kit = kit.ok_or_else(|| format!("There is no kit '{name}'. Use: {}", known()))?;
+            if p.channels.len() + kit.parts.len() > MAX_CHANNELS {
+                return Err(format!("The kit has {} channels, and the limit is {MAX_CHANNELS} in a song.", kit.parts.len()));
+            }
             let made: Vec<_> = (p.add_kit(kit))
                 .map(|i| json!({"channel": i, "name": p.channels[i].name, "insert": p.channels[i].insert}))
                 .collect();

@@ -242,8 +242,9 @@ impl App {
             && let Some(x) = self.sound(&c.path)
         {
             let s = crate::sampling::of_clip(&c, &x, &tempo);
-            self.new_track(&c.name, Instrument::Sampler(s));
-            self.say(format!("Added the sampler {}.", c.name));
+            if self.new_track(&c.name, Instrument::Sampler(s)) {
+                self.say(format!("Added the sampler {}.", c.name));
+            }
         }
     }
 

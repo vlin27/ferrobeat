@@ -1058,7 +1058,9 @@ impl App {
                     self.samples.insert(path.clone(), Ok(Arc::new(s)));
                     let name = p.file_stem().unwrap_or_default().to_string_lossy().into_owned();
                     let s = Sampler { path, ..Sampler::default() };
-                    self.new_track(&name, Instrument::Sampler(s));
+                    if !self.new_track(&name, Instrument::Sampler(s)) {
+                        return;
+                    }
                     self.say(format!("Added {name}."));
                 }
                 Err(e) => self.fail(e),
