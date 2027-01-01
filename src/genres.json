@@ -4815,7 +4815,7 @@
       "energy": 0.7,
       "brightness": 0.55,
       "scale": "phrygian dominant",
-      "sounds": {"chords": "Nylon guitar", "lead": "Nylon guitar", "pluck": "Nylon guitar"},
+      "sounds": {"bass": "Upright bass", "chords": "Nylon guitar", "lead": "Nylon guitar", "pluck": "Nylon guitar"},
       "without": ["pad", "strings"],
       "form": "song"
      },

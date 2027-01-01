@@ -1851,7 +1851,7 @@
    "loudness": -12,
    "tips": "One melody with ornaments over a drone, not chord changes. Pick the instruments of one place and stay there.",
    "parts": {
-    "bass": {"sounds": ["Sub bass", "Cello"], "rows": ["1=======1=======", "1=====--1=1====="], "low": 29, "mono": true, "fx": {"threshold": -20, "ratio": 2, "comp_attack": 0.02, "makeup": 2}},
+    "bass": {"sounds": ["Sub bass", "Upright bass"], "rows": ["1=======1=======", "1=====--1=1====="], "low": 29, "mono": true, "fx": {"threshold": -20, "ratio": 4, "comp_attack": 0.003, "makeup": 4}},
     "chords": {"sounds": ["Oud", "Nylon guitar", "Koto"], "rows": ["x---x-x---x-x---", "x-----x-x-------"], "center": 60, "power": true, "fx": {"threshold": -20, "ratio": 2, "comp_attack": 0.02, "makeup": 2}},
     "pad": {"sounds": ["Tanpura", "Low string drone", "Warm pad"], "rows": ["X==============="], "center": 55, "power": true},
     "strings": {"sounds": ["Strings", "Harmonium"], "rows": ["X=======x======="], "center": 64, "power": true, "fx": {"threshold": -20, "ratio": 2, "comp_attack": 0.02, "makeup": 2}},
