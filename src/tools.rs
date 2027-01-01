@@ -576,7 +576,11 @@ pub fn need<T: DeserializeOwned>(a: &Value, k: &str) -> Result<T, String> {
 }
 pub fn index(a: &Value, k: &str, len: usize) -> Result<usize, String> {
     let i: usize = need(a, k)?;
-    if i < len { Ok(i) } else { Err(format!("There is no {k} {i}. They run from 0 to {}.", len.saturating_sub(1))) }
+    match len {
+        0 => Err(format!("There is no {k} {i}: the song has none yet.")),
+        _ if i < len => Ok(i),
+        _ => Err(format!("There is no {k} {i}. They run from 0 to {}.", len - 1)),
+    }
 }
 pub fn number(a: &Value, k: &str, lo: f64, hi: f64) -> Result<Option<f64>, String> {
     match arg::<f64>(a, k)? {
@@ -2323,27 +2327,6 @@ mod tests {
     }
 
     #[test]
-    fn a_misspelled_name_is_never_ignored() {
-        let mut p = Project::demo();
-        let before = p.clone();
-        for (tool, a) in [
-            ("set_pattern", json!({"pattern": 0, "length": 32})),
-            ("remove_channel", json!({"channel": 0, "name": "Snare"})),
-            ("write_clips", json!({"clips": [], "replace_all": true})),
-            ("batch", json!({"calls": [{"tool": "set_pattern", "args": {"pattern": 0, "length": 32}}]})),
-        ] {
-            let e = call(&mut p, tool, a).unwrap_err();
-            assert!(e.contains("is not known here"), "{tool}: {e}");
-        }
-        assert!(call(&mut p, "clear_song", json!("now")).unwrap_err().contains("must be an object"));
-        assert!(call(&mut p, "batch", json!({"calls": [{"tool": "nope"}]})).unwrap_err().contains("There is no tool 'nope'"));
-        assert_eq!(p, before);
-        // Left empty is the same as left out.
-        call(&mut p, "add_pattern", json!({"name": "New", "steps": 32, "copy_of": null})).unwrap();
-        assert_eq!(p.patterns.last().unwrap().steps, 32);
-    }
-
-    #[test]
     fn a_bass_can_be_built_from_nothing() {
         let mut p = Project::demo();
         let n = p.channels.len();
@@ -2520,6 +2503,31 @@ mod tests {
         {
             assert!(call(&mut p, "set_track", bad).is_err());
         }
+    }
+
+    #[test]
+    fn a_misspelled_name_is_never_ignored() {
+        let mut p = Project::demo();
+        let before = p.clone();
+        for (tool, a) in [
+            ("set_pattern", json!({"pattern": 0, "length": 32})),
+            ("remove_channel", json!({"channel": 0, "name": "Snare"})),
+            ("write_clips", json!({"clips": [], "replace_all": true})),
+            ("batch", json!({"calls": [{"tool": "set_pattern", "args": {"pattern": 0, "length": 32}}]})),
+        ] {
+            let e = call(&mut p, tool, a).unwrap_err();
+            assert!(e.contains("is not known here"), "{tool}: {e}");
+        }
+        assert!(call(&mut p, "clear_song", json!("now")).unwrap_err().contains("must be an object"));
+        assert!(call(&mut p, "batch", json!({"calls": [{"tool": "nope"}]})).unwrap_err().contains("There is no tool 'nope'"));
+        assert_eq!(p, before);
+        assert!(call(&mut Project::empty(), "set_mixer", json!({"insert": 99})).is_err());
+        let mut none = p.clone();
+        none.channels.clear();
+        assert!(call(&mut none, "remove_channel", json!({"channel": 0})).unwrap_err().contains("none yet"));
+        // Left empty is the same as left out.
+        call(&mut p, "add_pattern", json!({"name": "New", "steps": 32, "copy_of": null})).unwrap();
+        assert_eq!(p.patterns.last().unwrap().steps, 32);
     }
 
     #[test]
