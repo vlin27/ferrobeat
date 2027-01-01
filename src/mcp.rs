@@ -135,6 +135,9 @@ fn call_app(tool: &str, args: &Value) -> Reply {
     let port = at["port"].as_u64().and_then(|p| u16::try_from(p).ok()).ok_or(OFF)?;
     let mut s = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).map_err(|_| OFF)?;
     let text = format!("{}\n{}\n", at["token"].as_str().unwrap_or(""), json!({"tool": tool, "args": args}));
+    if text.len() as u64 > MAX_LINE {
+        return Err("That is too much for one call. Split it into several.".into());
+    }
     s.write_all(text.as_bytes()).map_err(|_| OFF)?;
     let mut line = String::new();
     BufReader::new(s).read_line(&mut line).map_err(|e| e.to_string())?;
@@ -258,6 +261,20 @@ fn answer(m: &Value, call: &dyn Fn(&str, &Value) -> Reply) -> Option<Value> {
     Some(json!({"jsonrpc": "2.0", "id": id, "result": result}))
 }
 
+/// Answers a line from the assistant. Clients of 2025-03-26 may send several messages in one list.
+fn answer_line(line: &str, call: &dyn Fn(&str, &Value) -> Reply) -> Option<Value> {
+    let bad = |code: i64, text: &str| Some(json!({"jsonrpc": "2.0", "id": null, "error": {"code": code, "message": text}}));
+    match serde_json::from_str::<Value>(line) {
+        Ok(Value::Array(all)) if !all.is_empty() => {
+            let all: Vec<Value> = all.iter().filter_map(|m| answer(m, call)).collect();
+            (!all.is_empty()).then_some(Value::Array(all))
+        }
+        Ok(m @ Value::Object(_)) => answer(&m, call),
+        Ok(_) => bad(-32600, "Invalid request"),
+        Err(_) => bad(-32700, "Parse error"),
+    }
+}
+
 /// `ferrobeat --mcp`: runs until the assistant closes stdin.
 pub fn run_stdio() {
     let mut out = std::io::stdout();
@@ -266,11 +283,7 @@ pub fn run_stdio() {
         if line.trim().is_empty() {
             continue;
         }
-        let r = match serde_json::from_str::<Value>(&line) {
-            Ok(m) => answer(&m, &call_app),
-            Err(_) => Some(json!({"jsonrpc": "2.0", "id": null, "error": {"code": -32700, "message": "Parse error"}})),
-        };
-        if let Some(r) = r
+        if let Some(r) = answer_line(&line, &call_app)
             && writeln!(out, "{r}").and_then(|_| out.flush()).is_err()
         {
             break;
@@ -315,6 +328,19 @@ mod tests {
         assert_eq!(modern("tools/call", json!({"name": "undo"}), MODERN)["result"]["isError"], true);
         assert_eq!(modern("tools/call", json!({"name": "rm"}), MODERN)["error"]["code"], -32602);
         assert_eq!(modern("nope", json!({}), MODERN)["error"]["code"], -32601);
+    }
+
+    #[test]
+    fn every_line_gets_its_answer() {
+        let line = |l: &str| answer_line(l, &|_, _| Ok(json!({})));
+        let ping = r#"{"jsonrpc": "2.0", "id": 1, "method": "ping"}"#;
+        let note = r#"{"jsonrpc": "2.0", "method": "notifications/initialized"}"#;
+        assert_eq!(line(ping).unwrap()["id"], 1);
+        assert!(line(note).is_none() && line(&format!("[{note}]")).is_none());
+        assert_eq!(line(&format!("[{ping}, {note}, {ping}]")).unwrap().as_array().unwrap().len(), 2);
+        for (bad, code) in [("[]", -32600), ("5", -32600), ("{", -32700)] {
+            assert_eq!(line(bad).unwrap()["error"]["code"], code, "{bad}");
+        }
     }
 
     #[test]

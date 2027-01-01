@@ -14,7 +14,7 @@ const FEW: usize = 2 * LARGE / SMALL;
 /// The longest space, in seconds.
 pub const LONGEST: f32 = 10.0;
 
-fn turns(n: usize) -> Vec<(f32, f32)> {
+pub fn turns(n: usize) -> Vec<(f32, f32)> {
     (0..n / 2).map(|k| (-std::f64::consts::TAU * k as f64 / n as f64).sin_cos()).map(|(s, c)| (s as f32, c as f32)).collect()
 }
 

@@ -221,6 +221,12 @@ impl Project {
         let pattern = self.place_channel(channel, lane, at);
         Some((lane, channel, pattern))
     }
+    /// The same for a ready-made sound, with how it is to be played.
+    pub fn add_sound_track(&mut self, sound: &crate::presets::Preset, at: u32) -> Option<(usize, usize, usize)> {
+        let new = self.add_track(&sound.name, sound.instrument.clone(), at)?;
+        sound.put_on(&mut self.channels[new.1]);
+        Some(new)
+    }
     /// The first free lane after every used one, or any other.
     pub fn next_lane(&self) -> Option<usize> {
         let lane = (0..LANES).rev().find(|l| self.lane_used(*l)).map_or(0, |l| l + 1);
@@ -231,8 +237,9 @@ impl Project {
         let name = self.channels[channel].name.clone();
         let pattern = self.add_pattern();
         let p = &mut self.patterns[pattern];
-        (p.name, p.steps) = (name, 4 * BAR / STEP);
-        self.clips.push(Clip::new(pattern, lane, at * BAR, 4 * BAR));
+        (p.name, p.steps) = (name, 4 * self.meter.steps());
+        let bar = self.meter.bar();
+        self.clips.push(Clip::new(pattern, lane, at * bar, 4 * bar));
         self.lane_mut(lane).channel = Some(channel);
         pattern
     }
@@ -241,6 +248,19 @@ impl Project {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_full_song_takes_no_more_tracks_and_keeps_its_sounds() {
+        let mut p = Project::demo();
+        let sound = crate::presets::all().iter().find(|s| s.instrument.is_large()).unwrap();
+        while let Some((_, channel, _)) = p.add_sound_track(sound, 0) {
+            assert_eq!(p.channels[channel].sound, sound.name);
+        }
+        assert!((0..LANES).all(|l| p.lane_used(l)));
+        let before = p.clone();
+        assert!(p.add_sound_track(sound, 0).is_none());
+        assert_eq!(p, before);
+    }
 
     #[test]
     fn a_track_looks_like_what_it_plays_until_told_otherwise() {

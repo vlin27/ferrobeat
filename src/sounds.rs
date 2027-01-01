@@ -563,6 +563,9 @@ impl Effect {
         if let Effect::Voice(x) = self {
             x.sound.whole.lowest = crate::voice::Lowest::High;
         }
+        if let Effect::Pitch(x) = self {
+            x.shifter_way = ShiftWay::Sharp;
+        }
     }
     /// The other insert it listens to, if any.
     pub fn key(&self) -> Option<usize> {
@@ -585,6 +588,8 @@ effects! {
     Filter(FilterFx) "Filter" "filter_on" "Takes away highs, lows or everything but a band";
     Crush(CrushFx) "Crush" "crush_on" "Rough, low-fi digital sound";
     Drive(DriveFx) "Drive" "drive_on" "Distortion";
+    Pitch(PitchFx) "Pitch shifter" "shifter_on" "Moves everything up or down in pitch as it plays, whole chords and mixes too, and changes how big the throat or body sounds";
+    Sub(SubFx) "Octave below" "sub_on" "Adds a deep tone an octave under a bass or a kick. For overtones that small speakers can play, use lift in Distortion";
     Eq(EqFx) "EQ" "eq_on" "Simple bass, middle and treble";
     Bands(BandsFx) "Full EQ" "bands_on" "Seven free bands with a curve to drag";
     EqFilter(EqFilterFx) "EQ and filters" "eqfilter_on" "Shapes the tone in every way: a curve with eight bands, curves to draw, eight filters to connect, and movement in time with the song";
@@ -599,6 +604,7 @@ effects! {
     Phaser(PhaserFx) "Phaser" "phaser_on" "Sweeping, hollow movement";
     Tremolo(TremoloFx) "Tremolo" "trem_on" "Swings the volume or the panning in time";
     Delay(DelayFx) "Delay" "delay_on" "Echoes in time with the song";
+    BandDelay(BandDelayFx) "Multiband delay" "banddelay_on" "Echoes with a time of their own for each of eight bands from bass to treble, so a single hit spreads out into a rhythm or a sweep";
     Reverb(ReverbFx) "Reverb" "reverb_on" "Puts the sound in a room";
     EchoRoom(EchoRoomFx) "Echo and room" "echoroom_on" "Every kind of echo and room: eight echoes that can feed each other, a room that is worked out, spaces from sound files, and movement in time with the song";
     Width(WidthFx) "Width" "width_on" "Narrower or wider stereo";
@@ -712,6 +718,100 @@ settings!(DelayFx {
     delay_right = 1.0 in 0.25, 2.0, "Time of the right side as a part of the left. 1 is the same, 0.75 a dotted feel";
     delay_stereo = 1.0 in 0.0, 1.0, "1 bounces the echoes between left and right, 0 keeps them where the sound is";
     delay_low_cut = 20.0 in 20.0, 1000.0 log, "Keeps bass below this frequency out of the echoes, in Hz";
+});
+/// How many bands the multiband delay has.
+pub const ECHO_BANDS: usize = 8;
+settings!(BandDelayFx {
+    banddelay_bounce: bool = false, "Echoes jump between left and right";
+    ---
+    banddelay_mix = 0.5 in 0.0, 1.0, "Volume of the echoes";
+    banddelay_dry = 1.0 in 0.0, 1.0, "How much of the sound itself to keep. 0 leaves only the echoes";
+    banddelay_feedback = 1.0 in 0.0, 1.0, "Turns the repeats of all bands down together";
+    banddelay_stretch = 1.0 in 0.0, 2.0, "Makes the times of all bands longer or shorter together. Automate it for sweeps";
+    banddelay_steps1 = 4.0 in 0.0, 16.0, "Time between the echoes of band 1, the lowest, in steps. A sixteenth note is 1. The bands part at 150, 300, 600, 1200, 2400, 4800 and 9600 Hz. At most 4 seconds";
+    banddelay_steps2 = 3.0 in 0.0, 16.0, "The same for band 2";
+    banddelay_steps3 = 3.0 in 0.0, 16.0, "The same for band 3";
+    banddelay_steps4 = 2.0 in 0.0, 16.0, "The same for band 4";
+    banddelay_steps5 = 2.0 in 0.0, 16.0, "The same for band 5";
+    banddelay_steps6 = 1.0 in 0.0, 16.0, "The same for band 6";
+    banddelay_steps7 = 1.0 in 0.0, 16.0, "The same for band 7";
+    banddelay_steps8 = 1.0 in 0.0, 16.0, "The same for band 8";
+    banddelay_feedback1 = 0.35 in 0.0, 0.95, "How much of each echo of band 1 repeats";
+    banddelay_feedback2 = 0.35 in 0.0, 0.95, "The same for band 2";
+    banddelay_feedback3 = 0.35 in 0.0, 0.95, "The same for band 3";
+    banddelay_feedback4 = 0.35 in 0.0, 0.95, "The same for band 4";
+    banddelay_feedback5 = 0.35 in 0.0, 0.95, "The same for band 5";
+    banddelay_feedback6 = 0.35 in 0.0, 0.95, "The same for band 6";
+    banddelay_feedback7 = 0.35 in 0.0, 0.95, "The same for band 7";
+    banddelay_feedback8 = 0.35 in 0.0, 0.95, "The same for band 8";
+    banddelay_level1 = 0.0 in -60.0, 6.0, "Volume of band 1's echoes in dB. -60 is off";
+    banddelay_level2 = 0.0 in -60.0, 6.0, "The same for band 2";
+    banddelay_level3 = 0.0 in -60.0, 6.0, "The same for band 3";
+    banddelay_level4 = 0.0 in -60.0, 6.0, "The same for band 4";
+    banddelay_level5 = 0.0 in -60.0, 6.0, "The same for band 5";
+    banddelay_level6 = 0.0 in -60.0, 6.0, "The same for band 6";
+    banddelay_level7 = 0.0 in -60.0, 6.0, "The same for band 7";
+    banddelay_level8 = 0.0 in -60.0, 6.0, "The same for band 8";
+    banddelay_pan1 = 0.0 in -1.0, 1.0, "Where band 1's echoes are, from left, -1, to right, 1";
+    banddelay_pan2 = 0.0 in -1.0, 1.0, "The same for band 2";
+    banddelay_pan3 = 0.0 in -1.0, 1.0, "The same for band 3";
+    banddelay_pan4 = 0.0 in -1.0, 1.0, "The same for band 4";
+    banddelay_pan5 = 0.0 in -1.0, 1.0, "The same for band 5";
+    banddelay_pan6 = 0.0 in -1.0, 1.0, "The same for band 6";
+    banddelay_pan7 = 0.0 in -1.0, 1.0, "The same for band 7";
+    banddelay_pan8 = 0.0 in -1.0, 1.0, "The same for band 8";
+});
+/// One band of the multiband delay.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct EchoBand {
+    pub steps: f32,
+    pub feedback: f32,
+    pub level: f32,
+    pub pan: f32,
+}
+/// The names of each band's settings: time, feedback, volume and place.
+pub const ECHO_NAMES: [[&str; 4]; ECHO_BANDS] = [
+    ["banddelay_steps1", "banddelay_feedback1", "banddelay_level1", "banddelay_pan1"],
+    ["banddelay_steps2", "banddelay_feedback2", "banddelay_level2", "banddelay_pan2"],
+    ["banddelay_steps3", "banddelay_feedback3", "banddelay_level3", "banddelay_pan3"],
+    ["banddelay_steps4", "banddelay_feedback4", "banddelay_level4", "banddelay_pan4"],
+    ["banddelay_steps5", "banddelay_feedback5", "banddelay_level5", "banddelay_pan5"],
+    ["banddelay_steps6", "banddelay_feedback6", "banddelay_level6", "banddelay_pan6"],
+    ["banddelay_steps7", "banddelay_feedback7", "banddelay_level7", "banddelay_pan7"],
+    ["banddelay_steps8", "banddelay_feedback8", "banddelay_level8", "banddelay_pan8"],
+];
+impl BandDelayFx {
+    pub fn band(&self, i: usize) -> EchoBand {
+        let (steps, feedback, level, pan) = match i {
+            0 => (self.banddelay_steps1, self.banddelay_feedback1, self.banddelay_level1, self.banddelay_pan1),
+            1 => (self.banddelay_steps2, self.banddelay_feedback2, self.banddelay_level2, self.banddelay_pan2),
+            2 => (self.banddelay_steps3, self.banddelay_feedback3, self.banddelay_level3, self.banddelay_pan3),
+            3 => (self.banddelay_steps4, self.banddelay_feedback4, self.banddelay_level4, self.banddelay_pan4),
+            4 => (self.banddelay_steps5, self.banddelay_feedback5, self.banddelay_level5, self.banddelay_pan5),
+            5 => (self.banddelay_steps6, self.banddelay_feedback6, self.banddelay_level6, self.banddelay_pan6),
+            6 => (self.banddelay_steps7, self.banddelay_feedback7, self.banddelay_level7, self.banddelay_pan7),
+            _ => (self.banddelay_steps8, self.banddelay_feedback8, self.banddelay_level8, self.banddelay_pan8),
+        };
+        EchoBand { steps, feedback, level, pan }
+    }
+}
+choices!(ShiftWay { Smooth "Smooth", Sharp "Sharp" });
+settings!(PitchFx {
+    shifter_way: ShiftWay = ShiftWay::Smooth, "Smooth: for chords, melodies and whole mixes. It softens hits a little. Sharp: for drums and single notes, and for hearing a microphone live, because it is much less late";
+    shifter_keep: bool = false, "Keeps the size of the throat or body, so that a voice moved up does not sound like a cartoon. Smooth only";
+    ---
+    shifter_semitones = 0.0 in -24.0, 24.0, "How far it moves the pitch, in semitones. 12 is an octave up";
+    shifter_cents = 0.0 in -100.0, 100.0, "Fine tuning in hundredths of a semitone";
+    shifter_formant = 0.0 in -12.0, 12.0, "Size of the throat or body by itself, in semitones: above 0 is smaller, below 0 bigger. Smooth only";
+    shifter_mix = 1.0 in 0.0, 1.0, "How much of the moved sound to use. Around 0.5 both play, as a harmony";
+    shifter_level = 0.0 in -24.0, 12.0, "Volume of the moved sound in dB";
+});
+settings!(SubFx {
+    ---
+    sub_amount = -6.0 in -60.0, 12.0, "Volume of the octave below against the bass it follows, in dB. -60 is off";
+    sub_from = 110.0 in 60.0, 250.0 log, "Follows the lowest tone below this frequency in Hz. Set it just above the highest bass note: 110 is A2";
+    sub_drive = 0.0 in 0.0, 24.0, "Warm distortion of the octave below, in dB";
+    sub_keep = 0.0 in -24.0, 6.0, "Volume of the bass that was there, in dB. Turn it down to make room";
 });
 settings!(ReverbFx {
     ---
