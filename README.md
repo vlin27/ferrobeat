@@ -103,6 +103,8 @@ Press F1 in the app for the shortcuts.
 - Up to 32 effects on each track, in any order, the same one more than once if you like. Drag to reorder
 - Filter, three-band EQ and a seven-band one with a curve to drag, compressor, multiband compressor, transient shaper,
   limiter, soft clipper, drive, bit crusher, chorus, phaser, tremolo, delay, reverb, width and ducking (sidechain)
+- Pitch shifter that takes whole chords and mixes, with a size for the throat or body and a sharp way for drums; octave
+  below for bass and kicks; and a multiband delay, where eight bands from bass to treble each have echoes of their own
 - EQ and filters, one effect for all shaping of tone: eight exact bands, a tone curve drawn by hand with eight versions to
   blend between, eight filters in a row or side by side with distortion, comb and vowel sounds, and movements, drawn
   patterns, a follower, macro knobs and a pad that turn any of it. With a Character switch, 27 ready-made sounds, a view
@@ -203,6 +205,7 @@ note only reach the built-in instruments, not VST3 ones. VST3 effects always com
 | `src/measured.rs` | What was measured on the real instruments: `struck.bin`, `held.bin` |
 | `src/notes.rs` | Chords, scales and tools that change notes |
 | `src/dsp.rs` | Voices and effects |
+| `src/dsp/extras.rs` | Multiband delay, pitch shifter and octave below |
 | `src/eqfilter.rs`, `src/dsp/eqfilter.rs` | EQ and filters: its settings, and its sound |
 | `src/distortion.rs`, `src/dsp/distortion.rs` | Distortion |
 | `src/movement.rs`, `src/movement.json`, `src/dsp/movement.rs` | Movement, and its drawn patterns |
