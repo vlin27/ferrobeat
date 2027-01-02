@@ -1023,6 +1023,24 @@ impl Player {
 /// Makes a played string about as loud as the other bodies.
 const GUITAR: f32 = 1.0;
 
+/// One low note for a beat, to draw: the body and the low layer, at half the usual rate.
+pub fn sketch(b: &Bass, bpm: f32) -> (Vec<f32>, Vec<f32>) {
+    const RATE: f32 = 24000.0;
+    let mut b = b.clone();
+    b.line.mode = crate::bass::PlayMode::Notes;
+    let ticks = bpm as f64 * PPQ as f64 / 60.0 / RATE as f64;
+    let n = (RATE * 60.0 / bpm.max(20.0)) as usize;
+    let (mut body, mut low) = (vec![[0.0; 2]; n], vec![[0.0; 2]; n]);
+    let mut p = Player::new();
+    // F1, held to just before the end.
+    p.play(Hit { key: 29, vel: 0.8, gate: n as f64 * ticks * 0.96, slide: false, feel: Feel::default() }, 0);
+    for (x, y) in body.chunks_mut(64).zip(low.chunks_mut(64)) {
+        p.render(x, y, &b, &Beat { rate: RATE, ticks, pitch: 0.0 });
+    }
+    let mono = |x: Vec<[f32; 2]>| x.iter().map(|f| (f[0] + f[1]) * 0.5).collect();
+    (mono(body), mono(low))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

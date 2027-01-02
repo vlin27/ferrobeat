@@ -1,11 +1,12 @@
 //! The Strings, guitar and keys instrument on the screen, one tab at a time. Every knob is in one list, which also
 //! names them for links.
 
-use super::mixer;
-use super::shared::{round, section, *};
+use super::face;
+use super::plain::{flow, section};
+use super::shared::{round, *};
 use super::widgets::*;
 use super::*;
-use crate::bass::{Character, fits};
+use crate::bass::fits;
 use crate::measured::{Body, Breath};
 use crate::motion::{Link, MAX_LINKS, Source};
 use crate::strings_keys::{self as keys, linkable, *};
@@ -416,28 +417,23 @@ fn pick_knob(ui: &mut Ui, i: usize, to: &mut String, fx: &[(String, String)]) {
     });
 }
 
-/// One character for the whole sound.
-pub fn all_character(ui: &mut Ui, c: &mut Core) {
-    let now = c.character();
-    ComboBox::from_id_salt("character").width(92.0).selected_text(now.map_or("Mixed", Character::label)).show_ui(ui, |ui| {
-        for x in Character::ALL {
-            if ui.selectable_label(now == Some(*x), x.label()).clicked() {
-                c.set_character(*x);
-            }
-        }
-    }).response.on_hover_text("Character: the kind of maths behind the sound. The knobs stay where they are.\nClean is exact, Warm is round like a valve amplifier, Vintage sags like old gear, Aggressive is hard and bright.\nIt colours each note, the pickup, the wah and the amplifier");
-}
-
 impl App {
     pub fn strings_keys(&mut self, ui: &mut Ui) {
         let ch = self.channel;
         let inserts: Vec<String> = self.project.inserts.iter().map(|i| i.name.clone()).collect();
-        let Some(Instrument::StringsKeys(c)) = self.project.channels.get_mut(ch).map(|c| &mut c.instrument) else { return };
+        if !matches!(self.project.channels.get(ch).map(|c| &c.instrument), Some(Instrument::StringsKeys(_))) {
+            return;
+        }
+        let (all, now) = self.ready_sounds();
+        let track = self.project.channels[ch].name.clone();
+        let Instrument::StringsKeys(c) = &mut self.project.channels[ch].instrument else { return };
         let id = Id::unique(("strings keys look", ch));
         let mut tab = ui.data(|d| d.get_temp::<Tab>(id)).unwrap_or_default();
-        ui.horizontal_wrapped(|ui| {
-            for (t, name, tip) in TABS {
-                ui.selectable_value(&mut tab, *t, *name).on_hover_text(*tip);
+        face::dress(ui, face::STRINGS);
+        let to = face::head(ui, face::STRINGS, Some(&track), id, c, &large::picks(&all), now, |_, _| {});
+        face::tabs(ui, &mut tab, TABS, |ui| {
+            if let Some(x) = face::characters(ui, c.character(), "Character") {
+                c.set_character(x);
             }
         });
         ui.horizontal_wrapped(|ui| {
@@ -445,9 +441,6 @@ impl App {
             for e in Engine::ALL {
                 ui.selectable_value(&mut c.knobs.sound.engine, *e, e.label());
             }
-            ui.add_space(6.0);
-            ui.label(RichText::new("Character").color(DIM));
-            all_character(ui, c);
         });
         let at = Place { ch, head: "" };
         if let Some((to, from)) = take_link(ui.ctx())
@@ -456,7 +449,7 @@ impl App {
         {
             c.motion.links.push(Link { from, by: Source::Always, to, amount: 0.2 });
         }
-        ui.push_id(("strings keys", tab as u8), |ui| match tab {
+        face::page(ui, ("strings keys", tab as u8), false, |ui| match tab {
             Tab::Sound | Tab::Playing | Tab::Body => {
                 let mut first = Core::default();
                 flow(ui, |ui| {
@@ -494,29 +487,21 @@ impl App {
                         }
                     }
                 }
-                movement(ui, at, &mut c.motion, "Or right-click a knob to link it", |_| {}, |ui, i, to| pick_knob(ui, i, to, &fx));
+                movement(ui, at, &mut c.motion, "Or right-click a knob to link it", None, |ui, i, to| pick_knob(ui, i, to, &fx));
             }
             Tab::Patterns => {
                 let ready = || crate::strings_keys_presets::riffs().iter().map(|r| (r.name.as_str(), r.about.as_str(), &r.what)).collect();
                 pattern(ui, at, &mut c.line, &mut c.patterns, ready);
             }
             Tab::Effects => {
-                mixer::chain(ui, &mut c.fx, &mut self.slot, fits);
-                ui.separator();
-                ui.horizontal_wrapped(|ui| match c.fx.iter_mut().find(|s| s.id == self.slot) {
-                    Some(s) => {
-                        if !s.on {
-                            ui.set_opacity(0.5);
-                        }
-                        ui.push_id(s.id, |ui| mixer::effect(ui, Owner::Inner(ch, s.id), &mut s.effect, &inserts));
-                    }
-                    None => {
-                        ui.label(RichText::new("These effects belong to this instrument. Effects before, on the tab Body and amp, says how many come before the amplifier.").color(DIM));
-                    }
-                });
+                let hint = "These effects belong to this instrument. Effects before, on the tab Body and amp, says how many come before the amplifier.";
+                effects(ui, &mut c.fx, &mut self.slot, fits, hint, |s| Owner::Inner(ch, s), &inserts, |_| {});
             }
         });
         ui.data_mut(|d| d.insert_temp(id, tab));
+        if let Some(i) = to {
+            self.use_sound(all[i]);
+        }
     }
 }
 

@@ -10,6 +10,7 @@ mod drums;
 mod distortion;
 mod echoroom;
 mod eqfilter;
+mod face;
 mod loudness;
 mod heads;
 mod icons;
@@ -20,6 +21,7 @@ mod open;
 mod moves;
 mod panels;
 mod piano;
+mod plain;
 mod playlist;
 mod plugins;
 mod rack;
@@ -907,7 +909,7 @@ impl App {
         self.pattern = self.pattern.min(self.project.patterns.len() - 1);
     }
     fn replace(&mut self, p: Project, path: Option<PathBuf>) {
-        large::forget(&self.ctx);
+        face::forget(&self.ctx);
         self.set_playing_quiet();
         self.retire_plugins();
         self.forget_backup();
@@ -1056,7 +1058,7 @@ impl App {
             let before = self.project.channels.len();
             self.new_track(&name, Instrument::SuperSampler(Box::default()));
             if self.project.channels.len() > before {
-                self.editor = Editor::Sampler;
+                face::set_apart(&self.ctx, Some(face::Apart::Instrument));
                 self.take_recordings(self.channel, vec![p], None, false);
             }
         }
@@ -1779,7 +1781,7 @@ impl eframe::App for App {
             (Some(r), Some(p)) if r.contains(p) => wavs.iter().for_each(|w| self.add_audio(w, None, 0)),
             // Into the Sampler that is open.
             _ if !wavs.is_empty()
-                && self.editor == Editor::Sampler
+                && face::apart(&ctx) == Some(face::Apart::Instrument)
                 && matches!(self.project.channels.get(self.channel).map(|c| &c.instrument), Some(Instrument::SuperSampler(_))) =>
             {
                 self.take_recordings(self.channel, wavs, None, false);
@@ -1800,6 +1802,7 @@ impl eframe::App for App {
         // For the effects that draw the sound they work on.
         ctx.data_mut(|d| d.insert_temp(Id::unique("shared"), self.shared.clone()));
         ctx.data_mut(|d| d.insert_temp(Id::unique("bpm"), self.project.bpm));
+        ctx.data_mut(|d| d.insert_temp(Id::unique("rate"), self.audio.as_ref().map_or(48000.0, |a| a.rate as f32)));
         let names: Arc<Vec<String>> = Arc::new(self.project.channels.iter().map(|c| c.name.clone()).collect());
         ctx.data_mut(|d| d.insert_temp(Id::unique("channels"), names));
         self.shortcuts(&ctx);

@@ -1,7 +1,9 @@
 //! Voice on the screen.
 
-use super::large::{header, level_db, take_link, turn, window_button};
-use super::moves::{Named, block, group, macros, movement, ready_sketch};
+use super::face;
+use super::large::{character, header, level_db, look_id, take_link, turn};
+use super::moves::{Named, macros, movement};
+use super::plain::{block, group, ready_sketch};
 use super::widgets::*;
 use super::*;
 use crate::bass::Character;
@@ -64,14 +66,19 @@ fn knobs(ui: &mut Ui, owner: Owner, x: &mut Voice, list: &[(&str, &str, Fmt)]) {
 }
 
 pub fn show(ui: &mut Ui, owner: Owner, x: &mut Voice, inserts: &[String]) {
-    let id = Id::unique("look").with(format!("{owner:?}"));
+    let id = look_id(owner);
     let mut tab = ui.data(|d| d.get_temp::<Tab>(id)).unwrap_or_default();
     take_link(ui, owner, &mut x.motion);
-    ui.vertical(|ui| {
-        ui.spacing_mut().item_spacing = vec2(6.0, 5.0);
-        header(ui, x, id);
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing.x = 1.0;
+    face::dress(ui, face::VOICE);
+    header(ui, owner, x, id, face::VOICE);
+    face::tabs(ui, &mut tab, &[
+        (Tab::Tune, "In tune", "Puts the voice in tune, moves it, and changes the size of the throat"),
+        (Tab::Harmony, "Harmony", "Up to four more voices that sing along"),
+        (Tab::Robot, "Robot", "A synth that speaks the words, known as a vocoder"),
+        (Tab::Movement, "Movement", "What turns knobs by itself: wobbles, drawn patterns, the loudness of the sound, macro knobs and the pad"),
+    ], |ui| character(ui, x, "Character"));
+    face::page(ui, tab as u8, matches!(owner, Owner::Inner(..)), |ui| {
+        group(ui, "The whole effect", |ui| {
             knobs(ui, owner, x, &[("mix", "Mix", pct), ("level", "Volume", level_db), ("low_cut", "Low cut", below), ("soften", "Soften s", pct)]);
             let used = x.sound.whole.soften > 0.0;
             turn(ui, owner, x, "soften_from", "From", hz, used);
@@ -85,18 +92,7 @@ pub fn show(ui: &mut Ui, owner: Owner, x: &mut Voice, inserts: &[String]) {
                     choose(ui, "lowest", &mut x.sound.whole.lowest, Lowest::ALL, Lowest::label);
                 });
             });
-            window_button(ui, owner);
             macros(ui, owner, &mut x.motion, false);
-        });
-        ui.horizontal_wrapped(|ui| {
-            for (t, name, tip) in [
-                (Tab::Tune, "In tune", "Puts the voice in tune, moves it, and changes the size of the throat"),
-                (Tab::Harmony, "Harmony", "Up to four more voices that sing along"),
-                (Tab::Robot, "Robot", "A synth that speaks the words, known as a vocoder"),
-                (Tab::Movement, "Movement", "What turns knobs by itself: wobbles, drawn patterns, the loudness of the sound, macro knobs and the pad"),
-            ] {
-                ui.selectable_value(&mut tab, t, name).on_hover_text(tip);
-            }
         });
         match tab {
             Tab::Tune => tune(ui, owner, x, id),

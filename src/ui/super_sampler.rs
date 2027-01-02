@@ -1,12 +1,13 @@
 //! The Sampler on the screen: its recordings as waves to trim, loop and cut, where they lie on the keys, clouds of
 //! grains, and the record under a hand.
 
-use super::mixer;
-use super::shared::{round, section, *};
+use super::face;
+use super::plain::{flow, section};
+use super::shared::{round, *};
 use super::widgets::*;
 use super::*;
 use crate::banks;
-use crate::bass::{Character, fits};
+use crate::bass::fits;
 use crate::editing::Step;
 use crate::motion::{Link, MAX_LINKS, Source};
 use crate::recordings::{self, Order, Spread};
@@ -352,18 +353,6 @@ fn pick_knob(ui: &mut Ui, i: usize, to: &mut String, fx: &[(String, String)]) {
     });
 }
 
-/// One character for the whole sound.
-pub fn all_character(ui: &mut Ui, s: &mut SuperSampler) {
-    let now = s.character();
-    ComboBox::from_id_salt("character").width(92.0).selected_text(now.map_or("Mixed", Character::label)).show_ui(ui, |ui| {
-        for x in Character::ALL {
-            if ui.selectable_label(now == Some(*x), x.label()).clicked() {
-                s.set_character(*x);
-            }
-        }
-    }).response.on_hover_text("Character: the kind of maths behind the sound. The knobs stay where they are.\nClean leaves the recording untouched, Warm is like tape, Vintage like an early 12-bit sampler, Aggressive is clipped hard");
-}
-
 fn dim(ui: &mut Ui, t: &str) {
     ui.add(Label::new(RichText::new(t).color(DIM)).wrap());
 }
@@ -372,7 +361,12 @@ impl App {
     pub fn super_sampler(&mut self, ui: &mut Ui) {
         let ch = self.channel;
         let inserts: Vec<String> = self.project.inserts.iter().map(|i| i.name.clone()).collect();
-        let Some(Instrument::SuperSampler(s)) = self.project.channels.get_mut(ch).map(|c| &mut c.instrument) else { return };
+        if !matches!(self.project.channels.get(ch).map(|c| &c.instrument), Some(Instrument::SuperSampler(_))) {
+            return;
+        }
+        let (all, now) = self.ready_sounds();
+        let track = self.project.channels[ch].name.clone();
+        let Instrument::SuperSampler(s) = &mut self.project.channels[ch].instrument else { return };
         let id = Id::unique(("sampler look", ch));
         let mut look = ui.data(|d| d.get_temp::<Look>(id)).unwrap_or_default();
         // Show what was just loaded or recorded.
@@ -384,9 +378,9 @@ impl App {
         let sound = s.recs.get(look.rec).and_then(|r| self.recs.get(&r.set.path).cloned().flatten());
         let taking = self.sampler.take.is_some();
         let (mut ask, mut play) = (None, None);
-        ui.spacing_mut().item_spacing.y = 5.0;
-        ui.horizontal_wrapped(|ui| {
-            for (t, name, tip) in [
+        face::dress(ui, face::SAMPLER);
+        let to = face::head(ui, face::SAMPLER, Some(&track), id, s, &large::picks(&all), now, |_, _| {});
+        face::tabs(ui, &mut look.tab, &[
                 (Tab::Sample, "Sample", "The recording: trim it, loop it, bring it into time, edit it"),
                 (Tab::Slices, "Slices", "Cut it into pieces, one on each key"),
                 (Tab::Keys, "Keys", "Many recordings: which keys and which touch play which"),
@@ -395,15 +389,14 @@ impl App {
                 (Tab::Sound, "Sound", "Filters, volume and pitch of each note, and the grit of old machines"),
                 (Tab::Movement, "Movement", "What turns knobs by itself: wobbles, envelopes, macro knobs and the pad"),
                 (Tab::Effects, "Effects", "Echo, reverb and more, inside this instrument"),
-            ] {
-                ui.selectable_value(&mut look.tab, t, name).on_hover_text(tip);
+        ], |ui| {
+            if let Some(x) = face::characters(ui, s.character(), "Character") {
+                s.set_character(x);
             }
         });
         ui.horizontal_wrapped(|ui| {
             ui.label(RichText::new("Keys play").color(DIM));
             choose(ui, "play", &mut s.knobs.sound.play, Play::ALL, Play::label);
-            ui.label(RichText::new("Character").color(DIM));
-            all_character(ui, s);
             ui.menu_button("Load", |ui| load_menu(ui, &mut ask));
             let mut on = taking;
             let tip = "Record a microphone or instrument straight into this Sampler. The input is under Options, Audio settings";
@@ -451,7 +444,8 @@ impl App {
             s.motion.links.push(Link { from, by: Source::Always, to, amount: 0.2 });
         }
         let x = sound.as_ref().map(|r| &*r.sound).filter(|x| !x.frames.is_empty());
-        ui.push_id(("sampler", look.tab as u8), |ui| match look.tab {
+        let tab = look.tab;
+        face::page(ui, ("sampler", tab as u8), false, |ui| match tab {
             Tab::Sample => sample(ui, ch, s, x, &mut look, &mut ask, &mut play),
             Tab::Slices => slices(ui, ch, s, x, &mut look, &mut ask, &mut play),
             Tab::Keys => keys(ui, ch, s, &mut look, &mut ask, &mut play),
@@ -467,20 +461,11 @@ impl App {
                         }
                     }
                 }
-                movement(ui, Place { ch, head: "" }, &mut s.motion, "Or right-click a knob to link it", |_| {}, |ui, i, to| pick_knob(ui, i, to, &fx));
+                movement(ui, Place { ch, head: "" }, &mut s.motion, "Or right-click a knob to link it", None, |ui, i, to| pick_knob(ui, i, to, &fx));
             }
             Tab::Effects => {
-                mixer::chain(ui, &mut s.fx, &mut self.slot, fits);
-                ui.separator();
-                ui.horizontal_wrapped(|ui| match s.fx.iter_mut().find(|x| x.id == self.slot) {
-                    Some(x) => {
-                        if !x.on {
-                            ui.set_opacity(0.5);
-                        }
-                        ui.push_id(x.id, |ui| mixer::effect(ui, Owner::Inner(ch, x.id), &mut x.effect, &inserts));
-                    }
-                    None => dim(ui, "These effects belong to this Sampler. Links on the Movement tab can turn their knobs."),
-                });
+                let hint = "These effects belong to this Sampler. Links on the Movement tab can turn their knobs.";
+                effects(ui, &mut s.fx, &mut self.slot, fits, hint, |x| Owner::Inner(ch, x), &inserts, |_| {});
             }
         });
         if !ui.input(|i| i.pointer.any_down()) {
@@ -488,6 +473,9 @@ impl App {
         }
         let rec = look.rec;
         ui.data_mut(|d| d.insert_temp(id, look));
+        if let Some(i) = to {
+            self.use_sound(all[i]);
+        }
         if let Some(k) = play {
             self.test_key(ui, k);
         }
