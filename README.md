@@ -18,7 +18,7 @@ On Linux, the file windows need `xdg-desktop-portal` or `zenity`. Most desktops 
 ### On a Mac
 
 It works on Macs with Apple silicon (M1 and later) and with Intel. Open the app called Terminal and paste these lines
-one at a time:
+one at a time. Step 3 only works for people who have access to this repository:
 
 1. Apple's build tools. A window asks to install them. Wait until it says it is done.
 
