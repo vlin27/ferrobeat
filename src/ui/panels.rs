@@ -54,12 +54,17 @@ impl<'a> Maker<'a> {
 /// A family without the plugin in front of it: "Bass: wobble" is "Wobble" when it stands under Bass.
 fn family_name(group: &str) -> String {
     match group.split_once(": ") {
-        Some((of, rest)) if of != "Genre" => {
+        Some((_, rest)) => {
             let mut c = rest.chars();
             c.next().map_or(String::new(), |a| a.to_uppercase().chain(c).collect())
         }
-        _ => group.into(),
+        None => group.into(),
     }
+}
+/// Whether a word of a name begins like this, so that "piano" finds "Pianos" but not "Amapiano".
+fn begins(name: &str, q: &str) -> bool {
+    let name = name.to_lowercase();
+    name.match_indices(q).any(|(i, _)| !name[..i].ends_with(char::is_alphanumeric))
 }
 /// The mark of the plugin that an instrument is. The small ones borrow that of the large one nearest to them.
 fn face_of(i: &Instrument) -> Option<face::Face> {
@@ -149,8 +154,9 @@ fn fold(ui: &mut Ui, name: &str, count: usize, open: bool, has: bool, maker: Opt
     let n = p.text(pos2(r.right() - 6.0, c.y), Align2::RIGHT_CENTER, count, FontId::proportional(11.5), DIM);
     let font = if has || maker.is_some() { bold(13.0) } else { FontId::proportional(13.0) };
     let text = short(&p, name, font, TEXT, n.left() - 6.0 - left);
+    let cut = text.elided;
     p.galley(pos2(left, c.y - text.size().y / 2.0), text, TEXT);
-    resp
+    if cut { resp.on_hover_text(name) } else { resp }
 }
 
 /// A panel's bar of tabs and tools.
@@ -494,12 +500,17 @@ impl App {
         let (mut put, mut new, mut gone) = (None, None, None);
         ScrollArea::vertical().id_salt("sounds").auto_shrink([false, false]).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 1.0;
-            for maker in makers(&self.settings.presets).iter() {
+            let mut list = makers(&self.settings.presets);
+            if !q.is_empty() {
+                // A plugin that is called so comes before those that only have such a sound.
+                list.sort_by_key(|m| !begins(&m.name, &q));
+            }
+            for maker in &list {
                 // The name of a plugin or a family finds all of it, so "drum" shows the kits.
-                let all = maker.name.to_lowercase().contains(&q);
+                let all = begins(&maker.name, &q);
                 let found: Vec<(&Family, Vec<&presets::Preset>)> = (maker.families.iter())
                     .map(|f| {
-                        let all = all || f.name.to_lowercase().contains(&q);
+                        let all = all || begins(&f.name, &q);
                         (f, f.sounds.iter().copied().filter(|p| all || p.name.to_lowercase().contains(&q)).collect::<Vec<_>>())
                     })
                     .filter(|f| !f.1.is_empty())
@@ -624,6 +635,7 @@ mod tests {
         names.dedup();
         assert_eq!((count, names.len()), (presets::all().len() + 1, presets::all().len() + 1));
         assert!(list.iter().any(|m| m.name == KITS) && list[0].large);
-        assert_eq!((family_name("Bass: wobble"), family_name("Genre: techno")), ("Wobble".into(), "Genre: techno".into()));
+        assert_eq!((family_name("Bass: wobble"), family_name("Pianos")), ("Wobble".into(), "Pianos".into()));
+        assert!(begins("Electric pianos", "piano") && begins("Pianos", "") && !begins("Amapiano", "piano"));
     }
 }
