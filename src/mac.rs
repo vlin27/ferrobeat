@@ -67,7 +67,7 @@ pub fn draw_here() {
         let now: Option<Retained<AnyObject>> = msg_send![class!(NSOpenGLContext), currentContext];
         OWN.with(|own| {
             if let Some(own) = own.get_or_init(|| now.clone())
-                && now.as_ref() != Some(own)
+                && now.is_none_or(|n| !std::ptr::eq(&*n, &**own))
             {
                 let _: () = msg_send![&**own, makeCurrentContext];
             }
