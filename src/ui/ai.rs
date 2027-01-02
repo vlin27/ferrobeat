@@ -416,6 +416,8 @@ impl App {
             "output": or(&s.output), "outputs": self.devices, "input": or(&s.input), "inputs": self.inputs, "buffer": s.buffer,
             "sound": match &self.audio { Ok(a) => format!("{} at {} Hz", a.device, a.rate), Err(e) => format!("none: {e}") },
             "midi_keyboards": self.audio.as_ref().map(|a| a.midi_ports.clone()).unwrap_or_default(),
+            "midi_in_use_elsewhere": self.audio.as_ref().map(|a| a.midi_busy.clone()).unwrap_or_default(),
+            "midi_knob_moved_last": self.links.last.map(|(c, n, v)| json!({"control": n, "midi_channel": c + 1, "value": v})),
             "sample_folders": s.sample_folders, "saved_sounds": s.presets.iter().map(|p| &p.name).collect::<Vec<_>>(),
             "recording": "Only the person can start recording from a microphone or keyboard."
         })

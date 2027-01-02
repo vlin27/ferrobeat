@@ -437,12 +437,16 @@ impl Widget for Knob<'_> {
                 if ui.button("Automate").clicked() {
                     ui.ctx().data_mut(|d| d.insert_temp::<Request>(Id::NULL, Some((o.target(n), None))));
                 }
+                midi_item(ui, "", o.target(n));
             });
             if self.links == Some(true) {
                 tip += "\nThe ring means a link turns it, see Movement";
             }
             tip +=
-                if curve.is_some() { "\nThe blue dot means a curve controls it" } else { "\nRight-click to automate" };
+                if curve.is_some() { "\nThe blue dot means a curve controls it" } else { "\nRight-click to automate it or link a MIDI knob" };
+            if let Some((_, knob)) = midi_news(ui.ctx()).iter().find(|(t, _)| o.owns(t, n)) {
+                tip += &format!("\nMIDI {knob} turns it");
+            }
         }
         r.on_hover_text(tip)
     }
@@ -550,7 +554,40 @@ pub fn automate_menu(r: &Response, what: impl Fn() -> (Target, Option<f32>)) {
         if ui.button("Automate").clicked() {
             ui.ctx().data_mut(|d| d.insert_temp::<Request>(Id::NULL, Some(what())));
         }
+        midi_item(ui, "", what().0);
     });
+}
+
+/// What a menu asks about the knobs of MIDI controllers.
+#[derive(Clone)]
+pub enum MidiRequest {
+    Link(Target),
+    Unlink(Target),
+}
+type MidiNews = Arc<Vec<(Target, String)>>;
+/// Which settings a MIDI knob turns, and the name of the knob.
+pub fn tell_midi(ctx: &Context, now: Vec<(Target, String)>) {
+    ctx.data_mut(|d| d.insert_temp::<MidiNews>(Id::unique("midi"), Arc::new(now)));
+}
+fn midi_news(ctx: &Context) -> MidiNews {
+    ctx.data(|d| d.get_temp(Id::unique("midi"))).unwrap_or_default()
+}
+pub fn take_midi(ctx: &Context) -> Option<MidiRequest> {
+    ctx.data_mut(|d| d.remove_temp::<Option<MidiRequest>>(Id::unique("midi"))).flatten()
+}
+/// The lines of a right-click menu that link a setting to a MIDI knob. `way` tells two settings in one menu apart.
+pub fn midi_item(ui: &mut Ui, way: &str, t: Target) {
+    let ask = |ctx: &Context, r| ctx.data_mut(|d| d.insert_temp::<Option<MidiRequest>>(Id::unique("midi"), Some(r)));
+    let all = midi_news(ui.ctx());
+    let knob = all.iter().find(|x| x.0 == t).map(|x| &x.1);
+    if ui.button(format!("Link {way}to {} MIDI knob", if knob.is_some() { "another" } else { "a" })).clicked() {
+        ask(ui.ctx(), MidiRequest::Link(t.clone()));
+    }
+    if let Some(k) = knob
+        && ui.button(format!("Unlink {way}from MIDI {k}")).clicked()
+    {
+        ask(ui.ctx(), MidiRequest::Unlink(t));
+    }
 }
 pub fn ask(ctx: &Context, t: Target) {
     ctx.data_mut(|d| d.insert_temp::<Request>(Id::NULL, Some((t, None))));

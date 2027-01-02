@@ -139,7 +139,7 @@ fn fader(ui: &mut Ui, id: Id, r: Rect, v: &mut f32, levels: [f32; 2], name: &str
     }
     let value = fader_db(*v);
     resp.widget_info(|| WidgetInfo::slider(true, *v as f64, name));
-    resp.on_hover_text(format!("{name}: {value}\nDouble-click to reset, right-click to automate"))
+    resp.on_hover_text(format!("{name}: {value}\nDouble-click to reset, right-click to automate or link a MIDI knob"))
 }
 
 impl App {

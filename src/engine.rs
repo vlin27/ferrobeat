@@ -437,6 +437,8 @@ pub enum Cmd {
         key: u8,
     },
     Panic,
+    /// Bends all notes of a channel by this many semitones, until told otherwise.
+    Bend { channel: usize, by: f32 },
     /// Plays a sound by itself. The sender keeps a copy, so it is never freed here.
     Preview(Option<Arc<Sample>>),
 }
@@ -461,6 +463,8 @@ pub struct Shared {
     pub midi_channel: AtomicUsize,
     /// The last key pressed on a MIDI keyboard, or 255 once it is read.
     pub last_key: AtomicU8,
+    /// Knobs of MIDI controllers that moved, for the UI to read. The audio thread never takes this lock.
+    turned: Mutex<Vec<crate::controller::Moved>>,
     /// When the first sound after the last Play reaches the speakers, on the clock of `record::clock`.
     pub started: AtomicU64,
     /// The sample rate of an input to play through the mixer, or zero, and the insert it goes to.
@@ -512,6 +516,7 @@ impl Default for Shared {
             voices: Default::default(),
             midi_channel: Default::default(),
             last_key: AtomicU8::new(u8::MAX),
+            turned: Default::default(),
             started: Default::default(),
             mic_rate: Default::default(),
             mic_insert: Default::default(),
@@ -526,6 +531,18 @@ impl Default for Shared {
     }
 }
 impl Shared {
+    pub fn turned(&self, k: crate::controller::Moved) {
+        if let Ok(mut t) = self.turned.lock() {
+            // Nobody reads them while the window sleeps, and then the latest are the ones that count.
+            if t.len() >= 4096 {
+                t.drain(..2048);
+            }
+            t.push(k);
+        }
+    }
+    pub fn take_turned(&self) -> Vec<crate::controller::Moved> {
+        self.turned.lock().map(|mut t| std::mem::take(&mut *t)).unwrap_or_default()
+    }
     pub fn pos(&self) -> f64 {
         f64::from_bits(self.pos.load(Relaxed))
     }
@@ -667,6 +684,37 @@ pub struct Engine {
     ease: bool,
     preview: Option<Arc<Sample>>,
     preview_pos: f64,
+    bend: Bend,
+}
+
+/// The pitch bend wheel.
+#[derive(Default)]
+struct Bend {
+    channel: usize,
+    /// Where the wheel is, and how far the sound has followed, in semitones.
+    goal: f32,
+    now: f32,
+    /// For how many more chunks a plugin is told. One that is busy misses some.
+    tell: u32,
+}
+impl Bend {
+    fn set(&mut self, channel: usize, by: f32) {
+        if self.channel != channel {
+            *self = Bend { channel, ..Bend::default() };
+        }
+        (self.goal, self.tell) = (by, 50);
+    }
+    /// Follows the wheel within a few milliseconds, since it moves in steps.
+    fn step(&mut self, secs: f32) {
+        self.tell = self.tell.saturating_sub(1);
+        self.now += (self.goal - self.now) * (1.0 - (-secs / 0.006).exp());
+        if (self.goal - self.now).abs() < 0.002 {
+            self.now = self.goal;
+        }
+    }
+    fn of(&self, channel: usize) -> f32 {
+        if channel == self.channel { self.now } else { 0.0 }
+    }
 }
 
 /// While this lives, the processor rounds vanishingly small numbers to zero. Working on them exactly
@@ -782,6 +830,7 @@ impl Engine {
             ease: false,
             preview: None,
             preview_pos: 0.0,
+            bend: Bend::default(),
         };
         (e, Remote { cmds, trash, recorded, mic: Arc::new(Mutex::new(mic_tx)) }, midi)
     }
@@ -998,6 +1047,7 @@ impl Engine {
                     self.release_all();
                 }
             }
+            Cmd::Bend { channel, by } => self.bend.set(channel, by),
             Cmd::Preview(s) => {
                 self.preview = s;
                 self.preview_pos = 0.0;
@@ -1171,6 +1221,7 @@ impl Engine {
         let n = out.len();
         self.automate();
         let rate = self.rate;
+        self.bend.step(n as f32 / rate);
         let bpm = self.song.project.bpm;
         let tempo = &self.song.tempo[self.song_mode as usize];
         let secs = tempo.secs(self.pos);
@@ -1223,17 +1274,19 @@ impl Engine {
             let from = std::mem::replace(&mut self.ch_gain[ci], to);
             let mut tmp = [[0.0f32; 2]; CHUNK];
             let mut any = false;
+            let pitch = c.pitch + self.bend.of(ci);
             if let Some(node) = song.nodes.get(ci).and_then(|n| n.as_ref()) {
                 any = true;
                 let mine = self.voices.iter_mut().filter(|v| v.active && v.channel == ci).take(sounding[ci]);
-                node.play(wait, &mut tmp[..n], now, tps, mine, reset);
+                let bend = (self.bend.channel == ci && self.bend.tell > 0).then_some(self.bend.now);
+                node.play(wait, &mut tmp[..n], now, tps, mine, bend, reset);
             } else if let Instrument::Bass(b) = &c.instrument {
                 let Some(own) = self.own.get_mut(ci) else { continue };
                 let Some(player) = &mut own.player else { continue };
                 // Echoes go on after the last note.
                 any = player.busy() || own.fx.iter().any(FxState::rings);
                 let mut low = [[0.0f32; 2]; CHUNK];
-                player.render(&mut tmp[..n], &mut low[..n], b, &Beat { rate, ticks: tps, pitch: c.pitch });
+                player.render(&mut tmp[..n], &mut low[..n], b, &Beat { rate, ticks: tps, pitch });
                 let add = |to: &mut [[f32; 2]]| {
                     to.iter_mut().zip(&low).for_each(|(t, l)| (t[0], t[1]) = (t[0] + l[0], t[1] + l[1]));
                 };
@@ -1263,14 +1316,14 @@ impl Engine {
                 let pos = self.playing.then_some(self.at);
                 let scene = Scene { rate, bpm, pos, ticks: tps, key: &[] };
                 // Even in silence, so that what never starts over keeps running.
-                player.render(&mut tmp[..n], s, &Beat { rate, ticks: tps, pitch: c.pitch }, &scene);
+                player.render(&mut tmp[..n], s, &Beat { rate, ticks: tps, pitch }, &scene);
                 any |= player.busy();
             } else if let Instrument::StringsKeys(s) = &c.instrument {
                 let Some(player) = self.own.get_mut(ci).and_then(|o| o.strings.as_mut()) else { continue };
                 any = player.busy();
                 let pos = self.playing.then_some(self.at);
                 let scene = Scene { rate, bpm, pos, ticks: tps, key: &[] };
-                player.render(&mut tmp[..n], s, &Beat { rate, ticks: tps, pitch: c.pitch }, &scene);
+                player.render(&mut tmp[..n], s, &Beat { rate, ticks: tps, pitch }, &scene);
                 any |= player.busy();
             } else if let Instrument::SuperSampler(s) = &c.instrument {
                 let Some(player) = self.own.get_mut(ci).and_then(|o| o.sampler.as_mut()) else { continue };
@@ -1278,7 +1331,7 @@ impl Engine {
                 let pos = self.playing.then_some(self.at);
                 let scene = Scene { rate, bpm, pos, ticks: tps, key: &[] };
                 let recs = song.recs.get(ci).map_or(&[][..], |v| v);
-                player.render(&mut tmp[..n], s, recs, &Beat { rate, ticks: tps, pitch: c.pitch }, &scene);
+                player.render(&mut tmp[..n], s, recs, &Beat { rate, ticks: tps, pitch }, &scene);
                 any |= player.busy();
             } else if let Instrument::Drums(d) = &c.instrument {
                 let Some(own) = self.own.get_mut(ci) else { continue };
@@ -1287,7 +1340,7 @@ impl Engine {
                 own.outs.iter_mut().for_each(|o| o.buf[..n].fill([0.0; 2]));
                 let layers = song.layers.get(ci).map_or(&[][..], |l| l);
                 let mut kicks = [[0.0f32; 2]; CHUNK];
-                kit.render(&mut tmp[..n], &mut own.outs, &mut kicks[..n], d, layers, &Beat { rate, ticks: tps, pitch: c.pitch });
+                kit.render(&mut tmp[..n], &mut own.outs, &mut kicks[..n], d, layers, &Beat { rate, ticks: tps, pitch });
                 let scene = Scene { rate, bpm, pos: self.playing.then_some(self.at), ticks: tps, key: &[] };
                 for (slot, state) in d.fx.iter().zip(&mut own.fx) {
                     if any && slot.on && slot.id == state.id && slot.effect.kind() == state.kind {
@@ -1307,7 +1360,7 @@ impl Engine {
                 }
             } else {
                 let sample = song.samples.get(ci).and_then(|s| s.as_ref());
-                let play = Play { ins: &c.instrument, sample, rate, ticks: tps, pitch: c.pitch };
+                let play = Play { ins: &c.instrument, sample, rate, ticks: tps, pitch };
                 for v in self.voices.iter_mut().filter(|v| v.active && v.channel == ci).take(sounding[ci]) {
                     any = true;
                     v.render(&mut tmp[..n], &play);
@@ -2004,6 +2057,30 @@ mod tests {
         // A slide with nothing to bend is silent.
         let b = synth(vec![slide], |_| {});
         assert!(b.iter().all(|f| f[0].abs() < 1e-4));
+    }
+
+    #[test]
+    fn the_wheel_bends_what_sounds_on_its_channel() {
+        let sine = Synth { wave_a: Wave::Sine, mix: 0.0, sustain: 1.0, cutoff: 18000.0, env_amount: 0.0, ..Synth::default() };
+        for ins in [Instrument::Synth(sine), Instrument::SuperSynth(Box::default())] {
+            let name = format!("{ins:?}").chars().take(12).collect::<String>();
+            let mut p = Project::empty();
+            let c = p.add_channel("S", ins);
+            let (mut e, _remote, mut midi) = Engine::new(48000.0, song(&p), Arc::default());
+            let mut hear = |cmd: Option<Cmd>, n: usize| {
+                cmd.into_iter().for_each(|c| drop(midi.push(c)));
+                let mut out = vec![[0.0f32; 2]; n];
+                e.process(&mut out);
+                pitch(&out[n - 24000..]) as f32
+            };
+            let flat = hear(Some(Cmd::NoteOn { channel: c, key: 57, vel: 0.8 }), 30000);
+            let up = hear(Some(Cmd::Bend { channel: c, by: 2.0 }), 26000);
+            assert!((12.0 * (up / flat).log2() - 2.0).abs() < 0.1, "{name}: {flat} {up}");
+            let back = hear(Some(Cmd::Bend { channel: c, by: 0.0 }), 26000);
+            assert!((12.0 * (back / flat).log2()).abs() < 0.1, "{name}: {flat} {back}");
+            let other = hear(Some(Cmd::Bend { channel: c + 1, by: 2.0 }), 26000);
+            assert!((12.0 * (other / flat).log2()).abs() < 0.1, "{name}: {flat} {other}");
+        }
     }
 
     #[test]

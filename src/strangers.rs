@@ -60,7 +60,7 @@ impl Finder {
         self.part::<Project>(
             "The song",
             file,
-            &["channels", "patterns", "clips", "curves", "audio", "inserts", "lanes", "sections"],
+            &["channels", "patterns", "clips", "curves", "audio", "inserts", "lanes", "sections", "midi_links"],
             json!([]),
         );
         for (i, c) in list(file, "channels") {
@@ -93,6 +93,9 @@ impl Finder {
             let place = called("Insert", i, x);
             self.part::<Insert>(&place, x, &["fx"], json!([]));
             self.chain(&place, x.get("fx"));
+        }
+        for (i, x) in list(file, "midi_links") {
+            self.part::<crate::controller::Link>(&format!("MIDI link {i}"), x, &[], Value::Null);
         }
         let mut p = p.clone();
         for (i, x) in list(file, "curves") {
@@ -300,6 +303,8 @@ mod tests {
             p.channels[i].instrument = x;
         }
         p.add_curve(auto::Owner::Channel(0).target("osc1.level"), 0.5);
+        let target = auto::Owner::Channel(0).target("osc1.level");
+        p.link_knob(crate::controller::Link { control: 21, channel: 0, turn: Default::default(), target });
         p
     }
 

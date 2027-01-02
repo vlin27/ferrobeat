@@ -109,10 +109,12 @@ Press F1 in the app for the shortcuts. On a Mac, use Cmd where this page says Ct
 - Step buttons for drums, patterns of up to 256 steps, swing per channel
 - Notes on a grid with chords, scales, slides, ghost notes, quantize, strum, arpeggio, humanize, chop and more
 - Velocity, pan, fine tuning, filter and release for each note, drawn below the notes
-- Live playing and recording from the computer keyboard or a MIDI keyboard
+- Live playing and recording from the computer keyboard or a MIDI keyboard, with its sustain pedal and pitch bend wheel
 - 24 tracks: select, copy, repeat and cut parts
 - Sections such as Verse and Chorus, which move, copy and stretch with all their music
 - Automation: right-click a knob, fader, plugin setting or the tempo, choose Automate, then draw its curve
+- MIDI controllers: right-click a knob, fader, plugin setting or the tempo, choose Link to a MIDI knob, then turn a knob
+  on the controller. Knobs with end stops and endless ones both work. Links are saved with the song
 - Undo for everything
 
 **Recordings**
@@ -251,6 +253,7 @@ note only reach the built-in instruments, not VST3 ones. VST3 effects always com
 | `src/plugins.rs` | Finding, loading and running VST3 plugins |
 | `src/record.rs` | Recording from a microphone or instrument |
 | `src/audio.rs` | Sound card and MIDI input |
+| `src/controller.rs`, `src/ui/links.rs` | MIDI controllers: keys, pedal and wheel, and linking knobs to settings |
 | `src/mac.rs` | What a Mac needs: asking about unsaved changes before quitting, and drawing beside plugin windows |
 | `src/files.rs` | Projects, reading and writing sound files |
 | `src/midi.rs` | MIDI files |

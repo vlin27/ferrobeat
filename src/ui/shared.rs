@@ -233,6 +233,9 @@ fn pad(ui: &mut Ui, place: Place, m: &mut Links) {
                     ask(ui.ctx(), Owner::Channel(place.ch).target(&place.name(n)));
                 }
             }
+            for (n, way) in [("pad.x", "left to right "), ("pad.y", "bottom to top ")] {
+                midi_item(ui, way, Owner::Channel(place.ch).target(&place.name(n)));
+            }
         });
     }, |ui| {
         cells(ui, Form::Field, 2, |ui, i| {

@@ -54,6 +54,7 @@ impl App {
                     if ui.button("Automate").clicked() {
                         ask(ui.ctx(), Owner::Insert(insert).target(&format!("send_{}", s.to)));
                     }
+                    midi_item(ui, "", Owner::Insert(insert).target(&format!("send_{}", s.to)));
                     if ui.button("Remove this send").clicked() {
                         gone = Some(n);
                     }
