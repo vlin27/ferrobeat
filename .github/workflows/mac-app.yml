@@ -9,5 +9,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: { name: app, path: dl, run-id: 53340028193, github-token: '${{ github.token }}' }
-      - run: brew install blackhole-2ch cliclick; sudo killall coreaudiod || true
-      - run: bash .check/use.sh
+      - run: brew install cliclick
+      - run: bash .check/use.sh plain
+      - run: brew install blackhole-2ch; sudo killall coreaudiod; sleep 3; tccutil reset Microphone local.ferrobeat.Ferrobeat || true
+      - run: bash .check/use.sh headset
