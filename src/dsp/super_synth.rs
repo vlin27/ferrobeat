@@ -506,12 +506,9 @@ impl FilterState {
                 (to[0], to[1]) = (g_of(hz / half), g_of(hz * half));
             }
             FilterKind::Vowel => {
-                const TOPS: [[f32; 3]; 5] = [[730.0, 1090.0, 2440.0], [530.0, 1840.0, 2480.0], [280.0, 2250.0, 3000.0], [520.0, 850.0, 2410.0], [310.0, 870.0, 2240.0]];
-                let at = s.vowel * 4.0;
-                let i = (at as usize).min(3);
-                let part = at - i as f32;
-                for (n, t) in to.iter_mut().enumerate() {
-                    *t = g_of((TOPS[i][n] * (TOPS[i + 1][n] / TOPS[i][n]).powf(part)) * hz / 2000.0);
+                let tops = vowel(s.vowel);
+                for (t, top) in to.iter_mut().zip(tops) {
+                    *t = g_of(top * hz / 2000.0);
                 }
             }
             _ => {}
@@ -1834,6 +1831,14 @@ impl SuperPlayer {
     }
 }
 
+/// The three peaks of a mouth, in Hz: A, E, I, O and U, and all between them.
+fn vowel(v: f32) -> [f32; 3] {
+    const TOPS: [[f32; 3]; 5] = [[730.0, 1090.0, 2440.0], [530.0, 1840.0, 2480.0], [280.0, 2250.0, 3000.0], [520.0, 850.0, 2410.0], [310.0, 870.0, 2240.0]];
+    let at = v * 4.0;
+    let i = (at as usize).min(3);
+    std::array::from_fn(|n| TOPS[i][n] * (TOPS[i + 1][n] / TOPS[i][n]).powf(at - i as f32))
+}
+
 /// The wave of a tone at a place from 0 to 1, for drawing.
 pub fn look(c: &Core, tone: usize, t: f32) -> f32 {
     let s = &c.knobs.osc[tone];
@@ -1860,6 +1865,108 @@ pub fn look(c: &Core, tone: usize, t: f32) -> f32 {
     let y = Warp::new(s).read(t, 0.004);
     let y = if s.fold > 0.0 { y + (sine(fract(y * 0.25 * (1.0 + 7.0 * s.fold * s.fold))) - y) * (s.fold * 5.0).min(1.0) } else { y };
     y * if s.invert { -1.0 } else { 1.0 }
+}
+
+/// How many places across the picture of the overtones there are, from 40 Hz to 16 kHz.
+pub const SEEN: usize = 480;
+/// The frequency at such a place, from 0 to 1.
+pub fn seen_hz(t: f32) -> f32 {
+    40.0 * 400f32.powf(t)
+}
+/// What a note is made of, for drawing: how strong it is at each place in dB, before and after the filters, 0 being the
+/// strongest before them, and a few turns of its wave. It is a real note, without effects and patterns.
+#[derive(Clone)]
+pub struct Sketch {
+    pub before: Vec<f32>,
+    pub after: Vec<f32>,
+    pub wave: Vec<f32>,
+    /// How far into the note this was, in seconds.
+    pub at: f32,
+}
+pub fn sketch(c: &Core) -> Sketch {
+    const RATE: f32 = 44100.0;
+    const N: usize = 8192;
+    let mut c = c.clone();
+    (c.fx, c.chord) = (vec![], vec![]);
+    (c.line.mode, c.gate.on, c.knobs.sound.glide) = (crate::bass::PlayMode::Notes, false, 0.0);
+    // Slow notes are looked at a little later, when there is something to see.
+    let skip = (RATE * (c.knobs.sound.attack * 0.7).clamp(0.02, 0.4)) as usize;
+    let note = |c: &Core| {
+        let s = SuperSynth { core: c.clone(), ..SuperSynth::default() };
+        let mut p = SuperPlayer::new(&s, RATE);
+        let ticks = 120.0 * PPQ as f64 / 60.0 / RATE as f64;
+        p.play(Hit { key: 45, vel: 0.8, gate: 1e9, slide: false, feel: Feel::default() }, 0, &s);
+        let mut x = vec![[0.0f32; 2]; skip + N];
+        for x in x.chunks_mut(64) {
+            p.render(x, &s, &Beat { rate: RATE, ticks, pitch: 0.0 }, &Scene { rate: RATE, bpm: 120.0, pos: None, ticks, key: &[] });
+        }
+        x.iter().skip(skip).map(|f| (f[0] + f[1]) * 0.5).collect::<Vec<f32>>()
+    };
+    let turns: Vec<_> = (0..N / 2).map(|k| (-TAU * k as f32 / N as f32).sin_cos()).collect();
+    let strong = |x: &[f32]| {
+        let mut re: Vec<f32> = x.iter().enumerate().map(|(i, v)| v * (0.5 - 0.5 * (TAU * i as f32 / N as f32).cos())).collect();
+        let mut im = vec![0.0; N];
+        crate::listen::fft(&mut re, &mut im, &turns);
+        let power: Vec<f32> = (0..N / 2).map(|k| re[k] * re[k] + im[k] * im[k]).collect();
+        let bin = |t: f32| seen_hz(t) * N as f32 / RATE;
+        (0..SEEN).map(|i| {
+            let (a, b) = (bin(i as f32 / SEEN as f32), bin((i + 1) as f32 / SEEN as f32));
+            // Down low several places share one step of the measurement: between two steps goes a straight line.
+            if b - a < 1.0 {
+                let (k, part) = (a as usize, a.fract());
+                let of = |k: usize| 10.0 * power[k].max(1e-12).log10();
+                return of(k) + (of(k + 1) - of(k)) * part;
+            }
+            let (from, to) = (a.round() as usize, (b.round() as usize).max(a.round() as usize + 1).min(N / 2));
+            10.0 * power[from.min(to - 1)..to].iter().fold(1e-12f32, |m, v| m.max(*v)).log10()
+        }).collect::<Vec<f32>>()
+    };
+    let after = note(&c);
+    let after_db = strong(&after);
+    c.knobs.filter.iter_mut().for_each(|f| f.on = false);
+    let before_db = strong(&note(&c));
+    let top = before_db.iter().fold(-100.0f32, |m, v| m.max(*v));
+    let to = |x: Vec<f32>| x.into_iter().map(|v| (v - top).max(-120.0)).collect();
+    // From where the wave goes up through the middle.
+    let from = (1..2000).find(|i| after[i - 1] <= 0.0 && after[*i] > 0.0).unwrap_or(0);
+    let wave = after[from..from + (RATE / 110.0 * 4.0) as usize].to_vec();
+    Sketch { before: to(before_db), after: to(after_db), wave, at: (skip + N / 2) as f32 / RATE }
+}
+/// About how much a filter lets through at a frequency, as a factor, `at` seconds into a note. For drawing.
+pub fn passes(s: &FilterSettings, brightness: f32, at: f32, hz: f32) -> f32 {
+    let open = if at < s.attack { at / s.attack.max(1e-3) } else { s.sustain + (1.0 - s.sustain) * (-4.0 * (at - s.attack) / s.decay.max(1e-3)).exp() };
+    let cut = (s.cutoff * 2f32.powf(brightness + s.env * open)).clamp(20.0, 20000.0);
+    const R2: f32 = std::f32::consts::SQRT_2;
+    let ring = 0.03f32.powf(s.resonance);
+    // The three outputs of one stage of the second order.
+    let one = |cut: f32, k: f32| {
+        let x = hz / cut;
+        let d = (1.0 - x * x).hypot(k * x).max(1e-4);
+        (1.0 / d, x * x / d, x / d, (1.0 - x * x).abs() / d)
+    };
+    match s.kind {
+        FilterKind::Low12 => one(cut, R2 * ring).0,
+        FilterKind::Low24 | FilterKind::Acid => one(cut, 1.848).0 * one(cut, 0.765 * ring).0,
+        FilterKind::Low36 => one(cut, 1.932).0 * one(cut, R2).0 * one(cut, 0.518 * ring).0,
+        FilterKind::High12 => one(cut, R2 * ring).1,
+        FilterKind::High24 => one(cut, 1.848).1 * one(cut, 0.765 * ring).1,
+        FilterKind::Band12 => one(cut, R2 * ring).2,
+        FilterKind::Band24 => one(cut, R2 * ring).2.powi(2),
+        FilterKind::Notch => one(cut, R2 * ring).3,
+        FilterKind::Notches => {
+            let half = 2f32.powf(s.gap * 0.5);
+            one(cut / half, R2 * ring).3 * one(cut * half, R2 * ring).3
+        }
+        FilterKind::Peak => 1.0 + one(cut, 0.45).2 * 0.45 * (db(24.0 * s.resonance) - 1.0),
+        FilterKind::Vowel => {
+            let to = vowel(s.vowel);
+            0.06 + (0..3).map(|i| one(to[i] * cut / 2000.0, 0.35 * 0.12f32.powf(s.resonance)).2 * [1.6, 1.1, 0.7][i]).sum::<f32>() * 0.5
+        }
+        FilterKind::Comb => {
+            let (feed, a) = (s.resonance * 0.985, TAU * hz / cut);
+            (1.0 - feed * 0.6) / (1.0 - feed * a.cos()).hypot(feed * a.sin()).max(1e-3)
+        }
+    }
 }
 
 #[cfg(test)]

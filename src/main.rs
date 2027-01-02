@@ -23,6 +23,8 @@ mod genre_sounds;
 mod instruments;
 mod listen;
 mod loudness;
+#[cfg(target_os = "macos")]
+mod mac;
 mod made;
 mod mcp;
 mod measured;

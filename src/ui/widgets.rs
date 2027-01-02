@@ -44,15 +44,21 @@ pub fn card(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
     ui.set_clip_rect(ui.clip_rect().intersect(r));
     add(ui);
     // What is inside has square corners of its own, so cover those.
-    let p = ui.painter_at(r);
+    corners(&ui.painter_at(r), r, BASE);
+}
+/// Covers the corners of `r` so that it looks round.
+pub fn corners(p: &Painter, r: Rect, around: Color32) {
     for (corner, turn) in [(r.left_top(), 2.0), (r.right_top(), 3.0), (r.right_bottom(), 0.0), (r.left_bottom(), 1.0)] {
         let quarter = std::f32::consts::FRAC_PI_2;
         let mid = corner - Vec2::angled((turn + 0.5) * quarter) * ROUND * std::f32::consts::SQRT_2;
         let arc: Vec<Pos2> = (0..=8).map(|i| mid + Vec2::angled((turn + i as f32 / 8.0) * quarter) * ROUND).collect();
-        for w in arc.windows(2) {
-            p.add(Shape::convex_polygon(vec![corner, w[0], w[1]], BASE, Stroke::NONE));
-        }
-        p.add(Shape::line(arc, Stroke::new(1.0, BASE)));
+        // Without soft edges, which would spread along the sides.
+        let mut m = Mesh::default();
+        m.colored_vertex(corner, around);
+        arc.iter().for_each(|q| m.colored_vertex(*q, around));
+        (1..=8).for_each(|i| m.add_triangle(0, i, i + 1));
+        p.add(Shape::mesh(m));
+        p.add(Shape::line(arc, Stroke::new(1.0, around)));
     }
 }
 /// Buttons that belong together, in one well.
@@ -118,8 +124,24 @@ pub fn theme(ctx: &Context) {
             w.expansion = 0.0;
         }
         s.spacing.item_spacing = vec2(6.0, 5.0);
+        s.spacing.combo_width = 78.0;
         s.interaction.selectable_labels = false;
     });
+}
+
+/// The shape of a control. All of them turn the same way and offer the same menu.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Form {
+    /// A small knob with its name below, for panels with little room.
+    Small,
+    /// A knob this wide, with its name above and its value below.
+    Dial(f32),
+    /// Name, value and a thin bar.
+    Field,
+    /// An upright fader this tall.
+    Fader(f32),
+    /// A wide bar lying down.
+    Slide,
 }
 
 /// A rotary control. Drag up or down to turn, hold Shift for fine moves, double-click to reset. A click
@@ -137,11 +159,14 @@ pub struct Knob<'a> {
     links: Option<bool>,
     /// The links are those of an effect, which has other sources than an instrument.
     effect: bool,
+    /// Fills from the lowest value although there is a zero in the middle, for volumes.
+    from_least: bool,
 }
 
 impl<'a> Knob<'a> {
     pub fn new(value: &'a mut f32, range: std::ops::RangeInclusive<f32>, default: f32, label: &'a str) -> Self {
-        Self { value, range, default, label, size: 30.0, log: false, fmt: |v| format!("{v:.2}"), auto: None, links: None, effect: false }
+        let from_least = *range.start() <= -30.0 && *range.start() < -*range.end();
+        Self { value, range, default, label, size: 30.0, log: false, fmt: |v| format!("{v:.2}"), auto: None, links: None, effect: false, from_least }
     }
     pub fn size(mut self, s: f32) -> Self {
         self.size = s;
@@ -234,7 +259,7 @@ pub fn section(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui)) {
 }
 /// A drop-down for one of a few named choices.
 pub fn choose<T: Copy + PartialEq>(ui: &mut Ui, id: &str, v: &mut T, all: &[T], name: fn(T) -> &'static str) {
-    ComboBox::from_id_salt(id).width(78.0).selected_text(name(*v)).show_ui(ui, |ui| {
+    ComboBox::from_id_salt(id).selected_text(name(*v)).truncate().show_ui(ui, |ui| {
         for x in all {
             ui.selectable_value(v, *x, name(*x));
         }
@@ -243,8 +268,17 @@ pub fn choose<T: Copy + PartialEq>(ui: &mut Ui, id: &str, v: &mut T, all: &[T], 
 
 impl Widget for Knob<'_> {
     fn ui(self, ui: &mut Ui) -> Response {
+        // Tiny ones stay as they are wherever they stand.
+        let form = if self.size < 28.0 { Form::Small } else { super::face::form(ui) };
         let named = self.size >= 28.0;
-        let size = vec2(if named { self.size + 28.0 } else { self.size }, self.size + if named { 14.0 } else { 0.0 });
+        let room = ui.available_width();
+        let size = match form {
+            Form::Small => vec2(if named { self.size + 28.0 } else { self.size }, self.size + if named { 14.0 } else { 0.0 }),
+            Form::Dial(s) => vec2((s + 24.0).max(72.0), s + 38.0),
+            Form::Field => vec2(room.clamp(60.0, 400.0), 43.0),
+            Form::Fader(h) => vec2(62.0, h + 40.0),
+            Form::Slide => vec2(room.max(80.0), 49.0),
+        };
         let (rect, mut r) = ui.allocate_exact_size(size, Sense::click_and_drag());
         let (lo, hi) = (*self.range.start(), *self.range.end());
         let edit = r.id.with("typed");
@@ -253,6 +287,12 @@ impl Widget for Knob<'_> {
         if r.dragged() {
             let d = r.drag_delta();
             let k = if ui.input(|i| i.modifiers.shift) { 0.001 } else { 0.006 };
+            let k = match form {
+                // These follow the mouse exactly.
+                Form::Slide if k > 0.002 => 1.0 / rect.width(),
+                Form::Fader(h) if k > 0.002 => 1.0 / h,
+                _ => k,
+            };
             t = (t + (d.x - d.y) * k).clamp(0.0, 1.0);
             *self.value = if self.log { lo * (hi / lo).powf(t) } else { lo + (hi - lo) * t };
             r.mark_changed();
@@ -261,7 +301,14 @@ impl Widget for Knob<'_> {
             *self.value = self.default;
             r.mark_changed();
         }
-        let name_box = Rect::from_min_max(pos2(rect.left(), rect.bottom() - 14.0), rect.max);
+        // Where its value stands, which a click opens for typing.
+        let name_box = match form {
+            Form::Small => Rect::from_min_max(pos2(rect.left(), rect.bottom() - 14.0), rect.max),
+            Form::Dial(_) => Rect::from_min_max(pos2(rect.left(), rect.bottom() - 18.0), rect.max),
+            Form::Field => Rect::from_min_size(rect.min + vec2(0.0, 15.0), vec2(rect.width().min(90.0), 20.0)),
+            Form::Fader(_) => Rect::from_min_size(rect.min, vec2(rect.width(), 17.0)),
+            Form::Slide => Rect::from_min_max(pos2(rect.right() - 90.0f32.min(rect.width() / 2.0), rect.top()), pos2(rect.right(), rect.top() + 19.0)),
+        };
         if named && r.clicked() && r.interact_pointer_pos().is_some_and(|p| name_box.contains(p)) {
             start_typing(ui.ctx(), edit, (self.fmt)(*self.value));
         }
@@ -272,24 +319,56 @@ impl Widget for Knob<'_> {
             t = h;
             shown = if self.log { lo * (hi / lo).powf(t) } else { lo + (hi - lo) * t };
         }
-        let p = ui.painter();
-        let c = pos2(rect.center().x, rect.top() + self.size / 2.0);
-        let rad = self.size / 2.0 - 2.0;
-        let arc = |a: f32, b: f32| -> Vec<Pos2> {
-            (0..=20)
-                .map(|i| {
-                    let an = (0.75 + 1.5 * (a + (b - a) * i as f32 / 20.0)) * std::f32::consts::PI;
-                    c + Vec2::angled(an) * rad
-                })
-                .collect()
-        };
-        let w = (self.size / 11.0).max(2.0);
-        p.circle_filled(c, rad - w, if r.hovered() || r.dragged() { LINE_BAR } else { CAP });
-        p.add(Shape::line(arc(0.0, 1.0), Stroke::new(w, EDGE)));
-        let origin = if lo < 0.0 && hi > 0.0 { to_t(0.0) } else { 0.0 };
-        p.add(Shape::line(arc(origin, t), Stroke::new(w, ui.visuals().hyperlink_color)));
-        let an = (0.75 + 1.5 * t) * std::f32::consts::PI;
-        p.line_segment([c + Vec2::angled(an) * rad * 0.25, c + Vec2::angled(an) * (rad - w)], Stroke::new(1.5, TEXT));
+        let p = ui.painter().clone();
+        let tint = ui.visuals().hyperlink_color;
+        let origin = if lo < 0.0 && hi > 0.0 && !self.from_least { to_t(0.0) } else { 0.0 };
+        let (from, to) = (origin.min(t), origin.max(t));
+        let busy = r.hovered() || r.dragged();
+        match form {
+            Form::Small | Form::Dial(_) => {
+                let (wide, top) = if let Form::Dial(s) = form { (s, 18.0) } else { (self.size, 0.0) };
+                let c = pos2(rect.center().x, rect.top() + top + wide / 2.0);
+                let w = if top > 0.0 { wide * 0.105 } else { (wide / 11.0).max(2.0) };
+                let rad = if top > 0.0 { wide / 2.0 - w / 2.0 } else { wide / 2.0 - 2.0 };
+                let arc = |a: f32, b: f32| -> Vec<Pos2> {
+                    (0..=32)
+                        .map(|i| {
+                            let an = (0.75 + 1.5 * (a + (b - a) * i as f32 / 32.0)) * std::f32::consts::PI;
+                            c + Vec2::angled(an) * rad
+                        })
+                        .collect()
+                };
+                let an = (0.75 + 1.5 * t) * std::f32::consts::PI;
+                p.add(Shape::line(arc(0.0, 1.0), Stroke::new(w, EDGE)));
+                p.add(Shape::line(arc(from, to), Stroke::new(w, tint)));
+                let cap = if top > 0.0 { wide * 0.292 } else { rad - w };
+                p.circle_filled(c, cap, if busy { LINE_BAR } else { CAP });
+                let (a, b) = if top > 0.0 { (cap * 0.45, cap) } else { (rad * 0.25, cap) };
+                p.line_segment([c + Vec2::angled(an) * a, c + Vec2::angled(an) * b], Stroke::new(if top > 0.0 { (wide / 14.0).max(3.0) } else { 1.5 }, TEXT));
+            }
+            Form::Field => {
+                let bar = Rect::from_min_max(pos2(rect.left(), rect.bottom() - 5.0), pos2(rect.right(), rect.bottom() - 1.0));
+                let x = |t: f32| bar.left() + t * bar.width();
+                p.rect_filled(bar, 2.0, EDGE);
+                p.rect_filled(Rect::from_x_y_ranges(x(from)..=x(to).max(x(from) + 2.0).min(bar.right()), bar.y_range()), 2.0, if busy { TEXT } else { tint });
+            }
+            Form::Fader(h) => {
+                let slot = Rect::from_min_size(pos2(rect.center().x - 11.0, rect.top() + 20.0), vec2(22.0, h));
+                let y = |t: f32| slot.bottom() - t * h;
+                p.rect_filled(slot, 5.0, EDGE);
+                p.rect_filled(Rect::from_x_y_ranges(slot.x_range(), y(to)..=y(from)), 5.0, tint);
+                let at = y(t).clamp(slot.top() + 2.5, slot.bottom() - 2.5);
+                p.rect_filled(Rect::from_x_y_ranges(slot.x_range(), at - 2.5..=at + 2.5), 1.0, TEXT);
+            }
+            Form::Slide => {
+                let slot = Rect::from_min_max(pos2(rect.left(), rect.top() + 22.0), pos2(rect.right(), rect.top() + 47.0));
+                let x = |t: f32| slot.left() + t * slot.width();
+                p.rect_filled(slot, 6.0, EDGE);
+                p.rect_filled(Rect::from_x_y_ranges(x(from)..=x(to), slot.y_range()), 6.0, tint);
+                let at = x(t).clamp(slot.left() + 3.0, slot.right() - 3.0);
+                p.rect_filled(Rect::from_x_y_ranges(at - 3.0..=at + 3.0, slot.y_range()), 1.0, TEXT);
+            }
+        }
         if curve.is_some() {
             p.circle_filled(rect.left_top() + vec2(3.0, 3.0), 2.5, CURVE);
         }
@@ -299,16 +378,51 @@ impl Widget for Knob<'_> {
         let text = (self.fmt)(shown);
         let typing = ui.data(|d| d.get_temp::<Typing>(edit)).flatten().is_some();
         if typing {
-            let field = Rect::from_min_max(name_box.min - vec2(0.0, 3.0), name_box.max + vec2(0.0, 2.0));
+            let field = Rect::from_min_max(name_box.min - vec2(0.0, if form == Form::Small { 3.0 } else { 0.0 }), name_box.max + vec2(0.0, 2.0));
             if let Some(v) = typed(ui, field, edit, *self.value, lo, hi, self.fmt) {
                 *self.value = v;
                 r.mark_changed();
             }
-        } else if named {
-            let s = if r.hovered() || r.dragged() { &text } else { self.label };
-            p.text(rect.center_bottom(), Align2::CENTER_BOTTOM, s, FontId::proportional(11.0), DIM);
         }
-        let mut tip = format!("{}: {text}\nDrag to change, Shift for fine, double-click to reset, click the name to type a value", self.label);
+        let write = |at: Pos2, align: Align2, s: &str, font: FontId, c: Color32| {
+            let mut job = text::LayoutJob::single_section(s.into(), TextFormat::simple(font, c));
+            job.wrap = text::TextWrapping::truncate_at_width(rect.width() + if form == Form::Field { 14.0 } else { 0.0 });
+            let g = p.layout_job(job);
+            p.galley(align.anchor_size(at, g.size()).min, g, c);
+        };
+        let (name, small) = (self.label, FontId::proportional(12.0));
+        match form {
+            Form::Small => {
+                if named && !typing {
+                    p.text(rect.center_bottom(), Align2::CENTER_BOTTOM, if busy { &text } else { name }, FontId::proportional(11.0), DIM);
+                }
+            }
+            Form::Dial(s) => {
+                write(rect.center_top(), Align2::CENTER_TOP, name, small.clone(), DIM);
+                if !typing {
+                    write(rect.center_bottom(), Align2::CENTER_BOTTOM, &text, if s >= 60.0 { bold(14.0) } else { small }, TEXT);
+                }
+            }
+            Form::Field => {
+                write(rect.min, Align2::LEFT_TOP, name, small, DIM);
+                if !typing {
+                    write(rect.min + vec2(0.0, 15.0), Align2::LEFT_TOP, &text, bold(15.0), TEXT);
+                }
+            }
+            Form::Fader(_) => {
+                write(rect.center_bottom(), Align2::CENTER_BOTTOM, name, small.clone(), DIM);
+                if !typing {
+                    write(rect.center_top(), Align2::CENTER_TOP, &text, small, TEXT);
+                }
+            }
+            Form::Slide => {
+                p.text(rect.min, Align2::LEFT_TOP, name, bold(13.0), TEXT);
+                if !typing {
+                    p.text(rect.right_top(), Align2::RIGHT_TOP, &text, bold(13.0), TEXT);
+                }
+            }
+        }
+        let mut tip = format!("{}: {text}\nDrag to change, Shift for fine, double-click to reset, click the {} to type one", self.label, if form == Form::Small { "name" } else { "value" });
         if let Some((o, n)) = self.auto {
             let (linkable, effect) = (self.links.is_some(), self.effect);
             r.context_menu(|ui| {
@@ -490,7 +604,7 @@ pub fn hz2(v: f32) -> String {
     format!("{v:.2} Hz")
 }
 pub fn dbs(v: f32) -> String {
-    format!("{v:+.1} dB")
+    if v.abs() < 0.05 { "0.0 dB".into() } else { format!("{v:+.1} dB") }
 }
 /// Faders use a squared taper, so 1.0 is unity gain.
 pub fn fader_db(v: f32) -> String {

@@ -1,6 +1,6 @@
 //! Opening plugins: from a track on the timeline, from the list of plugins, and the window that shows an instrument.
 
-use super::large::{Apart, apart, set_apart};
+use super::face::{self, Apart, apart, set_apart};
 use super::widgets::*;
 use super::*;
 
@@ -117,39 +117,47 @@ impl App {
                 let found = self.project.inserts.get_mut(insert).and_then(|x| x.fx.iter_mut().find(|s| s.id == slot));
                 let Some(s) = found else { return set_apart(ctx, None) };
                 let kind = s.effect.kind();
-                let size = if kind.large() { vec2(620.0, 560.0) } else { vec2(420.0, 200.0) };
+                if kind.large() {
+                    ctx.data_mut(|d| d.insert_temp(Id::unique("on"), names[insert].split_once("  ").map_or("", |n| n.1).to_string()));
+                    return face::window(ctx, Id::unique("effect window"), |ui| {
+                        if !s.on {
+                            ui.set_opacity(0.6);
+                        }
+                        ui.push_id(slot, |ui| mixer::whole(ui, Owner::Effect(insert, slot), &mut s.effect, &names));
+                    });
+                }
                 let title = format!("{} on {}", kind.label(), names[insert].split_once("  ").map_or("", |n| n.1));
                 Window::new(title)
-                    .id(Id::unique(("effect window", kind.large())))
+                    .id(Id::unique("small effect window"))
                     .default_pos(place)
                     .open(&mut open)
-                    .default_size(size)
+                    .default_size([420.0, 200.0])
                     .min_width(330.0)
                     .show(ctx, |ui| {
                         ui.checkbox(&mut s.on, "On");
                         ScrollArea::vertical().show(ui, |ui| {
                             ui.push_id(slot, |ui| {
-                                let mut show = |ui: &mut Ui| mixer::effect(ui, Owner::Effect(insert, slot), &mut s.effect, &names);
-                                if kind.large() { show(ui) } else { ui.horizontal_wrapped(show).inner }
+                                ui.horizontal_wrapped(|ui| mixer::effect(ui, Owner::Effect(insert, slot), &mut s.effect, &names));
                             });
                         });
                     });
             }
             Some(Apart::Instrument) => {
                 let Some(c) = self.project.channels.get(self.channel) else { return set_apart(ctx, None) };
-                let large = c.instrument.is_large();
+                if c.instrument.is_large() {
+                    return face::window(ctx, Id::unique("instrument window"), |ui| self.large(ui));
+                }
                 let name = plugin_name(&c.instrument);
                 let title = if c.name == name { name.to_string() } else { format!("{name} on {}", c.name) };
-                let size = if large { vec2(760.0, 560.0) } else { vec2(520.0, 420.0) };
                 Window::new(title)
-                    .id(Id::unique(("instrument window", large)))
+                    .id(Id::unique("small instrument window"))
                     .default_pos(place)
                     .open(&mut open)
-                    .default_size(size)
+                    .default_size([520.0, 420.0])
                     .min_width(360.0)
                     .show(ctx, |ui| {
                         ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-                            ui.push_id(self.channel, |ui| if large { self.large(ui) } else { self.instrument(ui) });
+                            ui.push_id(self.channel, |ui| self.instrument(ui));
                         });
                     });
             }

@@ -62,17 +62,8 @@ impl App {
     pub fn sampler_page(&mut self, ui: &mut Ui) {
         Frame::new().inner_margin(8.0).show(ui, |ui| {
             if self.project.channels.get(self.channel).is_some_and(|c| c.instrument.is_large()) {
-                if large::apart(ui.ctx()) == Some(large::Apart::Instrument) {
-                    ui.label(RichText::new("This plugin is open in its own window.").color(DIM));
-                    if ui.button("Bring it back").clicked() {
-                        large::set_apart(ui.ctx(), None);
-                    }
-                    return;
-                }
-                if ui.button("Window").on_hover_text("Opens it in a larger window of its own").clicked() {
-                    self.open_instrument();
-                }
-                ScrollArea::vertical().id_salt("large").auto_shrink([false, false]).show(ui, |ui| self.large(ui));
+                ui.label(RichText::new("This instrument has a window of its own.").color(DIM));
+                self.open_button(ui);
                 return;
             }
             if !self.project.channels.get(self.channel).is_some_and(|c| c.instrument.is_sampler()) {
@@ -568,9 +559,9 @@ fn wave(ui: &mut Ui, st: &mut State, s: &mut Sampler, x: Option<&Sample>, high: 
         }
     }
     let tip = if sliced {
-        "Click a slice to hear it. Double-click to cut. Drag a cut to move it, right-click to remove it.\nCtrl and the wheel zoom"
+        key_names("Click a slice to hear it. Double-click to cut. Drag a cut to move it, right-click to remove it.\nCtrl and the wheel zoom")
     } else {
-        "Drag the edges to trim. Double-click to cut it into slices.\nCtrl and the wheel zoom"
+        key_names("Drag the edges to trim. Double-click to cut it into slices.\nCtrl and the wheel zoom")
     };
     if on.is_none() && st.held.is_none() {
         resp.on_hover_text_at_pointer(tip);

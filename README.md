@@ -1,6 +1,6 @@
 # Ferrobeat
 
-A pattern-based music studio for Linux and Windows, written in Rust.
+A pattern-based music studio for Linux, Windows and macOS, written in Rust.
 
 
 ![A song in Ferrobeat](docs/ferrobeat.png)
@@ -14,6 +14,32 @@ On Debian or Ubuntu, install the build dependencies first:
     sudo apt install build-essential pkg-config libasound2-dev libxkbcommon-dev libwayland-dev libxcb1-dev
 
 On Linux, the file windows need `xdg-desktop-portal` or `zenity`. Most desktops include one of them.
+
+### On a Mac
+
+It works on Macs with Apple silicon (M1 and later) and with Intel. Open the app called Terminal and paste these lines
+one at a time:
+
+1. Apple's build tools. A window asks to install them. Wait until it says it is done.
+
+        xcode-select --install
+
+2. Rust. Press Return when it asks how to install.
+
+        curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+
+3. Close Terminal and open it again, so that it finds Rust. Then build Ferrobeat, which takes some minutes:
+
+        cargo install --locked --git https://github.com/vlin27/ferrobeat
+
+4. Start it. Leave Terminal open while you use it.
+
+        ferrobeat
+
+To get a newer version, do step 3 again. If it says that Rust is too old, run `rustup update` first.
+The first time you record, macOS asks whether Terminal may use the microphone. Without a yes, recordings are silent.
+
+### Other ways to use it
 
 Build for Windows from Linux with `mingw-w64` installed:
 
@@ -29,7 +55,7 @@ List the built-in sounds, or write one note of a sound to a file:
     ferrobeat --sound
     ferrobeat --sound "Grand piano" 60 0.8 1.5 3 note.wav   # key, velocity, seconds held, seconds in all
 
-Press F1 in the app for the shortcuts.
+Press F1 in the app for the shortcuts. On a Mac, use Cmd where this page says Ctrl, and hold Fn for the F keys.
 
 ## What works
 
@@ -165,10 +191,11 @@ saves over another file, and before it first saves over your file it keeps your 
 
 ## Use VST3 plugins
 
-Install plugins in the usual folder: `C:\Program Files\Common Files\VST3` on Windows, `~/.vst3` or `/usr/lib/vst3` on
-Linux. Then use Add track, VST3 instrument, or "+ VST3 effect" among a track's effects.
+Install plugins in the usual folder: `C:\Program Files\Common Files\VST3` on Windows, `/Library/Audio/Plug-Ins/VST3`
+on a Mac, `~/.vst3` or `/usr/lib/vst3` on Linux. Then use Add track, VST3 instrument, or "+ VST3 effect" among a track's effects.
 
-- Plugins must match your system: Windows plugins run on Windows, Linux plugins on Linux.
+- Plugins must match your system: Windows plugins run on Windows, Mac plugins on a Mac, Linux plugins on Linux.
+  On a Mac with Apple silicon they must be made for Apple silicon, or for both kinds.
 - A plugin runs inside Ferrobeat, so one that crashes closes the app. Unsaved work is copied every minute and before
   a plugin loads, and offered back at the next start.
 - A song can only load plugins from the standard folders, never from a path hidden in the file.
@@ -226,6 +253,7 @@ note only reach the built-in instruments, not VST3 ones. VST3 effects always com
 | `src/plugins.rs` | Finding, loading and running VST3 plugins |
 | `src/record.rs` | Recording from a microphone or instrument |
 | `src/audio.rs` | Sound card and MIDI input |
+| `src/mac.rs` | What a Mac needs: asking about unsaved changes before quitting, and drawing beside plugin windows |
 | `src/files.rs` | Projects, reading and writing sound files |
 | `src/midi.rs` | MIDI files |
 | `src/stretch.rs` | Fitting recordings to the tempo, and slicing them |

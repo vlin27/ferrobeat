@@ -1170,6 +1170,54 @@ impl Player {
     }
 }
 
+/// The rate of the sounds for drawing.
+pub const DRAWN: f32 = 24000.0;
+/// One hit of a pad as it really sounds, for drawing, up to where it is as good as gone. `layers` are its samples.
+pub fn sketch(p: &Pad, layers: &[Option<Arc<Sample>>]) -> Vec<f32> {
+    let mut d = Drums::default();
+    let mut p = p.clone();
+    (p.key, p.output, p.send_to, p.morph_to, p.mute, p.solo) = (60, None, None, None, false, false);
+    (p.sound.human, p.sound.gate) = (0.0, false);
+    p.links.clear();
+    d.pads = vec![p];
+    let ticks = 120.0 * PPQ as f64 / 60.0 / DRAWN as f64;
+    let mut player = Player::new();
+    player.play(Hit { key: 60, vel: 0.9, gate: 1e9, slide: false, feel: Feel::default() }, 0, &d, DRAWN);
+    let mut all = vec![];
+    while all.len() < (DRAWN * 2.0) as usize && (player.busy() || all.is_empty()) {
+        let (mut x, mut key) = ([[0.0f32; 2]; 64], [[0.0f32; 2]; 64]);
+        player.render(&mut x, &mut [], &mut key, &d, layers, &Moment { rate: DRAWN, ticks, pitch: 0.0 });
+        all.extend(x.map(|f| (f[0] + f[1]) * 0.5));
+    }
+    let top = all.iter().fold(1e-6f32, |m, v| m.max(v.abs()));
+    let end = all.iter().rposition(|v| v.abs() > top * 0.012).unwrap_or(0);
+    all.truncate((end + 1).max((DRAWN * 0.05) as usize).min(all.len()));
+    all
+}
+/// The pitch of the tone of a pad at a time after the hit, for drawing.
+pub fn pitch_at(s: &PadSound, t: f32) -> f32 {
+    let far = down(((t - s.tone_delay) / s.pitch_time.max(1e-4)).max(0.0), s.pitch_curve);
+    s.pitch_end * (s.pitch_start / s.pitch_end).powf(far) * 2f32.powf(s.tune / 12.0)
+}
+/// The first bar or so of the pattern of a kit, through its limiter or past it, for drawing.
+pub fn sketch_beat(d: &Drums, layers: &[Option<Arc<Sample>>], bpm: f32, limit: bool) -> Vec<f32> {
+    let mut d = d.clone();
+    d.pads.iter_mut().for_each(|p| (p.output, p.send_to) = (None, None));
+    (d.line.mode, d.line.pick, d.sound.limit) = (DrumMode::Pattern, false, limit);
+    let ticks = bpm as f64 * PPQ as f64 / 60.0 / DRAWN as f64;
+    let mut player = Player::new();
+    player.play(Hit { key: FIRST_KEY, vel: 1.0, gate: 1e9, slide: false, feel: Feel::default() }, 0, &d, DRAWN);
+    let n = (DRAWN * 240.0 / bpm.max(40.0)) as usize;
+    let mut all = vec![[0.0f32; 2]; n];
+    for x in all.chunks_mut(64) {
+        let mut key = [[0.0f32; 2]; 64];
+        let n = x.len();
+        player.render(x, &mut [], &mut key[..n], &d, layers, &Moment { rate: DRAWN, ticks, pitch: 0.0 });
+        player.finish(x, &mut [], &d, DRAWN);
+    }
+    all.iter().map(|f| if f[0].abs() > f[1].abs() { f[0] } else { f[1] }).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
