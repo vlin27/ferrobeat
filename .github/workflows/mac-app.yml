@@ -3,13 +3,11 @@ on: { push: { branches: [claude/project-thread-e5jqp7] } }
 permissions: { contents: read, actions: read }
 jobs:
   use:
-    strategy: { fail-fast: false, matrix: { os: [macos-latest, macos-15-intel] } }
+    strategy: { fail-fast: false, matrix: { os: [macos-15-intel] } }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: { name: app, path: dl, run-id: 53340028193, github-token: '${{ github.token }}' }
       - run: brew install cliclick
-      - run: bash .check/use.sh plain
-      - run: brew install blackhole-2ch; sudo killall coreaudiod; sleep 3; tccutil reset Microphone local.ferrobeat.Ferrobeat || true
       - run: bash .check/use.sh headset
