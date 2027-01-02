@@ -1,9 +1,16 @@
-//! Quitting on a Mac. Cmd+Q, the Dock and shutting down end an app without closing its window first,
-//! so the question about unsaved changes would never come.
+//! What a Mac needs beyond the other systems.
+//!
+//! Quitting: Cmd+Q, the Dock and shutting down end an app without closing its window first, so the
+//! question about unsaved changes would never come.
+//!
+//! Drawing: a plugin window may leave its own OpenGL context in use, and the window library does not
+//! notice that on a Mac. It would draw the app into the plugin's window and leave its own black.
 
 use eframe::egui::Context;
+use objc2::rc::Retained;
 use objc2::runtime::{AnyClass, AnyObject, Imp, Sel};
 use objc2::{class, ffi, msg_send, sel};
+use std::cell::OnceCell;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
@@ -45,4 +52,25 @@ pub fn ask_before_quitting(ctx: &Context) {
 pub fn quit_asked(unsaved: bool) -> bool {
     UNSAVED.store(unsaved, Relaxed);
     ASKED.swap(false, Relaxed)
+}
+
+thread_local! {
+    /// The OpenGL context of the app's own window.
+    static OWN: OnceCell<Option<Retained<AnyObject>>> = const { OnceCell::new() };
+}
+
+/// Puts the app's own OpenGL context back in use. The first call, before any plugin is open, notes
+/// which one that is. Main thread only, as the last thing before the window is drawn.
+pub fn draw_here() {
+    // SAFETY: plain calls that take and return objects, or nothing.
+    unsafe {
+        let now: Option<Retained<AnyObject>> = msg_send![class!(NSOpenGLContext), currentContext];
+        OWN.with(|own| {
+            if let Some(own) = own.get_or_init(|| now.clone())
+                && now.as_ref() != Some(own)
+            {
+                let _: () = msg_send![&**own, makeCurrentContext];
+            }
+        });
+    }
 }

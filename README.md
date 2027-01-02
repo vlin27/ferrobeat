@@ -251,7 +251,7 @@ note only reach the built-in instruments, not VST3 ones. VST3 effects always com
 | `src/plugins.rs` | Finding, loading and running VST3 plugins |
 | `src/record.rs` | Recording from a microphone or instrument |
 | `src/audio.rs` | Sound card and MIDI input |
-| `src/mac.rs` | Asking about unsaved changes when a Mac quits the app |
+| `src/mac.rs` | What a Mac needs: asking about unsaved changes before quitting, and drawing beside plugin windows |
 | `src/files.rs` | Projects, reading and writing sound files |
 | `src/midi.rs` | MIDI files |
 | `src/stretch.rs` | Fitting recordings to the tempo, and slicing them |

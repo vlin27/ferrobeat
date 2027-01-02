@@ -204,7 +204,10 @@ impl App {
     pub fn new(cc: &eframe::CreationContext<'_>, open: Option<PathBuf>) -> Self {
         theme(&cc.egui_ctx);
         #[cfg(target_os = "macos")]
-        crate::mac::ask_before_quitting(&cc.egui_ctx);
+        {
+            crate::mac::ask_before_quitting(&cc.egui_ctx);
+            crate::mac::draw_here();
+        }
         let (tx, rx) = channel();
         let project = Project::demo();
         let mut a = App {
@@ -1855,6 +1858,8 @@ impl eframe::App for App {
             || self.levels[0][0] > 0.0005
             || self.shared.voices.load(Relaxed) > 0;
         ctx.request_repaint_after_secs(if busy { 1.0 / 60.0 } else { 0.1 });
+        #[cfg(target_os = "macos")]
+        crate::mac::draw_here();
     }
 }
 
