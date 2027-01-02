@@ -63,7 +63,7 @@ fn line(genre: &str) -> Vec<&'static Style> {
 
 const START: &str = "Genre: ";
 /// Stands between a genre and its subgenre or mood in the name of a family.
-const INSIDE: &str = " > ";
+pub const INSIDE: &str = " > ";
 
 /// The name of a genre's family in the list of sounds.
 fn family(genre: &str) -> String {
@@ -107,14 +107,9 @@ pub fn tree<T>(all: &'static [T], group: fn(&T) -> &str) -> Vec<Branch<T>> {
     std::iter::from_fn(|| grow(&mut left, group)).collect()
 }
 /// Whether a family lies inside another one.
-pub fn within(group: &str, outer: &str) -> bool {
+fn within(group: &str, outer: &str) -> bool {
     group.strip_prefix(outer).is_some_and(|rest| rest.starts_with(INSIDE))
 }
-/// The family that this one lies in, or nothing.
-pub fn around(group: &str) -> &str {
-    if is_genre(group) { group.rsplit_once(INSIDE).map_or("", |g| g.0) } else { "" }
-}
-
 /// Every drum of every genre, to put on a pad.
 pub fn drums() -> &'static [Ready<Pad>] {
     static ALL: LazyLock<Vec<Ready<Pad>>> = LazyLock::new(|| {
@@ -359,8 +354,6 @@ mod tests {
         let dnb = all.iter().find(|b| b.title() == "Drum and bass").unwrap();
         assert_eq!(dnb.inner[0].title(), "Liquid drum and bass");
         assert_eq!(dnb.inner[0].inner[0].title(), "Dark mood");
-        assert_eq!(around(dnb.inner[0].group), dnb.group);
-        assert_eq!(around("Bass > acid"), "");
         assert!(genres().iter().all(|g| !g.contains(", dark")));
         assert_eq!(of("Drum and bass").unwrap()["subgenres_with_more"][0], "Liquid drum and bass");
         assert_eq!(of("liquid drum and bass, dark").unwrap()["mood_of"], "Liquid drum and bass");

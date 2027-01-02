@@ -18,8 +18,9 @@ pub enum Tab {
 #[derive(Default)]
 pub struct State {
     pub tab: Tab,
-    /// What to look for among the ready-made sounds, and the family that is open.
+    /// What to look for among the ready-made sounds, and the plugin and its family that are open.
     pub sound: String,
+    pub maker: String,
     pub family: String,
     pub open: bool,
     expanded: HashSet<PathBuf>,
