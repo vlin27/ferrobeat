@@ -4,7 +4,9 @@
 use super::browser::Tab;
 use super::widgets::*;
 use super::*;
+use crate::genre_sounds::{self, Branch};
 use crate::presets;
+use crate::presets::Preset;
 
 const MINE: &str = "My sounds";
 const KITS: &str = "Drum kits";
@@ -42,6 +44,32 @@ fn bar(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
 /// The room around a panel: left, right, top and bottom.
 fn around(left: i8, right: i8, top: i8, bottom: i8) -> Frame {
     Frame::new().fill(BASE).inner_margin(Margin { left, right, top, bottom })
+}
+
+/// A line with the name of a family of sounds, or the sounds of that family.
+struct Row<'a> {
+    depth: usize,
+    head: bool,
+    title: &'a str,
+    group: &'a str,
+    all: &'a [Preset],
+    /// The families that lie inside it.
+    more: Vec<(&'a str, &'a [Preset])>,
+}
+/// A genre's name, then its subgenres and moods, and then its own sounds.
+fn genre_rows<'a>(b: &'a Branch<Preset>, depth: usize, rows: &mut Vec<Row<'a>>) {
+    fn inside<'a>(b: &'a Branch<Preset>, all: &mut Vec<(&'a str, &'a [Preset])>) {
+        for x in &b.inner {
+            all.push((x.group, x.own));
+            inside(x, all);
+        }
+    }
+    let mut more = vec![];
+    inside(b, &mut more);
+    let title = if depth == 0 { b.group } else { b.title() };
+    rows.push(Row { depth, head: true, title, group: b.group, all: b.own, more });
+    b.inner.iter().for_each(|x| genre_rows(x, depth + 1, rows));
+    rows.push(Row { depth, head: false, title, group: b.group, all: b.own, more: vec![] });
 }
 
 impl App {
@@ -371,34 +399,64 @@ impl App {
             let groups = std::iter::once((MINE, &own[..]))
                 .filter(|g| !g.1.is_empty())
                 .chain((!kits.is_empty()).then_some((KITS, &kits[..])))
-                .chain(presets::all().chunk_by(|a, b| a.group == b.group).map(|g| (g[0].group.as_str(), g)));
-            for (group, all) in groups {
+                .chain(presets::all().chunk_by(|a, b| a.group == b.group).map(|g| (g[0].group.as_str(), g)))
+                .filter(|g| !genre_sounds::is_genre(g.0))
+                .flat_map(|(group, all)| {
+                    [true, false].map(|head| Row { depth: 0, head, title: group, group, all, more: vec![] })
+                });
+            let genres = genre_sounds::tree(presets::all(), |p| &p.group);
+            let mut rows: Vec<Row> = groups.collect();
+            genres.iter().for_each(|b| genre_rows(b, 0, &mut rows));
+            for Row { depth, head, title, group, all, more } in rows {
                 // The name of a family finds all of it, so "drum" shows the kits.
                 let whole = group.to_lowercase().contains(&q);
-                let hits: Vec<_> = all.iter().filter(|p| whole || p.name.to_lowercase().contains(&q)).collect();
-                if hits.is_empty() {
+                let hit = |p: &&Preset| whole || p.name.to_lowercase().contains(&q);
+                let hits: Vec<_> = all.iter().filter(hit).collect();
+                let family = self.browser.family.as_str();
+                let opened = |g: &str| !q.is_empty() || family == g || genre_sounds::within(family, g);
+                let open = opened(group);
+                // A subgenre only shows inside its open genre.
+                if depth > 0 && !opened(genre_sounds::around(group)) {
                     continue;
                 }
-                let open = !q.is_empty() || self.browser.family == group;
-                let has = hits.iter().any(|p| p.name == now);
-                let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 22.0), Sense::click());
-                let p = ui.painter();
-                if resp.hovered() {
-                    p.rect_filled(r, 4.0, HOVER);
-                }
-                let c = pos2(r.left() + 9.0, r.center().y);
-                let tri = if open {
-                    vec![c + vec2(-3.5, -2.0), c + vec2(3.5, -2.0), c + vec2(0.0, 2.5)]
-                } else {
-                    vec![c + vec2(-2.0, -3.5), c + vec2(2.5, 0.0), c + vec2(-2.0, 3.5)]
-                };
-                p.add(Shape::convex_polygon(tri, DIM, Stroke::NONE));
-                let font = if has { bold(13.0) } else { FontId::proportional(13.0) };
-                p.text(pos2(r.left() + 20.0, c.y), Align2::LEFT_CENTER, group, font, TEXT);
-                p.text(pos2(r.right() - 6.0, c.y), Align2::RIGHT_CENTER, hits.len(), FontId::proportional(11.5), DIM);
-                resp.widget_info(|| WidgetInfo::labeled(Role::Button, true, group));
-                if resp.clicked() {
-                    self.browser.family = if open { String::new() } else { group.into() };
+                let left = 20.0 + 12.0 * depth as f32;
+                if head {
+                    // A genre also counts what lies inside it.
+                    let inside = more.iter().flat_map(|(g, all)| {
+                        let whole = g.to_lowercase().contains(&q);
+                        all.iter().filter(move |p| whole || hit(p))
+                    });
+                    let found: Vec<_> = hits.iter().copied().chain(inside).collect();
+                    if found.is_empty() {
+                        continue;
+                    }
+                    let has = found.iter().any(|p| p.name == now);
+                    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 22.0), Sense::click());
+                    let p = ui.painter();
+                    if resp.hovered() {
+                        p.rect_filled(r, 4.0, HOVER);
+                    }
+                    let c = pos2(r.left() + left - 11.0, r.center().y);
+                    let tri = if open {
+                        vec![c + vec2(-3.5, -2.0), c + vec2(3.5, -2.0), c + vec2(0.0, 2.5)]
+                    } else {
+                        vec![c + vec2(-2.0, -3.5), c + vec2(2.5, 0.0), c + vec2(-2.0, 3.5)]
+                    };
+                    p.add(Shape::convex_polygon(tri, DIM, Stroke::NONE));
+                    let font = if has { bold(13.0) } else { FontId::proportional(13.0) };
+                    p.text(pos2(r.left() + left, c.y), Align2::LEFT_CENTER, title, font, TEXT);
+                    p.text(
+                        pos2(r.right() - 6.0, c.y),
+                        Align2::RIGHT_CENTER,
+                        found.len(),
+                        FontId::proportional(11.5),
+                        DIM,
+                    );
+                    resp.widget_info(|| WidgetInfo::labeled(Role::Button, true, group));
+                    if resp.clicked() {
+                        self.browser.family = if open { genre_sounds::around(group) } else { group }.into();
+                    }
+                    continue;
                 }
                 if !open {
                     continue;
@@ -417,7 +475,7 @@ impl App {
                     }
                     let ink = if on { INK } else { TEXT };
                     p.text(
-                        pos2(r.left() + 20.0, r.center().y),
+                        pos2(r.left() + left, r.center().y),
                         Align2::LEFT_CENTER,
                         &s.name,
                         FontId::proportional(12.5),
@@ -428,7 +486,7 @@ impl App {
                     let by = open::plugin_name(&s.instrument);
                     let side = p.layout_no_wrap(by.into(), FontId::proportional(10.5), if on { INK } else { DIM });
                     let x = plus.left() - side.size().x;
-                    if x > r.left() + 28.0 + name.size().x {
+                    if x > r.left() + left + 8.0 + name.size().x {
                         p.galley(pos2(x, r.center().y - side.size().y / 2.0), side, DIM);
                     }
                     icons::icon(&p, plus, icons::PLUS, 16.0, 14.0, if on || over { ink } else { DIM });

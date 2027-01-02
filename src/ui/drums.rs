@@ -496,23 +496,21 @@ fn pad_links(ui: &mut Ui, d: &mut Drums, pad: &mut usize) {
 }
 
 fn ready_menu(ui: &mut Ui, mut use_it: impl FnMut(&Pad)) {
-    let mut family = |ui: &mut Ui, title: &str, g: &[drumkits::Ready<Pad>]| {
-        ui.menu_button(title, |ui| {
-            for r in g {
-                if ui.button(&r.name).on_hover_text(&r.about).clicked() {
-                    use_it(&r.made);
-                    ui.close();
-                }
+    let mut show = |ui: &mut Ui, g: &[drumkits::Ready<Pad>]| {
+        for r in g {
+            if ui.button(&r.name).on_hover_text(&r.about).clicked() {
+                use_it(&r.made);
+                ui.close();
             }
-        });
+        }
     };
     for g in drumkits::drums().chunk_by(|a, b| a.group == b.group) {
-        family(ui, &g[0].group, g);
+        ui.menu_button(&g[0].group, |ui| show(ui, g));
     }
     ui.menu_button("Drums by genre", |ui| {
         ScrollArea::vertical().max_height(480.0).show(ui, |ui| {
-            for g in crate::genre_sounds::drums().chunk_by(|a, b| a.group == b.group) {
-                family(ui, g[0].group.trim_start_matches("Genre: "), g);
+            for b in crate::genre_sounds::tree(crate::genre_sounds::drums(), |r| &r.group) {
+                sound::genre_menu(ui, &b, &mut |ui, g| show(ui, g));
             }
         });
     });

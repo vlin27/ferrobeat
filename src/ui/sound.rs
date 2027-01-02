@@ -1,5 +1,6 @@
 //! The sound of the selected channel: its name, the few knobs that matter most, and every setting of some of them.
 
+use crate::genre_sounds::Branch;
 use super::widgets::*;
 use super::*;
 use crate::measured::{Body, Breath};
@@ -172,36 +173,48 @@ pub fn wet_knob(ui: &mut Ui, fx: &mut Vec<Slot>, k: FxKind, name: &str, size: f3
     }
 }
 
+/// The menu of a genre: its subgenres and moods as menus inside it, and then its own sounds.
+pub fn genre_menu<T>(ui: &mut Ui, b: &Branch<T>, show: &mut dyn FnMut(&mut Ui, &'static [T])) {
+    ui.menu_button(b.title(), |ui| {
+        ScrollArea::vertical().max_height(480.0).show(ui, |ui| {
+            for x in &b.inner {
+                genre_menu(ui, x, show);
+            }
+            if !b.inner.is_empty() {
+                ui.separator();
+            }
+            show(ui, b.own);
+        });
+    });
+}
+
 impl App {
     /// The list of families as menus, for adding a channel.
     pub fn sound_menu(ui: &mut Ui) -> Option<Preset> {
+        fn sounds(ui: &mut Ui, all: &[Preset], chosen: &mut Option<Preset>) {
+            for p in all {
+                let r = ui.button(&p.name);
+                if if p.about.is_empty() { r } else { r.on_hover_text(&p.about) }.clicked() {
+                    *chosen = Some(p.clone());
+                    ui.close();
+                }
+            }
+        }
         let mut chosen = None;
-        let mut family = |ui: &mut Ui, title: &str, g: &[Preset]| {
-            ui.menu_button(title, |ui| {
-                ScrollArea::vertical().max_height(480.0).show(ui, |ui| {
-                    for p in g {
-                        let r = ui.button(&p.name);
-                        if if p.about.is_empty() { r } else { r.on_hover_text(&p.about) }.clicked() {
-                            chosen = Some(p.clone());
-                            ui.close();
-                        }
-                    }
-                });
-            });
-        };
-        let (genres, others): (Vec<_>, Vec<_>) =
-            presets::all().chunk_by(|a, b| a.group == b.group).partition(|g| crate::genre_sounds::is_genre(&g[0].group));
         // So many that they get a menu of their own. It comes first, since the whole list can be taller than the screen.
         ui.menu_button("Sounds by genre", |ui| {
             ScrollArea::vertical().max_height(480.0).show(ui, |ui| {
-                for g in genres {
-                    family(ui, g[0].group.trim_start_matches("Genre: "), g);
+                for b in crate::genre_sounds::tree(presets::all(), |p| &p.group) {
+                    genre_menu(ui, &b, &mut |ui, all| sounds(ui, all, &mut chosen));
                 }
             });
         });
         ScrollArea::vertical().max_height(560.0).show(ui, |ui| {
-            for g in others {
-                family(ui, &g[0].group, g);
+            let all = presets::all().chunk_by(|a, b| a.group == b.group);
+            for g in all.filter(|g| !crate::genre_sounds::is_genre(&g[0].group)) {
+                ui.menu_button(&g[0].group, |ui| {
+                    ScrollArea::vertical().max_height(480.0).show(ui, |ui| sounds(ui, g, &mut chosen));
+                });
             }
         });
         chosen

@@ -7,6 +7,7 @@ use crate::drums::{Drums, Pad};
 use crate::model::Instrument;
 use crate::presets::Preset;
 use crate::strings_keys::StringsKeys;
+use crate::styles::{self, Style};
 use crate::super_synth::SuperSynth;
 use crate::tools;
 use serde::Deserialize;
@@ -39,12 +40,79 @@ static FILE: LazyLock<Vec<Genre>> = LazyLock::new(|| {
     let text = std::fs::read_to_string("src/genre_sounds.json").expect("genre_sounds.json is there");
     #[cfg(not(test))]
     let text = include_str!("genre_sounds.json");
-    serde_json::from_str(text.as_ref()).expect("genre_sounds.json is well formed")
+    let mut all: Vec<Genre> = serde_json::from_str(text.as_ref()).expect("genre_sounds.json is well formed");
+    // Each subgenre and mood right after what it belongs to.
+    let names: Vec<_> = all.iter().map(|g| g.name.clone()).collect();
+    all.sort_by_cached_key(|g| -> Vec<_> {
+        line(&g.name).iter().map(|s| names.iter().position(|n| *n == s.name).unwrap_or(names.len())).collect()
+    });
+    all
 });
+
+/// A genre with what it belongs to before it, such as drum and bass, liquid and its dark mood. `styles.json` says what
+/// belongs to what.
+fn line(genre: &str) -> Vec<&'static Style> {
+    let mut all = vec![];
+    let mut at = styles::named(genre);
+    while let Some(s) = at {
+        all.insert(0, s);
+        at = s.of.as_deref().and_then(styles::named);
+    }
+    all
+}
+
+const START: &str = "Genre: ";
+/// Stands between a genre and its subgenre or mood in the name of a family.
+const INSIDE: &str = " > ";
 
 /// The name of a genre's family in the list of sounds.
 fn family(genre: &str) -> String {
-    format!("Genre: {genre}")
+    let title = |s: &&Style| s.mood.as_ref().map_or(s.name.clone(), |m| format!("{m} mood"));
+    format!("{START}{}", line(genre).iter().map(title).collect::<Vec<_>>().join(INSIDE))
+}
+fn kit_name(genre: &str) -> String {
+    match styles::named(genre) {
+        Some(Style { mood: Some(m), of: Some(of), .. }) => {
+            format!("{m} {} kit", of.split(' ').next().unwrap_or(of).to_lowercase())
+        }
+        _ => format!("{genre} kit"),
+    }
+}
+
+/// A genre's sounds, and inside it those of its subgenres and moods.
+pub struct Branch<T: 'static> {
+    /// The name of its family.
+    pub group: &'static str,
+    pub own: &'static [T],
+    pub inner: Vec<Branch<T>>,
+}
+impl<T> Branch<T> {
+    pub fn title(&self) -> &'static str {
+        self.group.rsplit(INSIDE).next().unwrap_or(self.group).trim_start_matches(START)
+    }
+}
+/// The families of genres among these sounds, each inside what it belongs to.
+pub fn tree<T>(all: &'static [T], group: fn(&T) -> &str) -> Vec<Branch<T>> {
+    fn grow<T>(left: &mut &[&'static [T]], group: fn(&T) -> &str) -> Option<Branch<T>> {
+        let (own, rest) = left.split_first()?;
+        *left = rest;
+        let mut b = Branch { group: group(&own[0]), own, inner: vec![] };
+        while left.first().is_some_and(|g| within(group(&g[0]), b.group)) {
+            b.inner.extend(grow(left, group));
+        }
+        Some(b)
+    }
+    let chunks: Vec<_> = all.chunk_by(|a, b| group(a) == group(b)).filter(|g| is_genre(group(&g[0]))).collect();
+    let mut left = &chunks[..];
+    std::iter::from_fn(|| grow(&mut left, group)).collect()
+}
+/// Whether a family lies inside another one.
+pub fn within(group: &str, outer: &str) -> bool {
+    group.strip_prefix(outer).is_some_and(|rest| rest.starts_with(INSIDE))
+}
+/// The family that this one lies in, or nothing.
+pub fn around(group: &str) -> &str {
+    if is_genre(group) { group.rsplit_once(INSIDE).map_or("", |g| g.0) } else { "" }
 }
 
 /// Every drum of every genre, to put on a pad.
@@ -75,7 +143,7 @@ pub fn sounds() -> Vec<Preset> {
             tools::turn_drums(&mut d, settings).unwrap_or_else(|e| panic!("{name}: {e}"));
             Instrument::Drums(Box::new(d))
         };
-        let name = format!("{} kit", g.name);
+        let name = kit_name(&g.name);
         add(&name, "All the drums of this genre in one, a pad for each", kit(&g.kit, &name));
         for w in &g.drums {
             // On the key that a new step plays.
@@ -109,12 +177,19 @@ pub fn sounds() -> Vec<Preset> {
 
 /// Whether a family of sounds belongs to a genre, so that long lists can leave it out.
 pub fn is_genre(group: &str) -> bool {
-    group.starts_with("Genre: ")
+    group.starts_with(START)
 }
 
-/// The genres that have sounds of their own.
-pub fn genres() -> Vec<&'static str> {
-    FILE.iter().map(|g| g.name.as_str()).collect()
+/// The genres that have sounds of their own, with what belongs to them. Moods are no genres.
+pub fn genres() -> Vec<String> {
+    let all = FILE.iter().filter_map(|g| styles::named(&g.name)).filter(|s| s.mood.is_none());
+    let one = |s: &'static Style| {
+        let of = s.of.iter().map(|o| format!("a subgenre of {o}"));
+        let moods: Vec<_> = styles::moods(s).filter_map(|m| m.mood.clone()).collect();
+        let more: Vec<_> = of.chain((!moods.is_empty()).then(|| format!("moods: {}", moods.join(", ")))).collect();
+        if more.is_empty() { s.name.clone() } else { format!("{} ({})", s.name, more.join("; ")) }
+    };
+    all.map(one).collect()
 }
 
 /// The sounds of one genre for an assistant, by what they are for.
@@ -124,7 +199,21 @@ pub fn of(genre: &str) -> Option<Value> {
     for w in g.drums.iter().chain(&g.sounds) {
         roles.entry(w.role.clone()).or_insert_with(|| json!({}))[&w.name] = json!(format!("{}. {}", w.kind, w.about));
     }
-    Some(json!({"genre": g.name, "kit": format!("{} kit", g.name), "sounds": roles}))
+    let mut v = json!({"genre": g.name, "kit": kit_name(&g.name), "sounds": roles});
+    if let Some(s) = styles::named(&g.name) {
+        let names = |all: Vec<&Style>| json!(all.iter().map(|s| &s.name).collect::<Vec<_>>());
+        let (inner, moods): (Vec<_>, Vec<_>) = (styles::subgenres(s).collect(), styles::moods(s).collect());
+        if !inner.is_empty() {
+            v["subgenres_with_more"] = names(inner);
+        }
+        if !moods.is_empty() {
+            v["moods_with_more"] = names(moods);
+        }
+        if let Some(of) = &s.of {
+            v[if s.mood.is_some() { "mood_of" } else { "subgenre_of" }] = json!(of);
+        }
+    }
+    Some(v)
 }
 
 /// Only their names, by what they are for.
@@ -257,6 +346,27 @@ mod tests {
     }
 
     #[test]
+    fn subgenres_and_moods_lie_inside_their_genre() {
+        let all = tree(crate::presets::all(), |p| &p.group);
+        for b in &all {
+            let s = styles::named(b.title()).unwrap_or_else(|| panic!("{}", b.group));
+            assert!(s.of.is_none() && s.mood.is_none(), "{} belongs to another genre", s.name);
+        }
+        fn count(b: &Branch<Preset>) -> usize {
+            1 + b.inner.iter().map(count).sum::<usize>()
+        }
+        assert_eq!(all.iter().map(count).sum::<usize>(), FILE.len());
+        let dnb = all.iter().find(|b| b.title() == "Drum and bass").unwrap();
+        assert_eq!(dnb.inner[0].title(), "Liquid drum and bass");
+        assert_eq!(dnb.inner[0].inner[0].title(), "Dark mood");
+        assert_eq!(around(dnb.inner[0].group), dnb.group);
+        assert_eq!(around("Bass > acid"), "");
+        assert!(genres().iter().all(|g| !g.contains(", dark")));
+        assert_eq!(of("Drum and bass").unwrap()["subgenres_with_more"][0], "Liquid drum and bass");
+        assert_eq!(of("liquid drum and bass, dark").unwrap()["mood_of"], "Liquid drum and bass");
+    }
+
+    #[test]
     fn the_sounds_are_equally_loud_clean_and_all_different() {
         let made = sounds();
         let all: Vec<(&Genre, &Written)> =
@@ -304,7 +414,8 @@ mod tests {
     #[test]
     fn the_kits_play_a_beat_without_clipping() {
         let b = crate::drumkits::beat("Straight line").unwrap();
-        for p in sounds().iter().filter(|p| p.name.ends_with(" kit")) {
+        let kits: Vec<_> = FILE.iter().map(|g| kit_name(&g.name)).collect();
+        for p in sounds().iter().filter(|p| kits.contains(&p.name)) {
             let Instrument::Drums(d) = &p.instrument else { panic!("{}", p.name) };
             assert!(d.has_kick() && d.pads.len() >= 6, "{}", p.name);
             let x = play(&p.instrument, b.notes(&d.pads, 16), 16);
@@ -320,7 +431,7 @@ mod tests {
         let (want, out) = (std::env::var("GENRES").unwrap(), std::env::var("OUT").unwrap());
         let made = sounds();
         for g in FILE.iter().filter(|g| want.split(';').any(|w| w == g.name)) {
-            let kit = made.iter().find(|p| p.name == format!("{} kit", g.name)).unwrap();
+            let kit = made.iter().find(|p| p.name == kit_name(&g.name)).unwrap();
             let Instrument::Drums(d) = &kit.instrument else { unreachable!() };
             let beat = crate::drumkits::beat("Straight line").unwrap();
             let mut x = play(&kit.instrument, beat.notes(&d.pads, 32), 32);
