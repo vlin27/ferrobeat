@@ -21,7 +21,6 @@ mod open;
 mod moves;
 mod panels;
 mod piano;
-mod plain;
 mod playlist;
 mod plugins;
 mod rack;

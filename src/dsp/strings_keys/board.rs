@@ -241,6 +241,20 @@ fn stage(c: Character, x: f32, lean: f32, hard: bool) -> f32 {
     if hard { y * 0.4 + (y * 1.6).clamp(-1.0, 1.0) * 0.6 } else { y }
 }
 
+/// What the distortion of the amplifier makes of each level, without its filters, for the picture on the screen.
+pub fn curve(s: &AmpSettings, c: Character) -> impl Fn(f32) -> f32 {
+    let m = make(s.kind);
+    let g = [db(s.drive + m.push[0]) * 0.5, db(m.push[1] + s.drive * 0.25), db(s.power)];
+    let power = s.power > 0.0;
+    move |x| {
+        let mut w = stage(c, x * 4.0 * g[0], m.lean, m.hard) - stage(c, 0.0, m.lean, m.hard);
+        if m.push[1] > -90.0 {
+            w = stage(c, w * g[1], -m.lean * 0.6, m.hard) - stage(c, 0.0, -m.lean * 0.6, m.hard);
+        }
+        if power { soft(w * g[2] + 0.08, 0.9) - 0.08 } else { w }
+    }
+}
+
 /// Peaks and slopes of a loudspeaker: what each filter does, Hz, dB and how narrow.
 type Slopes = [(Band, f32, f32, f32); 7];
 fn slopes(c: Cabinet, mic: f32) -> Slopes {
