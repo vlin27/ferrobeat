@@ -273,6 +273,25 @@ mod tests {
     }
 
     #[test]
+    fn an_older_song_is_saved_in_the_current_format() {
+        let path = std::env::temp_dir().join(format!("fb-old-{}.fbeat", std::process::id()));
+        let number = || serde_json::from_str::<serde_json::Value>(&std::fs::read_to_string(&path).unwrap()).unwrap()["version"].clone();
+        let mut old = serde_json::to_value(Project::demo()).unwrap();
+        old["version"] = 8.into();
+        std::fs::write(&path, old.to_string()).unwrap();
+        let (p, strange) = load_checked(&path).unwrap();
+        assert!(strange.is_empty(), "{strange:?}");
+        assert_eq!(number(), 8, "opening alone leaves the file as it is");
+        save(&p, &path).unwrap();
+        assert_eq!(number(), FORMAT_VERSION);
+        // So an app that only knows older formats refuses it, just as this one refuses a newer one.
+        old["version"] = (FORMAT_VERSION + 1).into();
+        std::fs::write(&path, old.to_string()).unwrap();
+        assert!(load(&path).unwrap_err().contains("newer version"));
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
     fn wav_round_trip() {
         let path = std::env::temp_dir().join(format!("fb-{}.wav", std::process::id()));
         write_wav(&path, &[[0.5, -0.5], [1.0, -1.0]], 48000).unwrap();

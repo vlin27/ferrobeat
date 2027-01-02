@@ -19,6 +19,9 @@ pub const LANES: usize = 24;
 pub const STEP_KEY: u8 = 60;
 pub const MAX_CHANNELS: usize = 128;
 pub const FORMAT_VERSION: u32 = 15;
+fn current_version<S: serde::Serializer>(_: &u32, s: S) -> Result<S::Ok, S::Error> {
+    s.serialize_u32(FORMAT_VERSION)
+}
 pub const MAX_TICK: u32 = BAR * 2000;
 
 /// The time signature: how many notes of which length make a bar.
@@ -510,6 +513,8 @@ impl Insert {
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Project {
+    /// The one in the file that was opened. Written as the current one, since that is how the song is written.
+    #[serde(serialize_with = "current_version")]
     pub version: u32,
     pub bpm: f32,
     pub swing: f32,
