@@ -8,7 +8,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/cache@v4
-        with: { path: ~/.cargo/bin/ferrobeat, key: "bin-${{ matrix.os }}-48fd0793eb22d04bc71fae25d0cd0a342296a61c" }
+        with: { path: ~/.cargo/bin/ferrobeat, key: "bin2-${{ matrix.os }}-${{ hashFiles('src/**', 'Cargo.lock') }}" }
+      - run: test -e ~/.cargo/bin/ferrobeat || { rustup update stable && rustup default stable && cargo install --locked --path .; }
       - name: Plugins and a pretend sound card
         run: |
           gh release download v1.7 -R DISTRHO/DPF-Plugins -p '*macos-universal.dmg' -D dl
