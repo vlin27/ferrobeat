@@ -22,6 +22,8 @@ mod fuzz;
 mod instruments;
 mod listen;
 mod loudness;
+#[cfg(target_os = "macos")]
+mod mac;
 mod made;
 mod mcp;
 mod measured;

@@ -559,9 +559,9 @@ fn wave(ui: &mut Ui, st: &mut State, s: &mut Sampler, x: Option<&Sample>, high: 
         }
     }
     let tip = if sliced {
-        "Click a slice to hear it. Double-click to cut. Drag a cut to move it, right-click to remove it.\nCtrl and the wheel zoom"
+        key_names("Click a slice to hear it. Double-click to cut. Drag a cut to move it, right-click to remove it.\nCtrl and the wheel zoom")
     } else {
-        "Drag the edges to trim. Double-click to cut it into slices.\nCtrl and the wheel zoom"
+        key_names("Drag the edges to trim. Double-click to cut it into slices.\nCtrl and the wheel zoom")
     };
     if on.is_none() && st.held.is_none() {
         resp.on_hover_text_at_pointer(tip);

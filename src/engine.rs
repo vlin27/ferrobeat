@@ -671,18 +671,22 @@ pub struct Engine {
 
 /// While this lives, the processor rounds vanishingly small numbers to zero. Working on them exactly
 /// is up to a hundred times slower, and plugins expect the host to see to it.
-struct FlushTiny(u32);
+struct FlushTiny(u64);
 impl FlushTiny {
     fn on() -> Self {
-        let mut old = 0u32;
+        let mut old = 0u64;
         #[cfg(target_arch = "x86_64")]
         // SAFETY: only the rounding bits of this thread's MXCSR change, and drop puts them back.
         unsafe {
             std::arch::asm!("stmxcsr [{}]", in(reg) &mut old, options(nostack));
-            std::arch::asm!("ldmxcsr [{}]", in(reg) &(old | 0x8040), options(nostack));
+            std::arch::asm!("ldmxcsr [{}]", in(reg) &(old as u32 | 0x8040), options(nostack));
         }
-        #[cfg(not(target_arch = "x86_64"))]
-        let _ = &mut old;
+        #[cfg(target_arch = "aarch64")]
+        // SAFETY: only the rounding bit of this thread's FPCR changes, and drop puts it back.
+        unsafe {
+            std::arch::asm!("mrs {}, fpcr", out(reg) old, options(nomem, nostack));
+            std::arch::asm!("msr fpcr, {}", in(reg) old | 1 << 24, options(nostack));
+        }
         FlushTiny(old)
     }
 }
@@ -692,6 +696,11 @@ impl Drop for FlushTiny {
         // SAFETY: writes back the value read in `on`.
         unsafe {
             std::arch::asm!("ldmxcsr [{}]", in(reg) &self.0, options(nostack));
+        }
+        #[cfg(target_arch = "aarch64")]
+        // SAFETY: writes back the value read in `on`.
+        unsafe {
+            std::arch::asm!("msr fpcr, {}", in(reg) self.0, options(nostack));
         }
     }
 }

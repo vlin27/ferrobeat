@@ -109,7 +109,7 @@ fn installed() -> Vec<PathBuf> {
 /// A plugin is a program, and a song may come from a stranger, so a path inside a song is never
 /// opened as such: only files in the standard plugin folders are.
 fn locate(r: &PluginRef) -> Result<(PathBuf, String), String> {
-    // Songs move between Windows and Linux, so split on both kinds of slash.
+    // Songs move between Windows and the others, so split on both kinds of slash.
     let file = |p: &str| p.rsplit(['/', '\\']).next().unwrap_or("").to_lowercase();
     let all = installed();
     if let Some(p) = all.iter().find(|p| p.to_string_lossy() == r.path) {

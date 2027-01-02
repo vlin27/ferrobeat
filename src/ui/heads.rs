@@ -342,7 +342,7 @@ impl App {
                 (Hand::Cut, icons::CUT, "Cut. Click a part to split it, or hold Shift with any tool"),
                 (Hand::Erase, icons::ERASE, "Erase. Click a part to delete it, or right-click with any tool"),
             ] {
-                if icons::button(ui, d, self.playlist.hand == h, vec2(28.0, 22.0), tip).clicked() {
+                if icons::button(ui, d, self.playlist.hand == h, vec2(28.0, 22.0), &key_names(tip)).clicked() {
                     self.playlist.hand = h;
                 }
             }

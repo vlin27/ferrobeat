@@ -130,7 +130,7 @@ impl App {
             ui.menu_button("Tools", |ui| {
                 ui.label(RichText::new(format!("Change {what}")).color(DIM));
                 let mut b = |ui: &mut Ui, name: &str, key: &str, t: Tool| {
-                    if ui.add(Button::new(name).shortcut_text(key)).clicked() {
+                    if ui.add(Button::new(name).shortcut_text(key_names(key))).clicked() {
                         tool = Some(t);
                     }
                 };
@@ -217,7 +217,8 @@ impl App {
         if !ui.ctx().egui_wants_keyboard_input() {
             let (cmd, shift) = (Modifiers::COMMAND, Modifiers::SHIFT);
             for (m, k, t) in [
-                (cmd, Key::Q, Tool::Quantize { grid: snap, strength: 1.0 }),
+                // Cmd+Q quits on a Mac.
+                (Modifiers::CTRL, Key::Q, Tool::Quantize { grid: snap, strength: 1.0 }),
                 (cmd, Key::L, Tool::Legato),
                 (cmd, Key::ArrowUp, Tool::Transpose(12)),
                 (cmd, Key::ArrowDown, Tool::Transpose(-12)),
