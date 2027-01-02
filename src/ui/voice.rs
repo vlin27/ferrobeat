@@ -212,7 +212,7 @@ fn stroke(p: &Painter, r: Rect, runs: &[Vec<At>], y: impl Fn(&At) -> f32, thick:
 /// What is said about the picture, at its top and its bottom.
 fn words(p: &Painter, r: Rect, about: &str, heard: bool) {
     note(p, r.left_top() + vec2(54.0, 8.0), Align2::LEFT_TOP, about);
-    let what = if heard { "The last five seconds" } else { "An example. Play the song to see what is sung" };
+    let what = if heard { "The last five seconds" } else { "An example. While the song plays, what is sung shows here" };
     note(p, r.left_bottom() + vec2(54.0, -8.0), Align2::LEFT_BOTTOM, what);
 }
 
