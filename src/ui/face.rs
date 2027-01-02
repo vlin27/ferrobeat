@@ -25,9 +25,9 @@ pub const MOVEMENT: Face = Face { name: "Movement", color: Color32::from_rgb(215
 pub const STEREO: Face = Face { name: "Stereo and volume", color: Color32::from_rgb(174, 178, 110), mark: "M4 5L12 19L20 5M8 5a8 8 0 0 1 8 0" };
 
 pub const LOUDNESS: Face = Face { name: "Loudness", color: Color32::from_rgb(210, 194, 154), mark: "M3 20V10M8 20V4M13 20V8M18 20V8M2 4h20" };
-pub const STRINGS: Face = Face { name: "Strings, guitar and keys", color: Color32::from_rgb(198, 152, 132), mark: "M4 20L20 4M7 20L21 6M3 17L17 3" };
-pub const SAMPLER: Face = Face { name: "Sampler", color: Color32::from_rgb(196, 168, 200), mark: "M3 12v0M6 8v8M9 4v16M12 9v6M15 6v12M18 9v6M21 11v2" };
-pub const VOICE: Face = Face { name: "Voice", color: Color32::from_rgb(226, 166, 166), mark: "M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3M6 11a6 6 0 0 0 12 0M12 17v4" };
+pub const STRINGS: Face = Face { name: "Strings, guitar and keys", color: Color32::from_rgb(184, 146, 122), mark: "M5 3v18M10 3v18M14 3v18M19 3v18M3 8h18M3 16h18" };
+pub const SAMPLER: Face = Face { name: "Sampler", color: Color32::from_rgb(147, 196, 214), mark: "M3 12h2M7 8v8M11 4v16M15 7v10M19 10v4M21 12h1" };
+pub const VOICE: Face = Face { name: "Voice", color: Color32::from_rgb(201, 138, 208), mark: "M12 3a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3M5 11a7 7 0 0 0 14 0M12 18v3" };
 
 /// The look inside a plugin. Everything in it asks `tint` for its color.
 pub fn dress(ui: &mut Ui, f: Face) {
@@ -88,6 +88,44 @@ pub fn cells(ui: &mut Ui, form: Form, n: usize, mut add: impl FnMut(&mut Ui, usi
     ui.allocate_rect(Rect::from_min_max(from, pos2(from.x + room, y + tall)), Sense::hover());
 }
 
+/// Menus and fields side by side. Each is at least as wide as `least` says, a line is filled by all that stand in it, and
+/// what does not fit goes to the next line.
+pub fn mix(ui: &mut Ui, least: &[f32], mut add: impl FnMut(&mut Ui, usize)) {
+    let gap = vec2(14.0, 10.0);
+    let room = ui.available_size_before_wrap().x.max(60.0);
+    let from = ui.cursor().min;
+    let (mut i, mut y) = (0, from.y);
+    let fits = |i: usize| {
+        let mut sum = -gap.x;
+        least[i..].iter().take_while(|w| (sum += *w + gap.x, sum <= room).1).count().max(1)
+    };
+    let (mut lines, mut at) = (0, 0);
+    while at < least.len() {
+        (lines, at) = (lines + 1, at + fits(at));
+    }
+    while i < least.len() {
+        // No line is left with a single straggler where it can be shared out.
+        let n = fits(i).min((least.len() - i).div_ceil(lines.max(1)));
+        lines = lines.saturating_sub(1);
+        let bare = least[i..i + n].iter().sum::<f32>();
+        let more = (room - gap.x * (n - 1) as f32) / bare;
+        let (mut x, mut tall) = (from.x, 0f32);
+        for (j, w) in least.iter().enumerate().skip(i).take(n) {
+            let wide = w * more;
+            let info = UiStackInfo::default().with_tag_value(KIND, Form::Field);
+            let at = Rect::from_min_size(pos2(x, y), vec2(wide, 10.0));
+            let mut cell = ui.new_child(UiBuilder::new().max_rect(at).layout(Layout::top_down(Align::Min)).id_salt(("mix", j)).ui_stack_info(info));
+            cell.spacing_mut().item_spacing.y = 2.0;
+            cell.spacing_mut().combo_width = wide.min(260.0);
+            add(&mut cell, j);
+            tall = tall.max(cell.min_rect().height());
+            x += wide + gap.x;
+        }
+        (i, y) = (i + n, y + tall + gap.y);
+    }
+    ui.allocate_rect(Rect::from_min_max(from, pos2(from.x + room, (y - gap.y).max(from.y))), Sense::hover());
+}
+
 /// Cards in a row, as wide as their weights say and all equally tall. In a narrow window they stand below each other.
 pub fn cards(ui: &mut Ui, weights: &[f32], add: impl FnMut(&mut Ui, usize)) {
     cards_in(ui, weights, 0.0, |_| PANEL, add);
@@ -123,8 +161,8 @@ fn lay_cards(ui: &mut Ui, weights: &[f32], high: f32, fill: &dyn Fn(usize) -> Co
     }
     ui.allocate_rect(Rect::from_min_size(from, vec2(room, tall)), Sense::hover());
 }
-pub fn title(ui: &mut Ui, text: &str) {
-    ui.label(RichText::new(text).font(bold(13.0)));
+pub fn title(ui: &mut Ui, text: &str) -> Response {
+    ui.label(RichText::new(text).font(bold(13.0)))
 }
 /// A title with a switch in front. What is in the card is pale while it is off.
 pub fn title_on(ui: &mut Ui, on: &mut bool, text: &str) -> Response {
