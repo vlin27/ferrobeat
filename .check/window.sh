@@ -10,7 +10,7 @@ for d in sx/*.dmg; do [ -e "$d" ] && yes | hdiutil attach -nobrowse -mountpoint 
 for p in sx/*.pkg /tmp/sx/*.pkg; do [ -e "$p" ] && sudo installer -pkg "$p" -target / | tail -2; done
 ls -d /Library/Audio/Plug-Ins/VST3/* | sed 's/^/RESULT /'
 cp .check/house.fbeat /tmp/; cp .check/plugin.fbeat /tmp/nekobi.fbeat
-sed 's#"Nekobi"#"Surge XT"#; s#/usr/lib/vst3/Nekobi.vst3#/Library/Audio/Plug-Ins/VST3/Surge XT.vst3#' .check/plugin.fbeat > /tmp/surge.fbeat
+sed 's#"Nekobi"#"Surge XT"#; s#/usr/lib/vst3/Nekobi.vst3#/elsewhere/Surge XT.vst3#' .check/plugin.fbeat > /tmp/surge.fbeat
 $F --render /tmp/surge.fbeat /tmp/surge.wav 2>&1 | grep -v assert | sed 's/^/RESULT /'; python3 .check/levels.py /tmp/surge.wav | sed 's/^/RESULT /'
 for s in surge nekobi; do
   $F /tmp/$s.fbeat > log.txt 2>&1 & P=$!
