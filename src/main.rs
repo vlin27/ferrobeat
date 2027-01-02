@@ -27,6 +27,7 @@ mod mac;
 mod made;
 mod mcp;
 mod measured;
+mod controller;
 mod midi;
 mod model;
 mod motion;

@@ -14,7 +14,7 @@ pub enum Pick {
 #[derive(Default)]
 pub struct State {
     /// What is loaded, by the plugin's id in the project.
-    live: HashMap<u64, Result<Live, String>>,
+    pub live: HashMap<u64, Result<Live, String>>,
     /// Removed from the song, waiting for the engine to let go.
     leaving: Vec<Live>,
     /// Last settings of removed plugins, so undo brings them back as they were.

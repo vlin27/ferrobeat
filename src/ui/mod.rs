@@ -15,6 +15,7 @@ mod loudness;
 mod heads;
 mod icons;
 mod large;
+mod links;
 mod mixer;
 mod movement;
 mod open;
@@ -176,6 +177,7 @@ pub struct App {
     /// A copied part: its track and where in the song it was.
     part: Option<(usize, std::ops::Range<u32>)>,
     plug: plugins::State,
+    links: links::State,
     /// The effect plugin whose settings list is showing.
     fx_panel: Option<u64>,
     /// Unsaved work left by a crash.
@@ -264,6 +266,7 @@ impl App {
             over: 0,
             part: None,
             plug: Default::default(),
+            links: Default::default(),
             fx_panel: None,
             recovered: plugins::recovery_file().and_then(|p| files::load(&p).ok()),
             rack_paint: None,
@@ -304,7 +307,8 @@ impl App {
         let listening = self.monitor.take().is_some();
         self.audio = Err(String::new()); // closes the old device before opening the next
         let song = self.compile(false);
-        self.audio = audio::open(&self.settings.output, self.settings.buffer, song, self.shared.clone());
+        let ctx = self.ctx.clone();
+        self.audio = audio::open(&self.settings.output, self.settings.buffer, song, self.shared.clone(), move || ctx.request_repaint());
         self.plugins_to_rate();
         self.sent = None;
         self.send(Cmd::SongMode(self.song_mode));
@@ -599,8 +603,8 @@ impl App {
     // ---- document ----
 
     fn track_undo(&mut self, ctx: &Context) {
-        // One mouse gesture is one undo step.
-        if !ctx.input(|i| i.pointer.any_down()) {
+        // One mouse gesture is one undo step, and so is one turn of a MIDI knob.
+        if !ctx.input(|i| i.pointer.any_down()) && !self.links.turning() {
             self.commit();
         }
     }
@@ -896,6 +900,7 @@ impl App {
         });
     }
     fn undo(&mut self, back: bool) {
+        self.commit(); // a MIDI knob may still be turning
         let from = if back { &mut self.undo } else { &mut self.redo };
         if let Some(p) = from.pop() {
             let before = std::mem::replace(&mut self.project, p);
@@ -1188,8 +1193,8 @@ impl App {
             self.release_held();
             return;
         }
-        if (self.show_help || self.show_audio || self.show_ai) && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
-            (self.show_help, self.show_audio, self.show_ai) = (false, false, false);
+        if (self.show_help || self.show_audio || self.show_ai || self.links.show) && !self.links.waiting() && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
+            (self.show_help, self.show_audio, self.show_ai, self.links.show) = (false, false, false, false);
         }
         // Undo in the middle of a drag would pull the dragged item out from under the mouse.
         if ctx.input(|i| i.pointer.any_down()) {
@@ -1326,6 +1331,9 @@ impl App {
                 self.devices = audio::devices();
                 self.inputs = record::devices();
                 self.show_audio = true;
+            }
+            if ui.button("MIDI controller...").clicked() {
+                self.links.show = true;
             }
             if ui.button("AI control (MCP)...").clicked() {
                 self.show_ai = true;
@@ -1551,6 +1559,7 @@ impl App {
     fn windows(&mut self, ctx: &Context) {
         self.plugin_picker(ctx);
         self.fx_window(ctx);
+        self.midi_windows(ctx);
         if let Some(p) = self.recovered.clone() {
             let held = p.clone();
             Modal::new(Id::unique("recover")).show(ctx, |ui| {
@@ -1644,10 +1653,7 @@ impl App {
                 };
                 ui.end_row();
                 ui.label("MIDI input");
-                ui.label(match &self.audio {
-                    Ok(a) if !a.midi_ports.is_empty() => a.midi_ports.join(", "),
-                    _ => "No keyboard found".into(),
-                });
+                ui.label(self.midi_found());
                 ui.end_row();
             });
             ui.label(
@@ -1815,6 +1821,7 @@ impl eframe::App for App {
         if let Some(p) = projects.into_iter().next() {
             self.leave(Leave::Open(p), ctx);
         }
+        self.midi_knobs(ctx);
         self.ai_calls(ctx);
         self.plugin_upkeep(ctx);
         self.sync_engine();

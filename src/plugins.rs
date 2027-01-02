@@ -255,10 +255,18 @@ impl Node {
         now: Moment,
         ticks: f64,
         voices: impl Iterator<Item = &'a mut Voice>,
+        bend: Option<f32>,
         reset: bool,
     ) {
         let n = buf.len();
-        let notes = |p: &mut Plugin| voices.for_each(|v| v.drive(p, n, ticks));
+        let notes = |p: &mut Plugin| {
+            if let Some(b) = bend {
+                // Plugins bend by two semitones each way unless told otherwise.
+                let value = (8192.0 + b / 2.0 * 8192.0).round().clamp(0.0, 16383.0) as u16;
+                let _ = p.send_midi_event(vst3_host::midi::MidiEvent::PitchBend { channel: vst3_host::midi::MidiChannel::Ch1, value });
+            }
+            voices.for_each(|v| v.drive(p, n, ticks));
+        };
         if !self.run(wait, buf, now, false, notes, reset) {
             buf.fill([0.0; 2]);
         }

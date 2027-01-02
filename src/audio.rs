@@ -1,5 +1,6 @@
 //! Sound card output and MIDI keyboard input.
 
+use crate::controller::{Act, Hands};
 use crate::engine::{Cmd, Engine, Remote, Shared, Song};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, SizedSample};
@@ -13,6 +14,8 @@ pub struct Audio {
     pub device: String,
     pub rate: u32,
     pub midi_ports: Vec<String>,
+    /// Those that could not be opened, mostly because another program has them.
+    pub midi_busy: Vec<String>,
     /// Set by the driver when the device goes away.
     pub failed: Arc<AtomicBool>,
 }
@@ -24,8 +27,8 @@ pub fn devices() -> Vec<String> {
     v
 }
 
-/// Opens the named device, or the system default when `name` is empty.
-pub fn open(name: &str, buffer: Option<u32>, song: Song, shared: Arc<Shared>) -> Result<Audio, String> {
+/// Opens the named device, or the system default when `name` is empty. `wake` is called when a knob was turned.
+pub fn open(name: &str, buffer: Option<u32>, song: Song, shared: Arc<Shared>, wake: impl Fn() + Send + Sync + 'static) -> Result<Audio, String> {
     let host = cpal::default_host();
     let device = if name.is_empty() {
         host.default_output_device()
@@ -62,8 +65,8 @@ pub fn open(name: &str, buffer: Option<u32>, song: Song, shared: Arc<Shared>) ->
     }
     .map_err(|e| format!("Could not open the audio device: {e}"))?;
     stream.play().map_err(|e| e.to_string())?;
-    let (_midi, midi_ports) = open_midi(midi_ring, shared);
-    Ok(Audio { _stream: stream, _midi, remote, device: device.to_string(), rate, midi_ports, failed })
+    let (_midi, midi_ports, midi_busy) = open_midi(midi_ring, shared, Arc::new(wake));
+    Ok(Audio { _stream: stream, _midi, remote, device: device.to_string(), rate, midi_ports, midi_busy, failed })
 }
 
 fn build<T: SizedSample + FromSample<f32>>(
@@ -112,46 +115,48 @@ fn build<T: SizedSample + FromSample<f32>>(
     )
 }
 
-/// Listens to every connected MIDI keyboard.
-fn open_midi(ring: rtrb::Producer<Cmd>, shared: Arc<Shared>) -> (Vec<midir::MidiInputConnection<()>>, Vec<String>) {
+/// The open connections, the names of their controllers, and the names of those that would not open.
+type Ports = (Vec<midir::MidiInputConnection<()>>, Vec<String>, Vec<String>);
+
+/// Listens to every connected MIDI keyboard and controller.
+fn open_midi(ring: rtrb::Producer<Cmd>, shared: Arc<Shared>, wake: Arc<dyn Fn() + Send + Sync>) -> Ports {
     // Several ports may share the ring. Only MIDI threads take this lock, never the audio thread.
-    let ring = Arc::new(Mutex::new(ring));
-    let (mut conns, mut names) = (vec![], vec![]);
-    let Ok(list) = midir::MidiInput::new("Ferrobeat") else { return (conns, names) };
+    let hands = Arc::new(Mutex::new((Hands::default(), ring)));
+    let (mut conns, mut names, mut busy) = (vec![], vec![], vec![]);
+    let Ok(list) = midir::MidiInput::new("Ferrobeat") else { return (conns, names, busy) };
     for port in list.ports() {
         let name = list.port_name(&port).unwrap_or_default();
         if name.contains("Midi Through") {
             continue;
         }
         let Ok(input) = midir::MidiInput::new("Ferrobeat") else { continue };
-        let (ring, shared) = (ring.clone(), shared.clone());
+        let (hands, shared, wake) = (hands.clone(), shared.clone(), wake.clone());
         let c = input.connect(
             &port,
             "in",
             move |_, m, _| {
-                if m.len() < 3 {
-                    return;
-                }
-                let channel = shared.midi_channel.load(Relaxed);
-                if m[0] & 0xF0 == 0x90 && m[2] > 0 {
+                if m.len() >= 3 && m[0] & 0xF0 == 0x90 && m[2] > 0 {
                     shared.last_key.store(m[1], Relaxed);
                 }
-                let key = m[1] & 127;
-                let cmd = match m[0] & 0xF0 {
-                    0x90 if m[2] > 0 => Cmd::NoteOn { channel, key, vel: m[2] as f32 / 127.0 },
-                    0x80 | 0x90 => Cmd::NoteOff { channel, key },
-                    _ => return,
-                };
-                if let Ok(mut r) = ring.lock() {
-                    let _ = r.push(cmd);
-                }
+                let Ok(mut h) = hands.lock() else { return };
+                let (hands, ring) = &mut *h;
+                hands.hear(m, shared.midi_channel.load(Relaxed), &mut |act| match act {
+                    Act::Play(c) => drop(ring.push(c)),
+                    Act::Knob(k) => {
+                        shared.turned(k);
+                        wake();
+                    }
+                });
             },
             (),
         );
-        if let Ok(c) = c {
-            conns.push(c);
-            names.push(name);
+        match c {
+            Ok(c) => {
+                conns.push(c);
+                names.push(name);
+            }
+            Err(_) => busy.push(name),
         }
     }
-    (conns, names)
+    (conns, names, busy)
 }

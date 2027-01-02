@@ -528,6 +528,9 @@ pub struct Project {
     /// From the start of the song, end to end. Empty until someone sets them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sections: Vec<crate::sections::Section>,
+    /// Which knob of a MIDI controller turns what.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub midi_links: Vec<crate::controller::Link>,
 }
 
 pub const PALETTE: [[u8; 3]; 12] = [
@@ -583,6 +586,7 @@ impl Project {
             patterns: vec![Pattern::new("Pattern 1".into(), 0)],
             clips: vec![],
             curves: vec![],
+            midi_links: vec![],
             lanes: vec![],
             sections: vec![],
             audio: vec![],
@@ -672,14 +676,16 @@ impl Project {
         };
         self.inserts.iter_mut().for_each(|x| moved(&mut x.fx));
         self.channels.iter_mut().for_each(|c| c.instrument.chains(moved));
-        self.curves.retain_mut(|c| match &mut c.target {
+        let stays = |t: &mut Target| match t {
             Target::Channel { channel, .. } if *channel == i => false,
             Target::Channel { channel, .. } => {
                 *channel -= (*channel > i) as usize;
                 true
             }
             _ => true,
-        });
+        };
+        self.curves.retain_mut(|c| stays(&mut c.target));
+        self.midi_links.retain_mut(|l| stays(&mut l.target));
     }
 
     /// The first channel that plays a kick drum.
@@ -861,6 +867,7 @@ impl Project {
             fix(&mut c.fade_out, 0.0, 600.0);
         }
         let mut curves = std::mem::take(&mut self.curves);
+        let mut links = std::mem::take(&mut self.midi_links);
         for c in &mut curves {
             // Older songs name only the setting, because every effect was there once.
             if let Target::Insert { insert, setting } = &mut c.target
@@ -870,14 +877,15 @@ impl Project {
                 *setting = format!("fx{}.{setting}", i.effect(k).id);
             }
         }
-        curves.retain_mut(|c| {
-            let real = match &c.target {
-                Target::Plugin { id, .. } => self.plugins().any(|p| p.id == *id),
-                t => crate::auto::setting(self, t).is_some(),
-            };
-            real && c.sanitize()
+        let mut real = |t: &Target| match t {
+            Target::Plugin { id, .. } => self.plugins().any(|p| p.id == *id),
+            t => crate::auto::setting(self, t).is_some(),
+        };
+        curves.retain_mut(|c| real(&c.target) && c.sanitize());
+        links.retain(|l| {
+            l.channel < 16 && l.control < crate::controller::CONTROLS && l.control != crate::controller::PEDAL && real(&l.target)
         });
-        self.curves = curves;
+        (self.curves, self.midi_links) = (curves, links);
     }
 
     /// Sound may not go round in circles, so takes out any connection that would close a loop.

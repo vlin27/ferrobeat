@@ -2,6 +2,7 @@
 //! one can be checked and undone. Files, settings and measuring are in ui/ai.rs.
 
 use crate::auto::{self, Curve, Owner, Point, Target};
+use crate::controller::{self, CONTROLS, Link, PEDAL, control_name};
 use crate::measured::{Body, Breath};
 use crate::model::*;
 use crate::notes::{self, Tool, key_name};
@@ -467,6 +468,18 @@ pub fn list() -> Value {
                 "hold": {"type": "boolean", "description": "Jump at the next point instead of sliding to it"}
             }, "required": ["bar", "value"], "additionalProperties": false}}}),
             &["setting", "points"]
+        ),
+        tool(
+            "link_midi_knob",
+            "Let a knob or slider of the person's MIDI controller turn a setting. Name the setting as in write_automation. \
+             get_app tells which knob moved last, so ask the person to turn one and look there. Each knob turns one setting, and a new link replaces the old one. \
+             get_song lists the links as midi_knobs. Settings of VST3 plugins are linked by the person, with a right-click.",
+            json!({"control": {"type": "integer", "minimum": 0, "maximum": 119, "description": "The knob's number, which MIDI calls CC"},
+                "midi_channel": {"type": "integer", "minimum": 1, "maximum": 16, "description": "What the knob sends on, 1 unless given"},
+                "channel": int, "insert": int, "slot": int, "setting": text,
+                "turn": {"enum": controller::Turn::ALL, "description": "Whole for a knob with end stops, the default. The others are for endless knobs: Endless sends 1 and 127, EndlessMiddle 65 and 63, EndlessSign 1 and 65, EndlessSixteen 17 and 15"},
+                "remove": {"type": "boolean", "description": "Unlink this knob. Needs no setting"}}),
+            &["control"]
         ),
         tool(
             "get_plugins",
@@ -1069,7 +1082,12 @@ pub fn describe(p: &Project) -> Value {
             differs(v, json!({"mute": false, "hidden": false}))
         })
         .collect();
-    json!({"sections": sections(p), "tracks": tracks, "audio_clips": audio, "automation": automation, "bpm": p.bpm, "swing": p.swing, "time_signature": p.meter, "steps_per_bar": p.meter.steps(), "song_bars": bar(p.song_len()), "channels": channels, "patterns": patterns, "clips": clips, "mixer": mixer})
+    let mut all = json!({"sections": sections(p), "tracks": tracks, "audio_clips": audio, "automation": automation, "bpm": p.bpm, "swing": p.swing, "time_signature": p.meter, "steps_per_bar": p.meter.steps(), "song_bars": bar(p.song_len()), "channels": channels, "patterns": patterns, "clips": clips, "mixer": mixer});
+    if !p.midi_links.is_empty() {
+        let knob = |l: &Link| json!({"control": l.control, "midi_channel": l.channel + 1, "turn": l.turn, "turns": p.target_name(&l.target), "target": l.target});
+        all["midi_knobs"] = p.midi_links.iter().map(knob).collect();
+    }
+    all
 }
 
 fn pattern_notes(p: &Project, i: usize) -> Value {
@@ -1118,6 +1136,46 @@ fn tidy(mut v: Value) -> Value {
         _ => {}
     }
     v
+}
+
+/// The setting that a call names with 'channel' or 'insert', 'slot' and 'setting', and its name.
+fn target_of(p: &mut Project, a: &Value) -> Result<(Target, String), String> {
+    let owner = match (a.get("channel"), a.get("insert")) {
+        (Some(_), None) => Some(Owner::Channel(index(a, "channel", p.channels.len())?)),
+        (None, Some(_)) => Some(Owner::Insert(index(a, "insert", INSERTS)?)),
+        (None, None) => None,
+        _ => return Err("Give either 'channel' or 'insert'.".into()),
+    };
+    let name: String = need(a, "setting")?;
+    // The large effects share names such as lfo1.rate, so there the slot decides, or else the first
+    // effect that has it.
+    let slot = arg::<u32>(a, "slot")?;
+    let shared = match owner {
+        Some(Owner::Insert(i)) if effect_with(&name).is_none() && !matches!(name.as_str(), "volume" | "pan") => {
+            let mut large = p.inserts[i].fx.iter_mut().filter(|s| s.effect.kind().large() && slot.is_none_or(|id| s.id == id));
+            large.find_map(|s| s.effect.knob(&name).is_some().then_some(Owner::Effect(i, s.id)))
+        }
+        _ => None,
+    };
+    let owner = match (shared.or(owner), effect_with(&name)) {
+        (Some(Owner::Insert(i)), Some(k)) => {
+            let mut fits = p.inserts[i].fx.iter().filter(|s| s.effect.kind() == k);
+            let s = fits.find(|s| slot.is_none_or(|id| s.id == id));
+            let s = s.ok_or_else(|| {
+                format!(
+                    "'{name}' belongs to {k:?}, which is not there on insert {i}. Add it with set_mixer first."
+                )
+            })?;
+            Some(Owner::Effect(i, s.id))
+        }
+        (o, _) => o,
+    };
+    let target = match owner {
+        Some(o) => o.target(&name),
+        None if name == "tempo" => Target::Tempo,
+        None => return Err("Give either 'channel' or 'insert'. Only 'tempo' needs neither.".into()),
+    };
+    Ok((target, name))
 }
 
 /// Runs a tool that only needs the song. `None` means the tool is not one of these.
@@ -1902,41 +1960,7 @@ pub fn run(p: &mut Project, name: &str, a: &Value, own: &[Preset]) -> Result<Opt
         }
         "write_automation" => {
             no_strangers(a, &["channel", "insert", "slot", "setting", "lane", "points"])?;
-            let owner = match (a.get("channel"), a.get("insert")) {
-                (Some(_), None) => Some(Owner::Channel(index(a, "channel", p.channels.len())?)),
-                (None, Some(_)) => Some(Owner::Insert(index(a, "insert", INSERTS)?)),
-                (None, None) => None,
-                _ => return Err("Give either 'channel' or 'insert'.".into()),
-            };
-            let name: String = need(a, "setting")?;
-            // The large effects share names such as lfo1.rate, so there the slot decides, or else the first
-            // effect that has it.
-            let slot = arg::<u32>(a, "slot")?;
-            let shared = match owner {
-                Some(Owner::Insert(i)) if effect_with(&name).is_none() && !matches!(name.as_str(), "volume" | "pan") => {
-                    let mut large = p.inserts[i].fx.iter_mut().filter(|s| s.effect.kind().large() && slot.is_none_or(|id| s.id == id));
-                    large.find_map(|s| s.effect.knob(&name).is_some().then_some(Owner::Effect(i, s.id)))
-                }
-                _ => None,
-            };
-            let owner = match (shared.or(owner), effect_with(&name)) {
-                (Some(Owner::Insert(i)), Some(k)) => {
-                    let mut fits = p.inserts[i].fx.iter().filter(|s| s.effect.kind() == k);
-                    let s = fits.find(|s| slot.is_none_or(|id| s.id == id));
-                    let s = s.ok_or_else(|| {
-                        format!(
-                            "'{name}' belongs to {k:?}, which is not there on insert {i}. Add it with set_mixer first."
-                        )
-                    })?;
-                    Some(Owner::Effect(i, s.id))
-                }
-                (o, _) => o,
-            };
-            let target = match owner {
-                Some(o) => o.target(&name),
-                None if name == "tempo" => Target::Tempo,
-                None => return Err("Give either 'channel' or 'insert'. Only 'tempo' needs neither.".into()),
-            };
+            let (target, name) = target_of(p, a)?;
             let long = p.meter.bar();
             let s = auto::setting(p, &target).ok_or_else(|| format!("'{name}' cannot be automated there."))?;
             let mut points = vec![];
@@ -1966,6 +1990,27 @@ pub fn run(p: &mut Project, name: &str, a: &Value, own: &[Preset]) -> Result<Opt
                 ..c.clone()
             };
             ok(format!("Automated {label}"))
+        }
+        "link_midi_knob" => {
+            no_strangers(a, &["control", "midi_channel", "channel", "insert", "slot", "setting", "turn", "remove"])?;
+            let control = index(a, "control", CONTROLS as usize)? as u8;
+            let on = number(a, "midi_channel", 1.0, 16.0)?.unwrap_or(1.0) as u8 - 1;
+            if control == PEDAL {
+                return Err("Control 64 is the sustain pedal, which holds notes and cannot be linked.".into());
+            }
+            if arg(a, "remove")?.unwrap_or(false) {
+                let n = p.midi_links.len();
+                p.midi_links.retain(|l| (l.channel, l.control) != (on, control));
+                if p.midi_links.len() == n {
+                    return Err(format!("MIDI {} turns nothing.", control_name(on, control)));
+                }
+                return ok(format!("Unlinked MIDI {}", control_name(on, control)));
+            }
+            let (target, name) = target_of(p, a)?;
+            auto::setting(p, &target).ok_or_else(|| format!("'{name}' cannot be linked there."))?;
+            let what = p.target_name(&target);
+            p.link_knob(Link { control, channel: on, turn: arg(a, "turn")?.unwrap_or_default(), target });
+            ok(format!("MIDI {} now turns {what}", control_name(on, control)))
         }
         "set_mixer" => {
             no_strangers(a, &["insert", "name", "volume", "pan", "mute", "solo", "fx", "effects", "output", "sends"])?;
@@ -2624,6 +2669,26 @@ mod tests {
         assert!(call(&mut p, "write_automation", bad).is_err());
         call(&mut p, "write_automation", json!({"channel": 4, "setting": "cutoff", "points": []})).unwrap();
         assert!(p.curves.is_empty());
+    }
+
+    #[test]
+    fn links_midi_knobs() {
+        let mut p = Project::demo();
+        let knob = |p: &mut Project, a| call(p, "link_midi_knob", a);
+        knob(&mut p, json!({"control": 21, "channel": 4, "setting": "cutoff"})).unwrap();
+        knob(&mut p, json!({"control": 7, "midi_channel": 2, "insert": 0, "setting": "volume", "turn": "EndlessSign"})).unwrap();
+        knob(&mut p, json!({"control": 22, "setting": "tempo"})).unwrap();
+        let v = call(&mut p, "get_song", json!({})).unwrap();
+        assert_eq!((&v["midi_knobs"][1]["midi_channel"], &v["midi_knobs"][1]["turn"]), (&json!(2), &json!("EndlessSign")));
+        for bad in [
+            json!({"control": 120, "setting": "tempo"}), json!({"control": 64, "setting": "tempo"}), json!({"control": 1}),
+            json!({"control": 1, "channel": 0, "setting": "cutoff"}), json!({"control": 7, "remove": true}),
+        ] {
+            assert!(knob(&mut p, bad.clone()).is_err(), "{bad}");
+        }
+        assert_eq!(p.midi_links.len(), 3);
+        knob(&mut p, json!({"control": 7, "midi_channel": 2, "remove": true})).unwrap();
+        assert_eq!(p.midi_links.len(), 2);
     }
 
     #[test]
