@@ -496,16 +496,24 @@ fn pad_links(ui: &mut Ui, d: &mut Drums, pad: &mut usize) {
 }
 
 fn ready_menu(ui: &mut Ui, mut use_it: impl FnMut(&Pad)) {
+    let mut show = |ui: &mut Ui, g: &[drumkits::Ready<Pad>]| {
+        for r in g {
+            if ui.button(&r.name).on_hover_text(&r.about).clicked() {
+                use_it(&r.made);
+                ui.close();
+            }
+        }
+    };
     for g in drumkits::drums().chunk_by(|a, b| a.group == b.group) {
-        ui.menu_button(&g[0].group, |ui| {
-            for r in g {
-                if ui.button(&r.name).on_hover_text(&r.about).clicked() {
-                    use_it(&r.made);
-                    ui.close();
-                }
+        ui.menu_button(&g[0].group, |ui| show(ui, g));
+    }
+    ui.menu_button("Drums by genre", |ui| {
+        ScrollArea::vertical().max_height(480.0).show(ui, |ui| {
+            for b in crate::genre_sounds::tree(crate::genre_sounds::drums(), |r| &r.group) {
+                sound::genre_menu(ui, &b, &mut |ui, g| show(ui, g));
             }
         });
-    }
+    });
 }
 
 fn pad_menu(ui: &mut Ui, d: &mut Drums, i: usize) {

@@ -4,10 +4,12 @@
 use super::browser::Tab;
 use super::widgets::*;
 use super::*;
+use crate::genre_sounds::{self, INSIDE};
 use crate::presets;
 
 const MINE: &str = "My sounds";
 const KITS: &str = "Drum kits";
+const GENRES: &str = "By genre";
 
 /// The kits as sounds, to list them. Each stands for several channels.
 fn kit_list() -> &'static [presets::Preset] {
@@ -29,7 +31,17 @@ fn kit_list() -> &'static [presets::Preset] {
 #[derive(Clone)]
 struct Family<'a> {
     name: String,
+    /// Its name after those of the families it lies in.
+    path: String,
+    /// The subgenres and moods of a genre.
+    inner: Vec<Family<'a>>,
     sounds: Vec<&'a presets::Preset>,
+}
+impl Family<'_> {
+    fn new(path: &str) -> Self {
+        let name = path.rsplit(INSIDE).next().unwrap_or(path).into();
+        Family { name, path: path.into(), inner: vec![], sounds: vec![] }
+    }
 }
 /// A plugin and all its sounds.
 #[derive(Clone)]
@@ -45,14 +57,67 @@ struct Maker<'a> {
 }
 impl<'a> Maker<'a> {
     fn add(&mut self, family: &str, p: &'a presets::Preset) {
-        match self.families.iter_mut().find(|f| f.name == family) {
-            Some(f) => f.sounds.push(p),
-            None => self.families.push(Family { name: family.into(), sounds: vec![p] }),
+        fn put<'a>(list: &mut Vec<Family<'a>>, family: &str, from: usize, p: &'a presets::Preset) {
+            let end = family[from..].find(INSIDE).map(|i| from + i);
+            let path = &family[..end.unwrap_or(family.len())];
+            let at = list.iter().position(|f| f.path == path).unwrap_or_else(|| {
+                list.push(Family::new(path));
+                list.len() - 1
+            });
+            match end {
+                Some(e) => put(&mut list[at].inner, family, e + INSIDE.len(), p),
+                None => list[at].sounds.push(p),
+            }
+        }
+        put(&mut self.families, family, 0, p);
+    }
+}
+/// What a search leaves of a family.
+struct Found<'f, 'a> {
+    family: &'f Family<'a>,
+    inner: Vec<Found<'f, 'a>>,
+    sounds: Vec<&'a presets::Preset>,
+    /// How many sounds there are, with those of the families inside it.
+    count: usize,
+    /// Whether one of them is on the chosen track.
+    has: bool,
+}
+/// The families with sounds that fit the search. The name of a family finds all of it.
+fn search<'f, 'a>(list: &'f [Family<'a>], q: &str, all: bool, now: &str) -> Vec<Found<'f, 'a>> {
+    let one = |f: &'f Family<'a>| {
+        let all = all || begins(&f.name, q);
+        let inner = search(&f.inner, q, all, now);
+        let sounds: Vec<_> = f.sounds.iter().copied().filter(|p| all || p.name.to_lowercase().contains(q)).collect();
+        let count = sounds.len() + inner.iter().map(|x| x.count).sum::<usize>();
+        let has = !now.is_empty() && sounds.iter().any(|p| p.name == now) || inner.iter().any(|x| x.has);
+        Found { family: f, inner, sounds, count, has }
+    };
+    list.iter().map(one).filter(|f| f.count > 0).collect()
+}
+/// A line under a plugin: a family that opens, or a sound. The number is how many families it lies in.
+enum Line<'f, 'a> {
+    Family(&'f Found<'f, 'a>, bool, usize),
+    Sound(&'f Family<'a>, &'a presets::Preset, usize),
+}
+/// The lines to show. `family` is the open one, and `all` opens every one.
+fn lines<'f, 'a>(list: &'f [Found<'f, 'a>], family: &str, all: bool, depth: usize, to: &mut Vec<Line<'f, 'a>>) {
+    for f in list {
+        let path = &f.family.path;
+        let open = all || family.strip_prefix(path.as_str()).is_some_and(|rest| rest.is_empty() || rest.starts_with(INSIDE));
+        to.push(Line::Family(f, open, depth));
+        if open {
+            lines(&f.inner, family, all, depth + 1, to);
+            to.extend(f.sounds.iter().map(|s| Line::Sound(f.family, s, depth)));
         }
     }
 }
-/// A family without the plugin in front of it: "Bass: wobble" is "Wobble" when it stands under Bass.
+/// A family without the plugin in front of it: "Bass: wobble" is "Wobble" when it stands under Bass. The genres lie
+/// together in a family of their own.
 fn family_name(group: &str) -> String {
+    match group.split_once(": ") {
+        Some((_, rest)) if genre_sounds::is_genre(group) => return format!("{GENRES}{INSIDE}{rest}"),
+        _ => {}
+    }
     match group.split_once(": ") {
         Some((_, rest)) => {
             let mut c = rest.chars();
@@ -113,7 +178,7 @@ fn makers(own: &[presets::Preset]) -> Vec<Maker<'_>> {
         let at = maker_of(&mut list, &p.instrument);
         let m = &mut list[at];
         if m.families.first().is_none_or(|f| f.name != MINE) {
-            m.families.insert(0, Family { name: MINE.into(), sounds: vec![] });
+            m.families.insert(0, Family::new(MINE));
         }
         m.families[0].sounds.push(p);
     }
@@ -125,8 +190,10 @@ fn short(p: &Painter, text: &str, font: FontId, c: Color32, wide: f32) -> Arc<Ga
     job.wrap = epaint::text::TextWrapping::truncate_at_width(wide.max(10.0));
     p.layout_job(job)
 }
-/// A line of the sounds that opens and closes: a plugin with its mark, or a family under it.
-fn fold(ui: &mut Ui, name: &str, count: usize, open: bool, has: bool, maker: Option<&Maker>) -> Response {
+/// How far a line moves to the right for each family it lies in.
+const INDENT: f32 = 12.0;
+/// A line of the sounds that opens and closes: a plugin with its mark, or a family under it, which can lie in others.
+fn fold(ui: &mut Ui, name: &str, count: usize, open: bool, has: bool, maker: Option<&Maker>, depth: usize) -> Response {
     let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), if maker.is_some() { 26.0 } else { 22.0 }), Sense::click());
     resp.widget_info(|| WidgetInfo::labeled(Role::Button, true, name));
     if !ui.is_rect_visible(r) {
@@ -136,7 +203,7 @@ fn fold(ui: &mut Ui, name: &str, count: usize, open: bool, has: bool, maker: Opt
     if resp.hovered() {
         p.rect_filled(r, 4.0, HOVER);
     }
-    let c = pos2(r.left() + if maker.is_some() { 9.0 } else { 37.0 }, r.center().y);
+    let c = pos2(r.left() + if maker.is_some() { 9.0 } else { 37.0 + depth as f32 * INDENT }, r.center().y);
     let tri = if open {
         vec![c + vec2(-3.5, -2.0), c + vec2(3.5, -2.0), c + vec2(0.0, 2.5)]
     } else {
@@ -508,20 +575,13 @@ impl App {
             for maker in &list {
                 // The name of a plugin or a family finds all of it, so "drum" shows the kits.
                 let all = begins(&maker.name, &q);
-                let found: Vec<(&Family, Vec<&presets::Preset>)> = (maker.families.iter())
-                    .map(|f| {
-                        let all = all || begins(&f.name, &q);
-                        (f, f.sounds.iter().copied().filter(|p| all || p.name.to_lowercase().contains(&q)).collect::<Vec<_>>())
-                    })
-                    .filter(|f| !f.1.is_empty())
-                    .collect();
+                let found = search(&maker.families, &q, all, &now);
                 if found.is_empty() {
                     continue;
                 }
-                let has = |l: &[&presets::Preset]| !now.is_empty() && l.iter().any(|p| p.name == now);
                 let open = !q.is_empty() || self.browser.maker == maker.name;
-                let count = found.iter().map(|f| f.1.len()).sum();
-                let row = fold(ui, &maker.name, count, open, found.iter().any(|f| has(&f.1)), Some(maker));
+                let count = found.iter().map(|f| f.count).sum();
+                let row = fold(ui, &maker.name, count, open, found.iter().any(|f| f.has), Some(maker), 0);
                 if row.on_hover_text(maker.about).clicked() {
                     self.browser.maker = if open { String::new() } else { maker.name.clone() };
                     self.browser.family.clear();
@@ -529,55 +589,60 @@ impl App {
                 if !open {
                     continue;
                 }
-                let only = maker.families.len() == 1;
-                for (family, hits) in found {
-                    let open = only || !q.is_empty() || self.browser.family == family.name;
-                    if !only && fold(ui, &family.name, hits.len(), open, has(&hits), None).clicked() {
-                        self.browser.family = if open { String::new() } else { family.name.clone() };
-                    }
-                    if !open {
-                        continue;
-                    }
-                    for s in hits {
-                        let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 21.0), Sense::click());
-                        if !ui.is_rect_visible(r) {
+                let only = maker.families.len() == 1 && maker.families[0].inner.is_empty();
+                let mut all = vec![];
+                lines(&found, &self.browser.family, only || !q.is_empty(), 0, &mut all);
+                for line in all {
+                    let (family, s, depth) = match line {
+                        Line::Family(f, open, depth) => {
+                            let path = &f.family.path;
+                            if !only && fold(ui, &f.family.name, f.count, open, f.has, None, depth).clicked() {
+                                // Closing a subgenre leaves its genre open.
+                                let outer = path.rsplit_once(INSIDE).map_or("", |x| x.0);
+                                self.browser.family = if open { outer } else { path }.into();
+                            }
                             continue;
                         }
-                        let kit = s.group == KITS;
-                        let on = s.name == now;
-                        let plus = Rect::from_min_max(pos2(r.right() - 24.0, r.top()), r.max);
-                        let over = resp.hovered();
-                        let p = ui.painter_at(r);
-                        if on || over {
-                            p.rect_filled(r, 4.0, if on { ACCENT } else { HOVER });
-                        }
-                        let ink = if on { INK } else { TEXT };
-                        let left = if only { 30.0 } else { 46.0 };
-                        let name = short(&p, &s.name, FontId::proportional(12.5), ink, plus.left() - r.left() - left);
-                        p.galley(pos2(r.left() + left, r.center().y - name.size().y / 2.0), name, ink);
-                        icons::icon(&p, plus, icons::PLUS, 16.0, 14.0, if on || over { ink } else { DIM });
-                        resp.widget_info(|| WidgetInfo::selected(Role::Button, true, on, &s.name));
-                        if resp.clicked() {
-                            let at = resp.interact_pointer_pos().is_some_and(|q| plus.contains(q));
-                            *(if at || kit { &mut new } else { &mut put }) = Some(s.clone());
-                        }
-                        resp.context_menu(|ui| {
-                            if ui.button("Add as a new track").clicked() {
-                                new = Some(s.clone());
-                            }
-                            if family.name == MINE && ui.button("Delete this sound").clicked() {
-                                gone = Some(s.name.clone());
-                            }
-                        });
-                        let what = if kit {
-                            "Click to add it as a new track, with a channel for each drum"
-                        } else {
-                            "Click to put it on the chosen track. The plus adds a new track"
-                        };
-                        let about = if s.about.is_empty() { String::new() } else { format!("{}\n", s.about) };
-                        let by = if kit { String::new() } else { format!("Plugin: {}\n", maker.name) };
-                        resp.on_hover_text(format!("{about}{by}{what}"));
+                        Line::Sound(family, s, depth) => (family, s, depth),
+                    };
+                    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 21.0), Sense::click());
+                    if !ui.is_rect_visible(r) {
+                        continue;
                     }
+                    let kit = s.group == KITS;
+                    let on = s.name == now;
+                    let plus = Rect::from_min_max(pos2(r.right() - 24.0, r.top()), r.max);
+                    let over = resp.hovered();
+                    let p = ui.painter_at(r);
+                    if on || over {
+                        p.rect_filled(r, 4.0, if on { ACCENT } else { HOVER });
+                    }
+                    let ink = if on { INK } else { TEXT };
+                    let left = if only { 30.0 } else { 46.0 + depth as f32 * INDENT };
+                    let name = short(&p, &s.name, FontId::proportional(12.5), ink, plus.left() - r.left() - left);
+                    p.galley(pos2(r.left() + left, r.center().y - name.size().y / 2.0), name, ink);
+                    icons::icon(&p, plus, icons::PLUS, 16.0, 14.0, if on || over { ink } else { DIM });
+                    resp.widget_info(|| WidgetInfo::selected(Role::Button, true, on, &s.name));
+                    if resp.clicked() {
+                        let at = resp.interact_pointer_pos().is_some_and(|q| plus.contains(q));
+                        *(if at || kit { &mut new } else { &mut put }) = Some(s.clone());
+                    }
+                    resp.context_menu(|ui| {
+                        if ui.button("Add as a new track").clicked() {
+                            new = Some(s.clone());
+                        }
+                        if family.name == MINE && ui.button("Delete this sound").clicked() {
+                            gone = Some(s.name.clone());
+                        }
+                    });
+                    let what = if kit {
+                        "Click to add it as a new track, with a channel for each drum"
+                    } else {
+                        "Click to put it on the chosen track. The plus adds a new track"
+                    };
+                    let about = if s.about.is_empty() { String::new() } else { format!("{}\n", s.about) };
+                    let by = if kit { String::new() } else { format!("Plugin: {}\n", maker.name) };
+                    resp.on_hover_text(format!("{about}{by}{what}"));
                 }
             }
         });
@@ -624,7 +689,10 @@ mod tests {
         let list = makers(&own);
         let mut names: Vec<&str> = vec![];
         for m in &list {
-            for s in m.families.iter().flat_map(|f| &f.sounds).filter(|_| m.name != KITS) {
+            let (found, mut all) = (search(&m.families, "", true, ""), vec![]);
+            lines(&found, "", true, 0, &mut all);
+            let sounds = all.iter().filter_map(|l| if let Line::Sound(_, s, _) = l { Some(*s) } else { None });
+            for s in sounds.filter(|_| m.name != KITS) {
                 let of = open::own_instruments().into_iter().find(|x| x.0 == m.name).expect("a plugin of Ferrobeat").2;
                 assert_eq!(std::mem::discriminant(&of), std::mem::discriminant(&s.instrument), "{} under {}", s.name, m.name);
                 names.push(&s.name);
@@ -637,5 +705,24 @@ mod tests {
         assert!(list.iter().any(|m| m.name == KITS) && list[0].large);
         assert_eq!((family_name("Bass: wobble"), family_name("Pianos")), ("Wobble".into(), "Pianos".into()));
         assert!(begins("Electric pianos", "piano") && begins("Pianos", "") && !begins("Amapiano", "piano"));
+    }
+
+    #[test]
+    fn subgenres_lie_inside_their_genre_under_a_plugin() {
+        let list = makers(&[]);
+        let bass = list.iter().find(|m| m.families.iter().any(|f| f.name == "Wobble")).expect("the bass");
+        let shown = |q: &str, family: &str| {
+            let (found, mut all) = (search(&bass.families, q, false, ""), vec![]);
+            lines(&found, family, !q.is_empty(), 0, &mut all);
+            let name = |l: &Line| if let Line::Family(f, _, depth) = l { Some((f.family.name.clone(), *depth)) } else { None };
+            all.iter().filter_map(name).collect::<Vec<_>>()
+        };
+        let liquid = ("Liquid drum and bass".to_string(), 2);
+        assert!(!shown("", "").contains(&("Drum and bass".into(), 1)), "the genres are closed at first");
+        let genres = shown("", GENRES);
+        assert!(genres.contains(&("Drum and bass".into(), 1)) && !genres.contains(&liquid));
+        assert!(shown("", "By genre > Drum and bass").contains(&liquid));
+        assert!(shown("", "By genre > Drum and bass > Liquid drum and bass").contains(&("Dark mood".into(), 3)));
+        assert_eq!(shown("trap", "")[..3], [("By genre".into(), 0), ("Hip-hop".into(), 1), ("Trap".into(), 2)]);
     }
 }

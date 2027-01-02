@@ -83,7 +83,7 @@ pub fn beats() -> &'static [Ready<Beat>] {
     &BEATS
 }
 pub fn drum(name: &str) -> Option<&'static Pad> {
-    find(&DRUMS, name)
+    find(&DRUMS, name).or_else(|| find(crate::genre_sounds::drums(), name))
 }
 pub fn kit(name: &str) -> Option<&'static Drums> {
     find(&KITS, name)

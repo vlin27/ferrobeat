@@ -157,6 +157,11 @@ pub fn subgenres(s: &Style) -> impl Iterator<Item = &'static Style> {
 fn genres() -> impl Iterator<Item = &'static Style> {
     BOOK.styles.iter().filter(|s| s.mood.is_none())
 }
+/// The names of every genre, subgenre and mood.
+#[cfg(test)]
+pub fn names() -> Vec<&'static str> {
+    BOOK.styles.iter().map(|s| s.name.as_str()).collect()
+}
 impl Style {
     /// Whether the text is this style's name.
     pub fn called(&self, text: &str) -> bool {
@@ -265,11 +270,13 @@ pub fn guide(a: &Value, own: &[Preset]) -> Result<Value, String> {
         v["parts"][n]["sounds"] = json!(installed(&part.sounds, own));
     }
     v["ask_first"] = questions(s, own);
+    v["more_sounds"] = json!(crate::genre_sounds::names(&s.name));
     v["how_to_read"] = json!({
         "bpm": "slowest, usual, fastest",
         "beats": "one row per drum, as 'hits' in write_notes",
         "parts": "the instruments. 'sounds' lists fitting presets, best first",
         "bass rows": "1 root, 3 third, 5 fifth, 7 seventh, 8 octave, n next chord's root, a half a step below it, s slide to the next root, S slide up an octave, = hold, - rest",
+        "more_sounds": "presets made for this genre, by what they are for. get_sounds with 'genre' describes them. Use them for variety, or when the usual ones do not fit",
         "chord, pad, strings and lead rows": "x or X starts a chord or note, = holds it, - rest",
         "pluck rows": "numbers count the chord's notes from the lowest up",
         "progressions": "semitones above the key, and the chord there",

@@ -19,6 +19,7 @@ mod files;
 mod flac;
 #[cfg(test)]
 mod fuzz;
+mod genre_sounds;
 mod instruments;
 mod listen;
 mod loudness;
