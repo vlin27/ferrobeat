@@ -1,0 +1,45 @@
+name: Mac check
+on: { push: { branches: [claude/project-thread-e5jqp7] } }
+jobs:
+  install:
+    strategy: { fail-fast: false, matrix: { os: [macos-latest, macos-15-intel] } }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/cache@v4
+        id: c
+        with: { path: ~/.cargo/bin/ferrobeat, key: "bin-${{ matrix.os }}-${{ github.sha }}" }
+      - run: rustup update stable && rustup default stable
+      - name: Install as the instructions say
+        run: cargo install --locked --git https://github.com/${{ github.repository }} --rev ${{ github.sha }}
+  tests-intel:
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup update stable && rustup default stable
+      - run: cargo test --release
+  window:
+    needs: install
+    if: always()
+    strategy: { fail-fast: false, matrix: { os: [macos-latest, macos-15-intel] } }
+    runs-on: ${{ matrix.os }}
+    env: { GH_TOKEN: '${{ github.token }}' }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with: { path: ~/.cargo/bin/ferrobeat, key: "bin-${{ matrix.os }}-${{ github.sha }}" }
+      - name: Plugins and a pretend sound card
+        run: |
+          gh release view v1.7 -R DISTRHO/DPF-Plugins --json assets --jq '.assets[].name'
+          gh release download v1.7 -R DISTRHO/DPF-Plugins -p '*mac*' -D dl
+          cd dl && for f in *; do case $f in *.zip) unzip -qo "$f";; *.tar*) tar xf "$f";; *.pkg) sudo installer -pkg "$f" -target / ;; esac; done; cd ..
+          mkdir -p ~/Library/Audio/Plug-Ins/VST3
+          find dl -name '*.vst3' -maxdepth 4 -exec cp -R {} ~/Library/Audio/Plug-Ins/VST3/ \;
+          ls ~/Library/Audio/Plug-Ins/VST3 /Library/Audio/Plug-Ins/VST3 || true
+          brew install blackhole-2ch cliclick || true
+          sudo killall coreaudiod || true
+      - name: Play and export
+        run: |
+          F=~/.cargo/bin/ferrobeat; file $F
+          for s in house plugin; do $F --bench .check/$s.fbeat; $F --render .check/$s.fbeat $s.wav; python3 .check/levels.py $s.wav; done; true
+      - name: Use the window
+        run: bash .check/window.sh
