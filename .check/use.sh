@@ -5,13 +5,12 @@ shot() { screencapture -x shots/$1.png; sips -s format jpeg -s formatOptions 50 
 key() { osascript -e "tell application \"System Events\" to $1" 2>&1; sleep 3; }
 click() { cliclick c:$(($1*W/1400)),$(($2*W/1400)); sleep 2; }
 ditto -x -k dl/*.zip /Applications; A=/Applications/Ferrobeat.app
-# As a browser marks a download.
-xattr -w com.apple.quarantine "0083;$(printf %x $(date +%s));Safari;$(uuidgen)" $A
-echo "RESULT $(spctl -a -vv $A 2>&1 | tr '\n' ' ')"
-open $A & sleep 8; shot 1-warning; key 'key code 53'; pkill CoreServicesUIAgent; sleep 1
-xattr -dr com.apple.quarantine $A
 open $A; sleep 12; key 'keystroke " "'; shot 2-playing; key 'keystroke " "'
 echo "RESULT $(ps -axo args | grep '[M]acOS/ferrobeat')"
 click $OPT; click $AI; shot 3-ai
 $A/Contents/MacOS/ferrobeat --render .check/house.fbeat h.wav && ls -la h.wav | sed 's/^/RESULT /'
 key 'keystroke "q" using command down'; pgrep -f MacOS/ferrobeat && echo "RESULT still open" || echo "RESULT closed"
+# As a browser marks a download.
+xattr -w com.apple.quarantine "0083;$(printf %x $(date +%s));Safari;$(uuidgen)" $A
+echo "RESULT spctl $(spctl -a -vv $A 2>&1 | tr '\n' ' ')"
+open $A & sleep 8; shot 4-warning; click 700 524; open 'x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Security'; sleep 6; shot 5-settings

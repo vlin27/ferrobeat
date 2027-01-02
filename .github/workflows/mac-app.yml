@@ -1,24 +1,13 @@
 name: Mac app
 on: { push: { branches: [claude/project-thread-e5jqp7] } }
-permissions: { contents: read }
+permissions: { contents: read, actions: read }
 jobs:
-  make:
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
-      - run: rustup update stable && rustup default stable
-      - run: bash .check/make-app.sh
-      - uses: actions/upload-artifact@v4
-        with: { name: app, path: out/*.zip }
-      - name: Print the file
-        run: shasum -a 256 out/*.zip; echo "FILE"; base64 -i out/*.zip | fold -w 8000 | sed 's/^/F64 /'
   use:
-    needs: make
     strategy: { fail-fast: false, matrix: { os: [macos-latest, macos-15-intel] } }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-        with: { name: app, path: dl }
+        with: { name: app, path: dl, run-id: 53340028193, github-token: '${{ github.token }}' }
       - run: brew install blackhole-2ch cliclick; sudo killall coreaudiod || true
       - run: bash .check/use.sh
