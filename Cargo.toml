@@ -2,7 +2,7 @@
 name = "ferrobeat"
 version = "0.12.0"
 edition = "2024"
-description = "Pattern-based music studio for Linux and Windows"
+description = "Pattern-based music studio for Linux, Windows and macOS"
 
 [dependencies]
 # PulseAudio covers PipeWire too; cpal falls back to plain ALSA when neither runs.
@@ -30,6 +30,10 @@ sha2 = "0.11.3"
 # Inputs are opened with these directly, because cpal loses sound there (see src/record.rs).
 futures = "0.3"
 pulseaudio = "0.3"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# Only to ask about unsaved changes before quitting. The window library brings it along anyway.
+objc2 = "0.6.4"
 
 # Audio code is unusably slow unoptimised, so debug builds are optimised too.
 [profile.dev]

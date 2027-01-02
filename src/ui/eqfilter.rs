@@ -383,7 +383,7 @@ fn curve(ui: &mut Ui, owner: Owner, x: &mut EqFilter, look: &mut Look, sound: &S
         p.circle(q, if now { 13.0 } else { 12.0 }, if now { TEXT } else if b.works() { INK } else { CAP }, Stroke::new(1.5, TEXT));
         p.text(q, Align2::CENTER_CENTER, i + 1, bold(12.0), if now { INK } else { TEXT });
     }
-    c.on_hover_text("Drag a number to move its band, Shift for fine moves. Double-click an empty place for a new band, and a number to flatten it. Right-click for its kind, Alt and scroll for how narrow it is");
+    c.on_hover_text(key_names("Drag a number to move its band, Shift for fine moves. Double-click an empty place for a new band, and a number to flatten it. Right-click for its kind, Alt and scroll for how narrow it is"));
     if !names.is_empty() {
         p.text(g.r.right_bottom() - vec2(12.0, 8.0), Align2::RIGHT_BOTTOM, format!("Thin lines: {}", names.join(", ").to_lowercase()), FontId::proportional(12.0), TEXT);
     }

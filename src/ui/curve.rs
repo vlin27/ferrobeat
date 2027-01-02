@@ -214,7 +214,7 @@ impl App {
         if self.song_mode && (0.0..=len as f64).contains(&now) {
             p.vline(x_of(now as u32), area.y_range(), Stroke::new(1.5, Color32::WHITE));
         }
-        let t = "Click to add a point, drag to move, right-click to delete, Ctrl+click to hold until the next point";
+        let t = key_names("Click to add a point, drag to move, right-click to delete, Ctrl+click to hold until the next point");
         p.text(full.center_bottom() - vec2(0.0, 10.0), Align2::CENTER_BOTTOM, t, FontId::proportional(12.0), DIM);
     }
 }

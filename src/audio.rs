@@ -40,7 +40,7 @@ pub fn open(name: &str, buffer: Option<u32>, song: Song, shared: Arc<Shared>) ->
     let supported = device.default_output_config().map_err(|e| e.to_string())?;
     let mut config: cpal::StreamConfig = supported.into();
     // Left alone, a Linux sound server may queue two seconds of audio, which makes playing
-    // live impossible. Windows picks a short buffer by itself.
+    // live impossible. Windows and macOS pick a short buffer by themselves.
     let buffer = buffer.or(cfg!(target_os = "linux").then_some(512));
     if let Some(b) = buffer {
         config.buffer_size = cpal::BufferSize::Fixed(b);

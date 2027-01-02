@@ -84,7 +84,7 @@ impl App {
                 ui.selectable_value(&mut self.snap, v, n);
             }
         });
-        r.response.on_hover_text("What notes and parts line up with. Hold Alt to ignore it");
+        r.response.on_hover_text(key_names("What notes and parts line up with. Hold Alt to ignore it"));
     }
 
     /// Everything between the top bar and the status line.

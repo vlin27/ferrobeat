@@ -203,6 +203,8 @@ pub struct App {
 impl App {
     pub fn new(cc: &eframe::CreationContext<'_>, open: Option<PathBuf>) -> Self {
         theme(&cc.egui_ctx);
+        #[cfg(target_os = "macos")]
+        crate::mac::ask_before_quitting(&cc.egui_ctx);
         let (tx, rx) = channel();
         let project = Project::demo();
         let mut a = App {
@@ -287,7 +289,7 @@ impl App {
     }
 
     fn say(&mut self, s: impl Into<String>) {
-        self.status = (s.into(), false);
+        self.status = (s.into().replace("Ctrl+Z", &key_names("Ctrl+Z")), false);
     }
     fn fail(&mut self, s: impl Into<String>) {
         self.status = (s.into(), true);
@@ -1258,20 +1260,20 @@ impl App {
     fn menus(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
         ui.menu_button("File", |ui| {
-            if ui.button("New  (Ctrl+N)").clicked() {
+            if ui.button(key_names("New  (Ctrl+N)")).clicked() {
                 self.leave(Leave::New, &ctx);
             }
-            if ui.button("Open...  (Ctrl+O)").clicked() {
+            if ui.button(key_names("Open...  (Ctrl+O)")).clicked() {
                 self.leave(Leave::OpenDialog, &ctx);
             }
             if ui.button("Open demo song").clicked() {
                 self.leave(Leave::Demo, &ctx);
             }
             ui.separator();
-            if ui.button("Save  (Ctrl+S)").clicked() {
+            if ui.button(key_names("Save  (Ctrl+S)")).clicked() {
                 self.save(&ctx);
             }
-            if ui.button("Save as...  (Ctrl+Shift+S)").clicked() {
+            if ui.button(key_names("Save as...  (Ctrl+Shift+S)")).clicked() {
                 self.save_dialog(&ctx);
             }
             ui.separator();
@@ -1310,10 +1312,10 @@ impl App {
             }
         });
         ui.menu_button("Edit", |ui| {
-            if ui.add_enabled(!self.undo.is_empty(), Button::new("Undo  (Ctrl+Z)")).clicked() {
+            if ui.add_enabled(!self.undo.is_empty(), Button::new(key_names("Undo  (Ctrl+Z)"))).clicked() {
                 self.undo(true);
             }
-            if ui.add_enabled(!self.redo.is_empty(), Button::new("Redo  (Ctrl+Y)")).clicked() {
+            if ui.add_enabled(!self.redo.is_empty(), Button::new(key_names("Redo  (Ctrl+Y)"))).clicked() {
                 self.undo(false);
             }
         });
@@ -1352,10 +1354,10 @@ impl App {
             });
             let size = vec2(26.0, 24.0);
             let (back, again) = (!self.undo.is_empty(), !self.redo.is_empty());
-            if ui.add_enabled_ui(back, |ui| icons::button(ui, icons::UNDO, false, size, "Undo (Ctrl+Z)")).inner.clicked() {
+            if ui.add_enabled_ui(back, |ui| icons::button(ui, icons::UNDO, false, size, &key_names("Undo (Ctrl+Z)"))).inner.clicked() {
                 self.undo(true);
             }
-            if ui.add_enabled_ui(again, |ui| icons::button(ui, icons::REDO, false, size, "Redo (Ctrl+Y)")).inner.clicked() {
+            if ui.add_enabled_ui(again, |ui| icons::button(ui, icons::REDO, false, size, &key_names("Redo (Ctrl+Y)"))).inner.clicked() {
                 self.undo(false);
             }
             // In the middle of the window, or as near as there is room for.
@@ -1670,7 +1672,7 @@ impl App {
                     }
                 }
             }
-            ui.label("It turns off again when you close the app. Every edit it makes can be undone with Ctrl+Z. It can save the song and open others, but never while you have unsaved changes, and before it first saves over a file it keeps a copy of yours next to it. It cannot record you.");
+            ui.label(key_names("It turns off again when you close the app. Every edit it makes can be undone with Ctrl+Z. It can save the song and open others, but never while you have unsaved changes, and before it first saves over a file it keeps a copy of yours next to it. It cannot record you."));
             ui.separator();
             let exe = std::env::current_exe().unwrap_or_default().to_string_lossy().into_owned();
             let mut row = |title: &str, text: String| {
@@ -1709,13 +1711,28 @@ impl App {
                     ("F6", "Sounds, files and plugins"),
                     ("Drop sound files", "On the timeline: as they are. Elsewhere: a track that plays them with notes"),
                 ] {
-                    ui.label(RichText::new(k).strong());
+                    ui.label(RichText::new(key_names(k)).strong());
                     ui.label(d);
+                    ui.end_row();
+                }
+                if cfg!(target_os = "macos") {
+                    ui.label(RichText::new("Fn").strong());
+                    ui.label("Hold it too for the F keys, on most Mac keyboards");
                     ui.end_row();
                 }
             });
         });
     }
+}
+
+/// Names the keys in a text as they are called on this computer.
+fn key_names(text: &str) -> String {
+    if !cfg!(target_os = "macos") {
+        return text.into();
+    }
+    // Cmd+Q quits, so quantizing stays on the real Control key.
+    let text = text.replace("Ctrl+Q", "Control+Q").replace("Ctrl + Q", "Control + Q");
+    text.replace("Ctrl", "Cmd").replace("Alt ", "Option ")
 }
 
 fn with_ext(p: PathBuf, ext: &str) -> PathBuf {
@@ -1764,6 +1781,10 @@ impl eframe::App for App {
             if let Err(e) = self.settings.save() {
                 self.fail(e);
             }
+        }
+        #[cfg(target_os = "macos")]
+        if crate::mac::quit_asked(self.dirty()) && self.confirm.is_none() {
+            self.leave(Leave::Exit, ctx);
         }
         if ctx.input(|i| i.viewport().close_requested()) && !self.exit_ok && self.dirty() {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);

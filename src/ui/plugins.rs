@@ -388,11 +388,13 @@ impl App {
                         ui.label("Nothing found. Ferrobeat looks in the standard VST3 folders:");
                         let at = if cfg!(windows) {
                             "C:\\Program Files\\Common Files\\VST3"
+                        } else if cfg!(target_os = "macos") {
+                            "/Library/Audio/Plug-Ins/VST3 and the same folder inside your home folder"
                         } else {
                             "~/.vst3, /usr/lib/vst3 and /usr/local/lib/vst3"
                         };
                         ui.label(RichText::new(at).monospace());
-                        ui.label("Older VST2 plugins (.dll or .so files) do not work.");
+                        ui.label("Older VST2 plugins (.dll, .so or .vst files) do not work.");
                     }
                 });
                 if !self.plug.problems.is_empty() {

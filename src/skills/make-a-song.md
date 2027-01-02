@@ -21,7 +21,7 @@ description: How to turn any request for music into a finished song in Ferrobeat
 
 When they answer with a change, follow the skill `change-a-song`: one question at a time and only if something is missing, one change, and a note of what they said, what you changed and how they liked it. Do not start over for a small wish.
 
-If a song is open with unsaved changes (`get_app` tells), say once that `start_song` replaces it and that Ctrl+Z brings it back.
+If a song is open with unsaved changes (`get_app` tells), say once that `start_song` replaces it and that Ctrl+Z (Cmd+Z on a Mac) brings it back.
 
 ## If the genre is not there
 

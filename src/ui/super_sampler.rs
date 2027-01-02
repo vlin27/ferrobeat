@@ -811,7 +811,7 @@ fn wave(ui: &mut Ui, s: &mut SuperSampler, x: Option<&Sample>, look: &mut Look, 
             Tab::Grains => "Drag to say where the grains come from",
             _ => "Drag the edges to trim, and the ends of the loop. Click to hear it.\nThe strip below holds the beats: double-click to mark one, drag it, right-click to remove it",
         };
-        resp.on_hover_text_at_pointer(format!("{tip}.\nCtrl and the wheel zoom"));
+        resp.on_hover_text_at_pointer(key_names(&format!("{tip}.\nCtrl and the wheel zoom")));
     }
 
     // From here on it is only drawn.
