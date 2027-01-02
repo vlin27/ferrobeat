@@ -11,6 +11,7 @@ use board::{Amp, Board, Rotary};
 use string::Strings;
 
 mod board;
+pub use board::curve;
 mod string;
 
 const HELD: usize = 24;
@@ -731,6 +732,19 @@ fn lay(hits: &[Hit], p: &PlaySettings) -> Laid {
         }
     }
     l
+}
+
+/// Which fret each string is held at when A minor is played on a guitar with these settings, for the picture on the
+/// screen. Strings that are not played have none.
+pub fn fingers(p: &PlaySettings) -> Vec<Option<i32>> {
+    let keys: &[u8] = if p.chord == Chord::Keys { &[57, 60, 64] } else { &[57] };
+    let hits: Vec<Hit> = keys.iter().map(|k| Hit { key: *k, vel: 1.0, gate: 0.0, slide: false, feel: Feel::default() }).collect();
+    let l = lay(&hits, &PlaySettings { style: Style::Guitar, ..*p });
+    let mut out = vec![None; p.tuning.strings().len()];
+    for t in l.tone[..l.n].iter().filter(|t| t.string >= 0) {
+        out[t.string as usize] = Some(t.key as i32 - p.tuning.strings()[t.string as usize] as i32);
+    }
+    out
 }
 
 /// Holds the keys, runs the patterns and hands out the notes.
