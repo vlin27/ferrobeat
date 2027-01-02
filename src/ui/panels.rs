@@ -25,6 +25,140 @@ fn kit_list() -> &'static [presets::Preset] {
     })
 }
 
+/// The sounds of one family that one plugin plays.
+#[derive(Clone)]
+struct Family<'a> {
+    name: String,
+    sounds: Vec<&'a presets::Preset>,
+}
+/// A plugin and all its sounds.
+#[derive(Clone)]
+struct Maker<'a> {
+    name: String,
+    /// What kind of instrument it is, for the plugins of Ferrobeat.
+    kind: Option<std::mem::Discriminant<Instrument>>,
+    about: &'static str,
+    /// Its mark, and its own color if it is a large one.
+    face: Option<face::Face>,
+    large: bool,
+    families: Vec<Family<'a>>,
+}
+impl<'a> Maker<'a> {
+    fn add(&mut self, family: &str, p: &'a presets::Preset) {
+        match self.families.iter_mut().find(|f| f.name == family) {
+            Some(f) => f.sounds.push(p),
+            None => self.families.push(Family { name: family.into(), sounds: vec![p] }),
+        }
+    }
+}
+/// A family without the plugin in front of it: "Bass: wobble" is "Wobble" when it stands under Bass.
+fn family_name(group: &str) -> String {
+    match group.split_once(": ") {
+        Some((_, rest)) => {
+            let mut c = rest.chars();
+            c.next().map_or(String::new(), |a| a.to_uppercase().chain(c).collect())
+        }
+        None => group.into(),
+    }
+}
+/// Whether a word of a name begins like this, so that "piano" finds "Pianos" but not "Amapiano".
+fn begins(name: &str, q: &str) -> bool {
+    let name = name.to_lowercase();
+    name.match_indices(q).any(|(i, _)| !name[..i].ends_with(char::is_alphanumeric))
+}
+/// The mark of the plugin that an instrument is. The small ones borrow that of the large one nearest to them.
+fn face_of(i: &Instrument) -> Option<face::Face> {
+    Some(match i {
+        Instrument::Bass(_) => face::BASS,
+        Instrument::Synth(_) | Instrument::SuperSynth(_) | Instrument::Fm(_) => face::SYNTH,
+        Instrument::Drums(_) | Instrument::Drum(_) => face::DRUMS,
+        Instrument::SuperSampler(_) | Instrument::Sampler(_) => face::SAMPLER,
+        Instrument::StringsKeys(_) | Instrument::Pluck(_) | Instrument::Struck(_) | Instrument::Held(_) | Instrument::Organ(_) => face::STRINGS,
+        Instrument::Plugin(_) => return None,
+    })
+}
+/// All sounds of Ferrobeat by the plugin that plays them, in the order of the list of plugins. Each stands in one place only.
+fn sorted() -> Vec<Maker<'static>> {
+    let mut list = vec![];
+    for (name, about, i) in open::own_instruments() {
+        list.push(Maker { name: name.into(), kind: Some(std::mem::discriminant(&i)), about, face: face_of(&i), large: i.is_large(), families: vec![] });
+        if i.is_drums() {
+            let about = "Kits that lie on several channels, one for each drum, so that each has steps and a volume of its own";
+            let mut kits = Maker { name: KITS.into(), kind: None, about, face: Some(face::DRUMS), large: false, families: vec![] };
+            kit_list().iter().for_each(|k| kits.add(KITS, k));
+            list.push(kits);
+        }
+    }
+    for p in presets::all() {
+        let at = maker_of(&mut list, &p.instrument);
+        list[at].add(&family_name(&p.group), p);
+    }
+    list
+}
+fn maker_of(list: &mut Vec<Maker>, i: &Instrument) -> usize {
+    let other = matches!(i, Instrument::Plugin(_));
+    let (name, kind) = (open::plugin_name(i), (!other).then(|| std::mem::discriminant(i)));
+    list.iter().position(|m| if other { m.kind.is_none() && m.name == name } else { m.kind == kind }).unwrap_or_else(|| {
+        // Plugins from other makers, and the small sampler, are there only if the person kept a sound of them.
+        let about = if other { "A plugin from another maker" } else { "Plays one recording" };
+        list.push(Maker { name: name.into(), kind, about, face: face_of(i), large: false, families: vec![] });
+        list.len() - 1
+    })
+}
+/// The sounds sorted, the person's own first in each plugin. Those of Ferrobeat stay the same, so they are sorted only once.
+fn makers(own: &[presets::Preset]) -> Vec<Maker<'_>> {
+    static ALL: std::sync::OnceLock<Vec<Maker<'static>>> = std::sync::OnceLock::new();
+    let mut list: Vec<Maker> = ALL.get_or_init(sorted).clone();
+    for p in own {
+        let at = maker_of(&mut list, &p.instrument);
+        let m = &mut list[at];
+        if m.families.first().is_none_or(|f| f.name != MINE) {
+            m.families.insert(0, Family { name: MINE.into(), sounds: vec![] });
+        }
+        m.families[0].sounds.push(p);
+    }
+    list
+}
+/// Text on one line that ends in dots where there is no more room.
+fn short(p: &Painter, text: &str, font: FontId, c: Color32, wide: f32) -> Arc<Galley> {
+    let mut job = epaint::text::LayoutJob::simple_singleline(text.into(), font, c);
+    job.wrap = epaint::text::TextWrapping::truncate_at_width(wide.max(10.0));
+    p.layout_job(job)
+}
+/// A line of the sounds that opens and closes: a plugin with its mark, or a family under it.
+fn fold(ui: &mut Ui, name: &str, count: usize, open: bool, has: bool, maker: Option<&Maker>) -> Response {
+    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), if maker.is_some() { 26.0 } else { 22.0 }), Sense::click());
+    resp.widget_info(|| WidgetInfo::labeled(Role::Button, true, name));
+    if !ui.is_rect_visible(r) {
+        return resp;
+    }
+    let p = ui.painter_at(r);
+    if resp.hovered() {
+        p.rect_filled(r, 4.0, HOVER);
+    }
+    let c = pos2(r.left() + if maker.is_some() { 9.0 } else { 37.0 }, r.center().y);
+    let tri = if open {
+        vec![c + vec2(-3.5, -2.0), c + vec2(3.5, -2.0), c + vec2(0.0, 2.5)]
+    } else {
+        vec![c + vec2(-2.0, -3.5), c + vec2(2.5, 0.0), c + vec2(-2.0, 3.5)]
+    };
+    p.add(Shape::convex_polygon(tri, if has { TEXT } else { DIM }, Stroke::NONE));
+    let mut left = c.x + 9.0;
+    if let Some(m) = maker {
+        let b = Rect::from_center_size(pos2(c.x + 19.0, c.y), vec2(18.0, 18.0));
+        let (fill, ink) = (m.face.filter(|_| m.large).map_or(RAISED, |f| f.color), if m.large { INK } else { TEXT });
+        p.rect_filled(b, 4.0, fill);
+        icons::icon(&p, b, m.face.map_or(icons::PLUS, |f| f.mark), 24.0, 13.0, ink);
+        left = b.right() + 7.0;
+    }
+    let n = p.text(pos2(r.right() - 6.0, c.y), Align2::RIGHT_CENTER, count, FontId::proportional(11.5), DIM);
+    let font = if has || maker.is_some() { bold(13.0) } else { FontId::proportional(13.0) };
+    let text = short(&p, name, font, TEXT, n.left() - 6.0 - left);
+    let cut = text.elided;
+    p.galley(pos2(left, c.y - text.size().y / 2.0), text, TEXT);
+    if cut { resp.on_hover_text(name) } else { resp }
+}
+
 /// A panel's bar of tabs and tools.
 fn bar(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
     let r = Frame::new().fill(BAR_FILL).inner_margin(Margin::symmetric(6, 3)).show(ui, |ui| {
@@ -356,7 +490,7 @@ impl App {
         });
     }
 
-    /// Every ready-made sound, by family.
+    /// Every ready-made sound, under the plugin that plays it, and there by family.
     pub fn sound_list(&mut self, ui: &mut Ui) {
         let find =
             TextEdit::singleline(&mut self.browser.sound).hint_text("Search sounds").desired_width(f32::INFINITY);
@@ -364,94 +498,86 @@ impl App {
         let q = self.browser.sound.trim().to_lowercase();
         let now = self.project.channels.get(self.channel).map(|c| c.sound.clone()).unwrap_or_default();
         let (mut put, mut new, mut gone) = (None, None, None);
-        let kits = kit_list();
         ScrollArea::vertical().id_salt("sounds").auto_shrink([false, false]).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 1.0;
-            let own = &self.settings.presets;
-            let groups = std::iter::once((MINE, &own[..]))
-                .filter(|g| !g.1.is_empty())
-                .chain((!kits.is_empty()).then_some((KITS, &kits[..])))
-                .chain(presets::all().chunk_by(|a, b| a.group == b.group).map(|g| (g[0].group.as_str(), g)));
-            for (group, all) in groups {
-                // The name of a family finds all of it, so "drum" shows the kits.
-                let whole = group.to_lowercase().contains(&q);
-                let hits: Vec<_> = all.iter().filter(|p| whole || p.name.to_lowercase().contains(&q)).collect();
-                if hits.is_empty() {
+            let mut list = makers(&self.settings.presets);
+            if !q.is_empty() {
+                // A plugin that is called so comes before those that only have such a sound.
+                list.sort_by_key(|m| !begins(&m.name, &q));
+            }
+            for maker in &list {
+                // The name of a plugin or a family finds all of it, so "drum" shows the kits.
+                let all = begins(&maker.name, &q);
+                let found: Vec<(&Family, Vec<&presets::Preset>)> = (maker.families.iter())
+                    .map(|f| {
+                        let all = all || begins(&f.name, &q);
+                        (f, f.sounds.iter().copied().filter(|p| all || p.name.to_lowercase().contains(&q)).collect::<Vec<_>>())
+                    })
+                    .filter(|f| !f.1.is_empty())
+                    .collect();
+                if found.is_empty() {
                     continue;
                 }
-                let open = !q.is_empty() || self.browser.family == group;
-                let has = hits.iter().any(|p| p.name == now);
-                let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 22.0), Sense::click());
-                let p = ui.painter();
-                if resp.hovered() {
-                    p.rect_filled(r, 4.0, HOVER);
-                }
-                let c = pos2(r.left() + 9.0, r.center().y);
-                let tri = if open {
-                    vec![c + vec2(-3.5, -2.0), c + vec2(3.5, -2.0), c + vec2(0.0, 2.5)]
-                } else {
-                    vec![c + vec2(-2.0, -3.5), c + vec2(2.5, 0.0), c + vec2(-2.0, 3.5)]
-                };
-                p.add(Shape::convex_polygon(tri, DIM, Stroke::NONE));
-                let font = if has { bold(13.0) } else { FontId::proportional(13.0) };
-                p.text(pos2(r.left() + 20.0, c.y), Align2::LEFT_CENTER, group, font, TEXT);
-                p.text(pos2(r.right() - 6.0, c.y), Align2::RIGHT_CENTER, hits.len(), FontId::proportional(11.5), DIM);
-                resp.widget_info(|| WidgetInfo::labeled(Role::Button, true, group));
-                if resp.clicked() {
-                    self.browser.family = if open { String::new() } else { group.into() };
+                let has = |l: &[&presets::Preset]| !now.is_empty() && l.iter().any(|p| p.name == now);
+                let open = !q.is_empty() || self.browser.maker == maker.name;
+                let count = found.iter().map(|f| f.1.len()).sum();
+                let row = fold(ui, &maker.name, count, open, found.iter().any(|f| has(&f.1)), Some(maker));
+                if row.on_hover_text(maker.about).clicked() {
+                    self.browser.maker = if open { String::new() } else { maker.name.clone() };
+                    self.browser.family.clear();
                 }
                 if !open {
                     continue;
                 }
-                for s in hits {
-                    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 21.0), Sense::click());
-                    if !ui.is_rect_visible(r) {
+                let only = maker.families.len() == 1;
+                for (family, hits) in found {
+                    let open = only || !q.is_empty() || self.browser.family == family.name;
+                    if !only && fold(ui, &family.name, hits.len(), open, has(&hits), None).clicked() {
+                        self.browser.family = if open { String::new() } else { family.name.clone() };
+                    }
+                    if !open {
                         continue;
                     }
-                    let on = s.name == now;
-                    let plus = Rect::from_min_max(pos2(r.right() - 24.0, r.top()), r.max);
-                    let over = resp.hovered();
-                    let p = ui.painter_at(r);
-                    if on || over {
-                        p.rect_filled(r, 4.0, if on { ACCENT } else { HOVER });
-                    }
-                    let ink = if on { INK } else { TEXT };
-                    p.text(
-                        pos2(r.left() + 20.0, r.center().y),
-                        Align2::LEFT_CENTER,
-                        &s.name,
-                        FontId::proportional(12.5),
-                        ink,
-                    );
-                    // Which plugin plays it, where there is room.
-                    let name = p.layout_no_wrap(s.name.clone(), FontId::proportional(12.5), ink);
-                    let by = open::plugin_name(&s.instrument);
-                    let side = p.layout_no_wrap(by.into(), FontId::proportional(10.5), if on { INK } else { DIM });
-                    let x = plus.left() - side.size().x;
-                    if x > r.left() + 28.0 + name.size().x {
-                        p.galley(pos2(x, r.center().y - side.size().y / 2.0), side, DIM);
-                    }
-                    icons::icon(&p, plus, icons::PLUS, 16.0, 14.0, if on || over { ink } else { DIM });
-                    resp.widget_info(|| WidgetInfo::selected(Role::Button, true, on, &s.name));
-                    if resp.clicked() {
-                        let at = resp.interact_pointer_pos().is_some_and(|q| plus.contains(q));
-                        *(if at || group == KITS { &mut new } else { &mut put }) = Some(s.clone());
-                    }
-                    resp.context_menu(|ui| {
-                        if ui.button("Add as a new track").clicked() {
-                            new = Some(s.clone());
+                    for s in hits {
+                        let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 21.0), Sense::click());
+                        if !ui.is_rect_visible(r) {
+                            continue;
                         }
-                        if group == MINE && ui.button("Delete this sound").clicked() {
-                            gone = Some(s.name.clone());
+                        let kit = s.group == KITS;
+                        let on = s.name == now;
+                        let plus = Rect::from_min_max(pos2(r.right() - 24.0, r.top()), r.max);
+                        let over = resp.hovered();
+                        let p = ui.painter_at(r);
+                        if on || over {
+                            p.rect_filled(r, 4.0, if on { ACCENT } else { HOVER });
                         }
-                    });
-                    let what = if group == KITS {
-                        "Click to add it as a new track, with a channel for each drum"
-                    } else {
-                        "Click to put it on the chosen track. The plus adds a new track"
-                    };
-                    let about = if s.about.is_empty() { String::new() } else { format!("{}\n", s.about) };
-                    resp.on_hover_text(format!("{about}Plugin: {by}\n{what}"));
+                        let ink = if on { INK } else { TEXT };
+                        let left = if only { 30.0 } else { 46.0 };
+                        let name = short(&p, &s.name, FontId::proportional(12.5), ink, plus.left() - r.left() - left);
+                        p.galley(pos2(r.left() + left, r.center().y - name.size().y / 2.0), name, ink);
+                        icons::icon(&p, plus, icons::PLUS, 16.0, 14.0, if on || over { ink } else { DIM });
+                        resp.widget_info(|| WidgetInfo::selected(Role::Button, true, on, &s.name));
+                        if resp.clicked() {
+                            let at = resp.interact_pointer_pos().is_some_and(|q| plus.contains(q));
+                            *(if at || kit { &mut new } else { &mut put }) = Some(s.clone());
+                        }
+                        resp.context_menu(|ui| {
+                            if ui.button("Add as a new track").clicked() {
+                                new = Some(s.clone());
+                            }
+                            if family.name == MINE && ui.button("Delete this sound").clicked() {
+                                gone = Some(s.name.clone());
+                            }
+                        });
+                        let what = if kit {
+                            "Click to add it as a new track, with a channel for each drum"
+                        } else {
+                            "Click to put it on the chosen track. The plus adds a new track"
+                        };
+                        let about = if s.about.is_empty() { String::new() } else { format!("{}\n", s.about) };
+                        let by = if kit { String::new() } else { format!("Plugin: {}\n", maker.name) };
+                        resp.on_hover_text(format!("{about}{by}{what}"));
+                    }
                 }
             }
         });
@@ -483,5 +609,33 @@ impl App {
             self.set_song_mode(false);
             self.say("Recording is armed. Press Space, then play notes on your keyboard.");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_sound_stands_under_its_plugin_once() {
+        let mut mine = presets::all()[0].clone();
+        mine.name = "Mine".into();
+        let own = [mine];
+        let list = makers(&own);
+        let mut names: Vec<&str> = vec![];
+        for m in &list {
+            for s in m.families.iter().flat_map(|f| &f.sounds).filter(|_| m.name != KITS) {
+                let of = open::own_instruments().into_iter().find(|x| x.0 == m.name).expect("a plugin of Ferrobeat").2;
+                assert_eq!(std::mem::discriminant(&of), std::mem::discriminant(&s.instrument), "{} under {}", s.name, m.name);
+                names.push(&s.name);
+            }
+        }
+        let count = names.len();
+        names.sort();
+        names.dedup();
+        assert_eq!((count, names.len()), (presets::all().len() + 1, presets::all().len() + 1));
+        assert!(list.iter().any(|m| m.name == KITS) && list[0].large);
+        assert_eq!((family_name("Bass: wobble"), family_name("Pianos")), ("Wobble".into(), "Pianos".into()));
+        assert!(begins("Electric pianos", "piano") && begins("Pianos", "") && !begins("Amapiano", "piano"));
     }
 }
